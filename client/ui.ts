@@ -69,7 +69,8 @@ export function popMenu(anchor: Element, items: (HTMLElement | null)[], opts: { 
     closedBy = anchor.contains(e.target as Node) ? { anchor, t: performance.now() } : null;
     close();
   };
-  if (!opts.stay) m.addEventListener('click', e => { if ((e.target as Element).closest('button')) close(); });
+  // a button closes the menu; a switch (role="switch") keeps it open
+  if (!opts.stay) m.addEventListener('click', e => { const b = (e.target as Element).closest('button'); if (b && b.getAttribute('role') !== 'switch') close(); });
   setTimeout(() => document.addEventListener('pointerdown', off, true));
   document.body.append(m);
   m.style.left = Math.max(6, Math.min(r.left, innerWidth - m.offsetWidth - 6)) + 'px';

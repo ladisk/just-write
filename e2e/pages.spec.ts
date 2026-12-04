@@ -154,22 +154,37 @@ test('fit page width, double tap back, and the view locks', async () => {
   // zoom lock: Ctrl + wheel does not zoom; pan lock: no sideways scroll
   await p.getByRole('button', { name: 'More' }).click();
   await p.getByRole('switch', { name: 'Lock zoom' }).click();
-  await p.getByRole('button', { name: 'More' }).click();
+  await expect(p.getByRole('switch', { name: 'Lock zoom' })).toHaveAttribute('aria-checked', 'true');   // the menu stays open
   await p.getByRole('switch', { name: 'Scroll up and down only' }).click();
   expect(await p.evaluate(() => [localStorage.getItem('jw-zoom-lock'), localStorage.getItem('jw-pan-lock')])).toEqual(['on', 'on']);
   const s0 = await jw(p, 'window.__jw.ink().s'), ox0 = await jw(p, 'window.__jw.ink().ox');
+  await p.mouse.move(700, 600);   // off the open menu, over the page
   await p.keyboard.down('Control'); await p.mouse.wheel(0, -200); await p.keyboard.up('Control');
   await p.mouse.wheel(150, 0);
   await p.waitForTimeout(250);
   expect(await jw(p, 'window.__jw.ink().s')).toBe(s0);
   expect(await jw(p, 'window.__jw.ink().ox')).toBe(ox0);
-  await p.getByRole('button', { name: 'More' }).click();
   await expect(p.getByRole('switch', { name: 'Lock zoom' })).toHaveAttribute('aria-checked', 'true');
   await p.getByRole('switch', { name: 'Lock zoom' }).click();
+  await p.mouse.move(700, 600);
   await p.keyboard.down('Control'); await p.mouse.wheel(0, -200); await p.keyboard.up('Control');
   await expect.poll(() => jw(p, 'window.__jw.ink().s')).toBeGreaterThan(s0);
   await expect(p.locator('.zoom-label')).toBeVisible();
   await expect(p.locator('.zoom-label')).toHaveCount(0, { timeout: 3000 });
+});
+
+test('a switch in the More menu keeps the menu open and shows its new state', async () => {
+  const p = A.page;
+  if (await p.locator('.menu').count()) { await p.getByRole('button', { name: 'More' }).click(); await p.waitForTimeout(900); }   // the last test left it open
+  await p.getByRole('button', { name: 'More' }).click();
+  const sw = p.getByRole('switch', { name: 'Lock zoom' }), before = await sw.getAttribute('aria-checked');
+  await sw.click();
+  await expect(p.locator('.menu')).toBeVisible();
+  await expect(sw).toHaveAttribute('aria-checked', before === 'true' ? 'false' : 'true');
+  await sw.click();
+  await expect(sw).toHaveAttribute('aria-checked', before!);
+  await expect(p.locator('.menu')).toBeVisible();
+  await p.getByTestId('status').click();   // closes the menu
 });
 
 test('line spacing and width of the background, on both devices', async () => {

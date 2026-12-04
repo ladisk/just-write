@@ -13,7 +13,9 @@ const WIDTHS: (number | undefined)[] = [undefined, 0.5, 0.75, 1, 1.5, 2, 3];
 export const btn = (label: string, fn: () => void, attrs: Record<string, string> = {}, ic?: string) =>
   h('button', { 'aria-label': label, ...attrs, onclick: fn }, ...(ic ? [icon(ic)] : []), label);
 export const toggle = (label: string, on: boolean, fn: () => void) =>
-  h('button', { class: 'toggle' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(on), 'aria-label': label, onclick: fn },
+  h('button', { class: 'toggle' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(on), 'aria-label': label,
+    // flips in place: a switch keeps its menu open
+    onclick: (e: Event) => { const b = e.currentTarget as HTMLElement; fn(); const v = b.getAttribute('aria-checked') !== 'true'; b.classList.toggle('on', v); b.setAttribute('aria-checked', String(v)); } },
     h('span', { class: 'knob' }), label);
 
 // ---------- background ----------

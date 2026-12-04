@@ -206,8 +206,7 @@ test('follower: the dimmed area outside the followed view can be switched off', 
   const oy = await jw(B.page, 'window.__jw.ink().oy');
   await A.page.mouse.wheel(0, 200);
   await expect.poll(() => jw(B.page, 'window.__jw.ink().oy')).not.toBe(oy);
-  await B.page.getByRole('button', { name: 'More' }).click();
-  await B.page.getByRole('switch', { name: 'Dim outside the followed view' }).click();
+  await B.page.getByRole('switch', { name: 'Dim outside the followed view' }).click();   // the menu is still open
   await expect.poll(px).toBeLessThan(dimmed + 10);
   await B.ctx.close();
   expect(errors).toEqual([]);
@@ -225,7 +224,6 @@ test('reset view: fit width with the page top in view, also with zoom locked; in
   await p.getByRole('switch', { name: 'Lock zoom' }).click();
   const before = await view();
   expect(before.s).not.toBeCloseTo(before.W / 595, 2);
-  await p.getByRole('button', { name: 'More' }).click();
   await expect(p.getByRole('button', { name: 'Reset view' })).toBeVisible();
   await p.waitForTimeout(900);   // the zoom label is gone
   await p.screenshot({ path: `${SHOTS}/more-menu-1366.png` });
@@ -239,8 +237,7 @@ test('reset view: fit width with the page top in view, also with zoom locked; in
   await p.getByRole('button', { name: 'More' }).click();
   await p.getByRole('switch', { name: 'Lock zoom' }).click();
 
-  // infinite canvas: back to the opening zoom, centred, at the same height
-  await p.getByRole('button', { name: 'More' }).click();
+  // infinite canvas: back to the opening zoom, centred, at the same height (the menu is still open)
   await p.getByRole('button', { name: 'Infinite canvas' }).click();
   await p.keyboard.down('Control'); await p.mouse.wheel(0, -150); await p.keyboard.up('Control');
   await p.waitForTimeout(250);
