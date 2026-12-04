@@ -16,6 +16,13 @@ export function deviceName(): string {
   return br ? `${os} ${br}` : os;
 }
 
+/** A browser tab on an iPhone or iPad, not the app on the home screen (which has its own storage). */
+export function iosBrowserTab(ua = navigator.userAgent, touch = navigator.maxTouchPoints, standalone = isStandalone()): boolean {
+  const ios = /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1);
+  return ios && !standalone;
+}
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || !!(navigator as any).standalone;
+
 const field = 'width:100%;font-size:18px;padding:10px 12px;box-sizing:border-box;border:1px solid #d6d9de;border-radius:10px;margin:4px 0 12px;-webkit-user-select:text;user-select:text';
 
 export function pairScreen(root: HTMLElement, opts: { code?: string | null; msg?: string } = {}) {
@@ -51,6 +58,7 @@ export function pairScreen(root: HTMLElement, opts: { code?: string | null; msg?
   root.replaceChildren(h('div', { class: 'setup', 'data-testid': 'pair' },
     h('h1', {}, 'Pair this device'),
     h('p', {}, opts.msg ?? 'Type the pairing code from the admin page, or scan its QR code with this device.'),
+    ...(iosBrowserTab() ? [h('p', { 'data-testid': 'pair-ios-hint', style: 'font-weight:600' }, 'Using the app on the home screen? Do not pair here: open that app and type the code there. A code works once.')] : []),
     form,
     h('p', { class: 'hint' }, 'On the iPad, the app on the home screen has its own storage: pair it there too. A setup link can be pasted in the code field.')));
   (opts.code ? name : code).focus();
