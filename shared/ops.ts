@@ -172,6 +172,8 @@ export interface NoteMeta {
 
 /** Id of the one whiteboard note (an infinite canvas reached from the notes list). */
 export const WHITEBOARD = 'whiteboard';
+/** Is this note id a whiteboard: the first user's `whiteboard` or another user's `whiteboard-<id>`? */
+export const isWhiteboard = (id: string) => id === WHITEBOARD || id.startsWith(WHITEBOARD + '-');
 
 /** Notes stay in the trash this long, then the server removes them for good. */
 export const TRASH_DAYS = 30;

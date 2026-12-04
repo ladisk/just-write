@@ -1,6 +1,6 @@
 // Note view: toolbar plus the ink view, wired to the note state, the local store and sync.
 
-import { WHITEBOARD, applyM, invM, round2, type Dash, type Img, type LiveMsg, type LivePin, type Matrix, type NoteMeta, type Op, type Stroke } from '../shared/ops.ts';
+import { applyM, isWhiteboard, invM, round2, type Dash, type Img, type LiveMsg, type LivePin, type Matrix, type NoteMeta, type Op, type Stroke } from '../shared/ops.ts';
 import { NoteState } from '../shared/state.ts';
 import * as assets from './assets.ts';
 import * as clip from './clipboard.ts';
@@ -613,7 +613,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       },
       help: () => { import('./help.ts').then(m => m.openHelp()); },
     }),
-    state, ink: () => ink, meta: () => meta, whiteboard: noteId === WHITEBOARD, pinArea, pickImage,
+    state, ink: () => ink, meta: () => meta, whiteboard: isWhiteboard(noteId), pinArea, pickImage,
     newOp, addItems, did, didAll, setLook, exportPdf,
     title: () => title, rename, paste, canPaste: () => !!clip.get(),
     follow: () => follow, setFollow,
