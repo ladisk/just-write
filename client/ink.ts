@@ -5,16 +5,22 @@
 // Speed: the live stroke is drawn straight onto the screen canvas in the pointer event (only the
 // new segments), and finished content is kept as cached 512 px tiles, so a scroll only copies
 // bitmaps. Strokes are found through a grid index, so tiles of full notes render fast.
+// Page backgrounds (lines, grid, PDF pages) and images are drawn into the tiles too.
+// Everything else that comes and goes (lasso loop, selection box, shape preview, laser trail) is
+// drawn onto the screen canvas in the frame, without blending and without an extra layer.
 
 import {
-  HL_ALPHA, HL_WIDTH, PAGE_H, PAGE_W, PEN_WIDTH, docHeight, pageOf, pageTop, round2, roundPts,
-  type LiveMsg, type Stroke, type Tool,
+  GRID_GAP, HL_ALPHA, HL_WIDTH, LINE_GAP, Layout, PAGE_H, PAGE_W, PEN_WIDTH, round2, roundPts,
+  type BgKind, type Img, type LiveMsg, type PageBg, type PageKind, type Stroke, type Tool,
 } from '../shared/ops.ts';
-import type { Change, NoteState } from '../shared/state.ts';
+import { pageLayout, type Change, type NoteState } from '../shared/state.ts';
 
-const BG = '#8a8f98', TILE = 512, MAX_TILES = 160, CELL = 128;
+const BG = '#8a8f98', TILE = 512, MAX_TILES = 160, CELL = 128, LINE_COLOR = '#b9cbe6', DOT_COLOR = '#9aa3b2';
+const LASER_COLOR = '#ff2a2a', LASER_MS = 1000, SEL_COLOR = '#1a56db';
 
-export type ToolKind = Tool | 'eraser';
+export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse';
+export const SHAPES: ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse'];
+export type ToolKind = Tool | 'eraser' | 'lasso' | 'laser' | ShapeKind;
 
 export interface InkHost {
   tool(): { kind: ToolKind; color: string };
@@ -22,16 +28,30 @@ export interface InkHost {
   newId(): string | null;
   commit(id: string, stroke: Stroke): void;
   erase(ids: string[]): void;
+  /** Makes a move op for the selection; false if it could not. */
+  move(ids: string[], dx: number, dy: number): boolean;
+  /** The lasso selection changed. */
+  selection(ids: string[]): void;
   live(m: LiveMsg): void;
   undo(): void;
   redo(): void;
+  /** Page kind and background of the note. */
+  look(): { pages: PageKind; bg: BgKind };
+  /** Decoded image of an asset, or null if it cannot be had. */
+  image(asset: string): Promise<CanvasImageSource | null>;
+  /** A PDF page rendered at `scale` px per pt, or null. */
+  pdfPage(bg: PageBg, scale: number): Promise<CanvasImageSource | null>;
   /** Height of the toolbar over the top of the canvas, in CSS px. */
   topInset: number;
 }
 
-interface RStroke {
+type Box = { x0: number; y0: number; x1: number; y1: number };
+
+interface RStroke extends Box {
   id: string; seq: number; tool: Tool; color: string; w: number;
-  path: Path2D; pts: number[]; x0: number; y0: number; x1: number; y1: number;
+  path: Path2D; pts: number[]; img?: Img;
+  /** Lowest point of the ink itself (without the line width). */
+  inkY1: number;
 }
 
 interface Remote { p: number[]; tool: Tool; color: string; w: number; ended: number }
@@ -42,6 +62,53 @@ function makePath(p: ArrayLike<number>) {
   if (p.length === 2) path.lineTo(p[0] + 0.01, p[1]);
   for (let i = 2; i < p.length; i += 2) path.lineTo(p[i], p[i + 1]);
   return path;
+}
+
+/** Points of a shape dragged from (ax, ay) to (bx, by), as one stroke. */
+export function shapePoints(kind: ShapeKind, ax: number, ay: number, bx: number, by: number): number[] {
+  if (kind === 'line') return [ax, ay, bx, by];
+  if (kind === 'arrow') {
+    const len = Math.hypot(bx - ax, by - ay), a = Math.atan2(by - ay, bx - ax), hl = Math.min(14, len * 0.35), da = 0.45;
+    return [ax, ay, bx, by, bx - hl * Math.cos(a - da), by - hl * Math.sin(a - da), bx, by,
+      bx - hl * Math.cos(a + da), by - hl * Math.sin(a + da)];
+  }
+  if (kind === 'rect') return [ax, ay, bx, ay, bx, by, ax, by, ax, ay];
+  // ellipse in the box; nearly round becomes a circle
+  let rx = Math.abs(bx - ax) / 2, ry = Math.abs(by - ay) / 2;
+  if (Math.abs(rx - ry) < 0.1 * Math.max(rx, ry)) rx = ry = (rx + ry) / 2;
+  const cx = ax + Math.sign(bx - ax) * rx, cy = ay + Math.sign(by - ay) * ry, out: number[] = [];
+  const n = Math.max(24, Math.min(96, Math.round((rx + ry) / 2)));
+  for (let i = 0; i <= n; i++) out.push(cx + rx * Math.cos(2 * Math.PI * i / n), cy + ry * Math.sin(2 * Math.PI * i / n));
+  return out;
+}
+
+/** Point in polygon (flat [x, y, ...]), even-odd rule. */
+export function inside(poly: number[], x: number, y: number) {
+  let c = false;
+  for (let i = 0, j = poly.length - 2; i < poly.length; j = i, i += 2) {
+    const xi = poly[i], yi = poly[i + 1], xj = poly[j], yj = poly[j + 1];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+/** Background pattern (lines or grid) over a doc rectangle, aligned to (ax, ay). */
+function pattern(g: CanvasRenderingContext2D, bg: BgKind, r: Box, ax: number, ay: number, lw: number) {
+  if (bg === 'blank') return;
+  if (bg === 'dots') {
+    g.fillStyle = DOT_COLOR; g.globalAlpha = 1;
+    const d = Math.max(0.9, 2 * lw), st = GRID_GAP;
+    for (let y = ay + Math.ceil((r.y0 - ay) / st) * st; y <= r.y1; y += st)
+      for (let x = ax + Math.ceil((r.x0 - ax) / st) * st; x <= r.x1; x += st) g.fillRect(x - d / 2, y - d / 2, d, d);
+    return;
+  }
+  g.strokeStyle = LINE_COLOR; g.lineWidth = lw; g.globalAlpha = 1;
+  g.beginPath();
+  const step = bg === 'lined' ? LINE_GAP : GRID_GAP;
+  for (let y = ay + Math.ceil((r.y0 - ay) / step) * step; y <= r.y1; y += step) { g.moveTo(r.x0, y); g.lineTo(r.x1, y); }
+  if (bg === 'grid')
+    for (let x = ax + Math.ceil((r.x0 - ax) / step) * step; x <= r.x1; x += step) { g.moveTo(x, r.y0); g.lineTo(x, r.y1); }
+  g.stroke();
 }
 
 export function createInk(host: InkHost, state: NoteState) {
@@ -59,7 +126,8 @@ export function createInk(host: InkHost, state: NoteState) {
   let base = 1;                // scale the cached tiles are drawn at
   let tiles = new Map<string, HTMLCanvasElement>();   // "ix,iy" -> canvas, oldest first
   const pool: HTMLCanvasElement[] = [];
-  let pages = 1;
+  let look = host.look();
+  let layout: Layout | null = null;   // null on an infinite canvas
   let viewDirty = false, follow: { x0: number; y0: number; w: number; h: number } | null = null;
   let destroyed = false;
 
@@ -67,52 +135,81 @@ export function createInk(host: InkHost, state: NoteState) {
   const strokes = new Map<string, RStroke>();
   const grid = new Map<string, Set<RStroke>>();
   const hidden = new Set<string>();   // erased locally, del op not yet made
-  let maxY = -Infinity;
+  let boundsCache: (Box & { inkY1: number }) | null = null;
 
-  function cells(b: { x0: number; y0: number; x1: number; y1: number }, fn: (key: string) => void) {
+  function cells(b: Box, fn: (key: string) => void) {
     for (let gx = Math.floor(b.x0 / CELL); gx <= Math.floor(b.x1 / CELL); gx++)
       for (let gy = Math.floor(b.y0 / CELL); gy <= Math.floor(b.y1 / CELL); gy++) fn(gx + ',' + gy);
   }
-  function query(b: { x0: number; y0: number; x1: number; y1: number }): RStroke[] {
+  function query(b: Box): RStroke[] {
     const found = new Set<RStroke>();
     cells(b, k => { const set = grid.get(k); if (set) for (const st of set) found.add(st); });
     const out: RStroke[] = [];
-    for (const st of found) if (st.x0 < b.x1 && st.x1 > b.x0 && st.y0 < b.y1 && st.y1 > b.y0 && !hidden.has(st.id)) out.push(st);
+    for (const st of found)
+      if (st.x0 < b.x1 && st.x1 > b.x0 && st.y0 < b.y1 && st.y1 > b.y0 && !hidden.has(st.id) && !lifted.has(st.id)) out.push(st);
     return out.sort((a, b) => a.seq - b.seq);
   }
   function addStroke(id: string) {
     const e = state.get(id); if (!e || strokes.has(id)) return null;
-    const p = e.stroke.p, h = e.stroke.w / 2;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (let i = 0; i < p.length; i += 2) {
-      x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]);
+    let st: RStroke;
+    if (e.img) {
+      const g = e.img;
+      st = { id, seq: e.seq, tool: 'pen', color: '', w: 0, path: new Path2D(), pts: [], img: g,
+        x0: g.x, y0: g.y, x1: g.x + g.w, y1: g.y + g.h, inkY1: g.y + g.h };
+    } else {
+      const sk = e.stroke!, p = sk.p, h = sk.w / 2;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < p.length; i += 2) {
+        x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]);
+      }
+      st = { id, seq: e.seq, tool: sk.tool, color: sk.color, w: sk.w,
+        path: makePath(p), pts: p, x0: x0 - h, y0: y0 - h, x1: x1 + h, y1: y1 + h, inkY1: y1 };
     }
-    const st: RStroke = { id, seq: e.seq, tool: e.stroke.tool, color: e.stroke.color, w: e.stroke.w,
-      path: makePath(p), pts: p, x0: x0 - h, y0: y0 - h, x1: x1 + h, y1: y1 + h };
     strokes.set(id, st);
     cells(st, k => { let set = grid.get(k); if (!set) grid.set(k, set = new Set()); set.add(st); });
-    maxY = Math.max(maxY, y1);
+    boundsCache = null;
     return st;
   }
   function removeStroke(id: string) {
     const st = strokes.get(id); if (!st) return null;
     strokes.delete(id);
     cells(st, k => grid.get(k)?.delete(st));
-    if (st.y1 - st.w / 2 >= maxY) { maxY = -Infinity; for (const o of strokes.values()) maxY = Math.max(maxY, o.y1 - o.w / 2); }
+    boundsCache = null;
     return st;
   }
-  // Always one empty page after the last page with ink.
+  /** Bounds of all ink, and its lowest point. */
+  function bounds() {
+    if (boundsCache) return boundsCache;
+    const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity, inkY1: -Infinity };
+    for (const st of strokes.values()) {
+      b.x0 = Math.min(b.x0, st.x0); b.y0 = Math.min(b.y0, st.y0); b.x1 = Math.max(b.x1, st.x1); b.y1 = Math.max(b.y1, st.y1);
+      b.inkY1 = Math.max(b.inkY1, st.inkY1);
+    }
+    return boundsCache = b;
+  }
+  // A4 notes: always one empty page after the last page with ink.
   function updatePages() {
-    const n = maxY === -Infinity ? 1 : pageOf(maxY) + 2;
-    if (n !== pages) { pages = n; setBase(s); clampView(); request(true); }
+    const next = look.pages === 'infinite' ? null : pageLayout(state, bounds().inkY1);
+    const same = next && layout ? next.total === layout.total && next.count === layout.count : next === layout;
+    layout = next;
+    if (!same) { setBase(s); clampView(); request(true); }
   }
 
   // ---------- view ----------
   function snap() { ox = Math.round(ox * dpr) / dpr; oy = Math.round(oy * dpr) / dpr; }
   function clampView() {
-    const dw = PAGE_W * s, dh = docHeight(pages) * s;
-    ox = dw < W ? Math.min(Math.max(ox, -dw / 2), W - dw / 2) : Math.min(Math.max(ox, W - dw - 100), 100);
-    oy = Math.min(Math.max(oy, H - dh - 200), 200);
+    if (layout) {
+      const dw = PAGE_W * s, dh = layout.total * s;
+      ox = dw < W ? Math.min(Math.max(ox, -dw / 2), W - dw / 2) : Math.min(Math.max(ox, W - dw - 100), 100);
+      oy = Math.min(Math.max(oy, H - dh - 200), 200);
+      return;
+    }
+    // infinite canvas: the view keeps some of the ink (or the first page area) in sight
+    const b = bounds(), vw = W / s, vh = (H - host.topInset) / s;
+    const x0 = Math.min(b.x0, 0), x1 = Math.max(b.x1, PAGE_W), y0 = Math.min(b.y0, 0), y1 = Math.max(b.y1, PAGE_H);
+    const vx = Math.min(Math.max(-ox / s, x0 - 0.8 * vw), x1 - 0.2 * vw);
+    const vy = Math.min(Math.max((host.topInset - oy) / s, y0 - 0.8 * vh), y1 - 0.2 * vh);
+    ox = -vx * s; oy = host.topInset - vy * s;
   }
   let initial = true;
   function resize() {
@@ -131,32 +228,89 @@ export function createInk(host: InkHost, state: NoteState) {
   const toDoc = (x: number, y: number): [number, number] => [(x - ox) / s, (y - oy) / s];
   function localView() { follow = null; viewDirty = true; }
 
+  // ---------- images and PDF pages (decoded once, drawn into tiles) ----------
+  const bitmaps = new Map<string, CanvasImageSource | 'loading' | 'failed'>();
+  const pdfKeys: string[] = [];   // rendered PDF pages, oldest first; they are big, so few are kept
+  function bitmap(key: string, load: () => Promise<CanvasImageSource | null>, area: () => Box[]) {
+    const b = bitmaps.get(key);
+    if (b === 'loading' || b === 'failed') return null;
+    if (b) return b;
+    bitmaps.set(key, 'loading');
+    load().then(img => {
+      if (destroyed) return;
+      bitmaps.set(key, img ?? 'failed');
+      if (img && key.startsWith('pdf:')) {
+        pdfKeys.push(key);
+        while (pdfKeys.length > 8) bitmaps.delete(pdfKeys.shift()!);
+      }
+      for (const r of area()) refresh(r);
+      request();
+    }, () => bitmaps.set(key, 'failed'));
+    return null;
+  }
+  function drawImg(g: CanvasRenderingContext2D, st: RStroke) {
+    const im = st.img!;
+    const bm = bitmap('img:' + im.asset, () => host.image(im.asset),
+      () => [...strokes.values()].filter(o => o.img?.asset === im.asset));
+    g.globalAlpha = 1;
+    if (bm) g.drawImage(bm, im.x, im.y, im.w, im.h);
+    else { g.fillStyle = '#eef0f3'; g.fillRect(im.x, im.y, im.w, im.h); }
+  }
+  /** PDF pages are rendered at a few fixed scales, so zooming does not re-render each time. */
+  const pdfScale = () => Math.min(4, Math.max(1, 2 ** Math.ceil(Math.log2(base * dpr))));
+
   // ---------- tiles ----------
   function styleInk(g: CanvasRenderingContext2D, tool: Tool, color: string, w: number) {
     g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = color;
     g.globalAlpha = tool === 'hl' ? HL_ALPHA : 1;
+  }
+  function drawItems(g: CanvasRenderingContext2D, list: RStroke[]) {
+    for (const st of list) if (st.img) drawImg(g, st);
+    // highlighter beneath pen strokes
+    for (const pass of ['hl', 'pen'] as const)
+      for (const st of list) if (!st.img && st.tool === pass) { styleInk(g, st.tool, st.color, st.w); g.stroke(st.path); }
   }
   function renderTile(ix: number, iy: number, into?: HTMLCanvasElement) {
     const t = into || pool.pop() || document.createElement('canvas');
     t.width = TILE; t.height = TILE;
     const g = t.getContext('2d', { alpha: false })!;
     const k = base * dpr, tx = ix * TILE / k, ty = iy * TILE / k, tw = TILE / k;
+    const r = { x0: tx, y0: ty, x1: tx + tw, y1: ty + tw };
     g.setTransform(k, 0, 0, k, -ix * TILE, -iy * TILE);
     g.globalAlpha = 1;
-    g.fillStyle = BG; g.fillRect(tx, ty, tw, tw);
-    g.fillStyle = '#fff';
-    for (let i = 0; i < pages; i++) {
-      const top = pageTop(i);
-      if (top < ty + tw && top + PAGE_H > ty && tx < PAGE_W && tx + tw > 0) g.fillRect(0, top, PAGE_W, PAGE_H);
+    const lw = Math.max(0.5, 1 / k);
+    if (!layout) {
+      g.fillStyle = '#fff'; g.fillRect(tx, ty, tw, tw);
+      pattern(g, look.bg, r, 0, 0, lw);
+    } else {
+      g.fillStyle = BG; g.fillRect(tx, ty, tw, tw);
+      const first = layout.pageAt(ty), last = Math.min(layout.count - 1, layout.pageAt(ty + tw));
+      if (tx < PAGE_W && tx + tw > 0)
+        for (let i = first; i <= last; i++) {
+          const top = layout.tops[i], ph = layout.heights[i];
+          if (top >= ty + tw || top + ph <= ty) continue;
+          g.fillStyle = '#fff'; g.fillRect(0, top, PAGE_W, ph);
+          const bg = state.page(i).bg;
+          if (bg) {
+            const sc = pdfScale(), key = `pdf:${bg.asset}:${bg.n}:${sc}`;
+            const area = () => [{ x0: 0, y0: layout?.tops[i] ?? top, x1: PAGE_W, y1: (layout?.tops[i] ?? top) + ph }];
+            const bm = bitmap(key, () => host.pdfPage(bg, sc), area)
+              // a lower resolution while the right one renders
+              ?? [1, 2, 4].map(x => bitmaps.get(`pdf:${bg.asset}:${bg.n}:${x}`)).find(v => v && typeof v === 'object') as CanvasImageSource | undefined;
+            if (bm) g.drawImage(bm, 0, top, PAGE_W, ph);
+          } else if (look.bg !== 'blank') {
+            g.save(); g.beginPath(); g.rect(0, top, PAGE_W, ph); g.clip();
+            pattern(g, look.bg, { x0: Math.max(0, tx), y0: Math.max(top, ty), x1: Math.min(PAGE_W, tx + tw), y1: Math.min(top + ph, ty + tw) },
+              0, top + (look.bg === 'lined' ? 2 * LINE_GAP : 0), lw);
+            g.restore();
+          }
+        }
     }
-    // highlighter beneath pen strokes
-    const list = query({ x0: tx, y0: ty, x1: tx + tw, y1: ty + tw });
-    for (const pass of ['hl', 'pen'] as const)
-      for (const st of list) if (st.tool === pass) { styleInk(g, st.tool, st.color, st.w); g.stroke(st.path); }
+    drawItems(g, query(r));
     return t;
   }
   // Redraw the cached tiles under a doc rectangle in place.
-  function refresh(b: { x0: number; y0: number; x1: number; y1: number }) {
+  function refresh(b: Box) {
     const k = base * dpr;
     for (let ix = Math.floor(b.x0 * k / TILE); ix <= Math.floor(b.x1 * k / TILE); ix++)
       for (let iy = Math.floor(b.y0 * k / TILE); iy <= Math.floor(b.y1 * k / TILE); iy++) {
@@ -194,11 +348,14 @@ export function createInk(host: InkHost, state: NoteState) {
     if (follow) letterbox(follow);
     for (const r of remote.values()) if (r.tool === 'hl') drawPts(ctx, r, 0);
     for (const r of remote.values()) if (r.tool === 'pen') drawPts(ctx, r, 0);
+    drawSelection();
+    if (shape) drawPts(ctx, { p: shape.p, tool: 'pen', color: shape.color, w: PEN_WIDTH }, 0);
+    const laserOn = drawLaser(now);
     if (cur) drawLive(0);
     else if (clearOverlay) { clearOverlay = false; octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height); ov.style.display = 'none'; }
     if (viewDirty) { viewDirty = false; sendView(); }
     frameMax = Math.max(frameMax, performance.now() - t0);
-    if (missing || moving) request();
+    if (missing || moving || laserOn) request();
   }
   // Dims what lies outside the followed screen's view.
   function letterbox(v: { x0: number; y0: number; w: number; h: number }) {
@@ -241,17 +398,34 @@ export function createInk(host: InkHost, state: NoteState) {
     const tool = host.tool();
     penId = e.pointerId; c.setPointerCapture(e.pointerId);
     momentum = null; touches.clear(); gesture = null;
-    if (tool.kind === 'eraser') { erasing = toDoc(e.clientX, e.clientY); erased = []; eraseAt(erasing); return; }
+    const q = toDoc(e.clientX, e.clientY);
+    if (tool.kind === 'eraser') { erasing = q; erased = []; eraseAt(erasing); return; }
+    if (tool.kind === 'lasso') { lassoDown(q); return; }
+    if (tool.kind === 'laser') { laserId = Math.random().toString(36).slice(2, 10); laserAdd(q, true); return; }
     curId = host.newId();
     if (!curId) { penId = null; return; }
-    curTool = tool.kind; curColor = tool.color;
-    cur = toDoc(e.clientX, e.clientY);
-    host.live({ t: 'b', id: curId, p: roundPts(cur), tool: curTool, color: curColor, w: curTool === 'hl' ? HL_WIDTH : PEN_WIDTH });
-    drawLive(0);
+    if (tool.kind === 'pen' || tool.kind === 'hl') {
+      curTool = tool.kind; curColor = tool.color;
+      cur = q;
+      host.live({ t: 'b', id: curId, p: roundPts(cur), tool: curTool, color: curColor, w: curTool === 'hl' ? HL_WIDTH : PEN_WIDTH });
+      drawLive(0);
+      return;
+    }
+    shape = { id: curId, kind: tool.kind, color: tool.color, a: q, p: [q[0], q[1]] };
+    request();
   }
   function penMove(e: PointerEvent) {
     if (erasing) {
       for (const ce of coalesced(e)) { const q = toDoc(ce.clientX, ce.clientY); eraseLine(erasing, q); erasing = q; }
+      return;
+    }
+    if (lasso || drag) { lassoMove(coalesced(e).map(ce => toDoc(ce.clientX, ce.clientY))); return; }
+    if (laserId) { for (const ce of coalesced(e)) laserAdd(toDoc(ce.clientX, ce.clientY), false); return; }
+    if (shape) {
+      const [x, y] = toDoc(e.clientX, e.clientY);
+      shape.p = shapePoints(shape.kind, shape.a[0], shape.a[1], x, y);
+      host.live({ t: 'b', id: shape.id, p: roundPts(shape.p), tool: 'pen', color: shape.color, w: PEN_WIDTH });
+      request();
       return;
     }
     if (!cur) return;
@@ -268,6 +442,14 @@ export function createInk(host: InkHost, state: NoteState) {
       erased = [];
       return;
     }
+    if (lasso || drag) { lassoUp(); return; }
+    if (laserId) { laserId = null; return; }
+    if (shape) {
+      const sh = shape; shape = null; request();
+      host.live({ t: 'e', id: sh.id });
+      if (sh.p.length > 2) host.commit(sh.id, { tool: 'pen', color: sh.color, w: PEN_WIDTH, p: roundPts(sh.p) });
+      return;
+    }
     if (!cur) return;
     const id = curId!, stroke: Stroke = { tool: curTool, color: curColor, w: curTool === 'hl' ? HL_WIDTH : PEN_WIDTH, p: roundPts(cur) };
     host.live({ t: 'e', id });
@@ -276,24 +458,158 @@ export function createInk(host: InkHost, state: NoteState) {
     host.commit(id, stroke);   // comes back through apply(), which adds it to the tiles
   }
 
+  // ---------- shapes ----------
+  let shape: { id: string; kind: ShapeKind; color: string; a: number[]; p: number[] } | null = null;
+
   // ---------- eraser ----------
   function distSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
     const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
     const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
     return Math.hypot(px - ax - t * dx, py - ay - t * dy);
   }
+  function hits(st: RStroke, x: number, y: number, r: number) {
+    if (st.img) return x >= st.x0 && x <= st.x1 && y >= st.y0 && y <= st.y1;
+    const p = st.pts, lim = r + st.w / 2;
+    let hit = p.length === 2 && Math.hypot(p[0] - x, p[1] - y) < lim;
+    for (let i = 2; i < p.length && !hit; i += 2) hit = distSeg(x, y, p[i - 2], p[i - 1], p[i], p[i + 1]) < lim;
+    return hit;
+  }
   function eraseAt([x, y]: number[]) {
     const r = 8 / s;
     for (const st of query({ x0: x - r, y0: y - r, x1: x + r, y1: y + r })) {
-      const p = st.pts, lim = r + st.w / 2;
-      let hit = p.length === 2 && Math.hypot(p[0] - x, p[1] - y) < lim;
-      for (let i = 2; i < p.length && !hit; i += 2) hit = distSeg(x, y, p[i - 2], p[i - 1], p[i], p[i + 1]) < lim;
-      if (hit) { hidden.add(st.id); erased.push(st.id); refresh(st); request(); }
+      // the eraser takes ink; images are removed with the lasso
+      if (!st.img && hits(st, x, y, r)) { hidden.add(st.id); erased.push(st.id); refresh(st); request(); }
     }
   }
   function eraseLine(a: number[], b: number[]) {
     const step = 4 / s, n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
     for (let i = 1; i <= n; i++) eraseAt([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]);
+  }
+
+  // ---------- lasso ----------
+  let selected: string[] = [];
+  const lifted = new Set<string>();   // selected items being dragged: drawn in the frame, not in tiles
+  let lasso: number[] | null = null;
+  let drag: { x: number; y: number; dx: number; dy: number } | null = null;
+  function selBox(): Box | null {
+    let b: Box | null = null;
+    for (const id of selected) {
+      const st = strokes.get(id); if (!st) continue;
+      b = b ? { x0: Math.min(b.x0, st.x0), y0: Math.min(b.y0, st.y0), x1: Math.max(b.x1, st.x1), y1: Math.max(b.y1, st.y1) } : { ...st };
+    }
+    return b;
+  }
+  function setSelection(ids: string[]) {
+    selected = ids.filter(id => strokes.has(id));
+    host.selection(selected);
+    request();
+  }
+  function lassoDown(q: number[]) {
+    const b = selBox(), m = 12 / s;
+    if (b && q[0] > b.x0 - m && q[0] < b.x1 + m && q[1] > b.y0 - m && q[1] < b.y1 + m) {
+      drag = { x: q[0], y: q[1], dx: 0, dy: 0 };
+      for (const id of selected) { lifted.add(id); const st = strokes.get(id); if (st) refresh(st); }
+      request();
+      return;
+    }
+    if (selected.length) setSelection([]);
+    lasso = [q[0], q[1]];
+    request();
+  }
+  function lassoMove(qs: number[][]) {
+    const last = qs[qs.length - 1];
+    if (drag) { drag.dx = last[0] - drag.x; drag.dy = last[1] - drag.y; }
+    else for (const q of qs) lasso!.push(q[0], q[1]);
+    request();
+  }
+  function lassoUp() {
+    if (drag) {
+      const d = drag; drag = null;
+      const dx = round2(d.dx), dy = round2(d.dy), ids = selected.filter(id => strokes.has(id));
+      const moved = (dx || dy) && ids.length ? host.move(ids, dx, dy) : false;
+      // a successful move has already re-added the items at their new place
+      for (const id of lifted) { const st = strokes.get(id); lifted.delete(id); if (st && !moved) refresh(st); }
+      lifted.clear();
+      request();
+      return;
+    }
+    const poly = lasso!; lasso = null;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < poly.length; i += 2) {
+      x0 = Math.min(x0, poly[i]); x1 = Math.max(x1, poly[i]); y0 = Math.min(y0, poly[i + 1]); y1 = Math.max(y1, poly[i + 1]);
+    }
+    const out: string[] = [];
+    if ((x1 - x0) * s < 8 && (y1 - y0) * s < 8) {
+      // a tap selects the item under the pen
+      const r = 8 / s, hit = query({ x0: x0 - r, y0: y0 - r, x1: x0 + r, y1: y0 + r }).filter(st => hits(st, x0, y0, r)).pop();
+      if (hit) out.push(hit.id);
+    } else {
+      for (const st of query({ x0, y0, x1, y1 })) {
+        if (st.img) { if (inside(poly, (st.x0 + st.x1) / 2, (st.y0 + st.y1) / 2)) out.push(st.id); continue; }
+        // points mostly inside the loop
+        let n = 0;
+        for (let i = 0; i < st.pts.length; i += 2) if (inside(poly, st.pts[i], st.pts[i + 1])) n++;
+        if (n * 2 > st.pts.length / 2) out.push(st.id);
+      }
+    }
+    setSelection(out);
+  }
+  function drawSelection() {
+    if (lasso && lasso.length >= 4) {
+      viewTransform(ctx);
+      ctx.globalAlpha = 1; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = SEL_COLOR; ctx.setLineDash([6 / s, 4 / s]);
+      ctx.beginPath(); ctx.moveTo(lasso[0], lasso[1]);
+      for (let i = 2; i < lasso.length; i += 2) ctx.lineTo(lasso[i], lasso[i + 1]);
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (drag && lifted.size) {
+      const list = [...lifted].map(id => strokes.get(id)).filter((st): st is RStroke => !!st).sort((a, b) => a.seq - b.seq);
+      ctx.setTransform(s * dpr, 0, 0, s * dpr, (ox + drag.dx * s) * dpr, (oy + drag.dy * s) * dpr);
+      drawItems(ctx, list);
+    }
+    const b = selBox();
+    if (b) {
+      const dx = drag?.dx ?? 0, dy = drag?.dy ?? 0, m = 6 / s;
+      viewTransform(ctx);
+      ctx.globalAlpha = 1; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = SEL_COLOR; ctx.setLineDash([5 / s, 4 / s]);
+      ctx.strokeRect(b.x0 + dx - m, b.y0 + dy - m, b.x1 - b.x0 + 2 * m, b.y1 - b.y0 + 2 * m);
+      ctx.setLineDash([]);
+    }
+  }
+
+  // ---------- laser pointer (never saved) ----------
+  let laserId: string | null = null, laserBuf: number[] = [], laserTimer = 0;
+  const laser: { id: string; x: number; y: number; t: number }[] = [];
+  function laserAdd(q: number[], first: boolean) {
+    laser.push({ id: laserId!, x: q[0], y: q[1], t: performance.now() });
+    laserBuf.push(round2(q[0]), round2(q[1]));
+    // batched a little, so a fast pen does not flood the room
+    if (first || !laserTimer) {
+      const send = () => { laserTimer = 0; if (laserBuf.length) { host.live({ t: 'l', id: laserId ?? 'x', p: laserBuf }); laserBuf = []; } };
+      if (first) send(); else laserTimer = window.setTimeout(send, 16);
+    }
+    request();
+  }
+  function drawLaser(now: number) {
+    while (laser.length && now - laser[0].t > LASER_MS) laser.shift();
+    if (!laser.length) return false;
+    viewTransform(ctx);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = LASER_COLOR;
+    for (let i = 1; i < laser.length; i++) {
+      const a = laser[i - 1], b = laser[i];
+      if (a.id !== b.id) continue;
+      const age = (now - b.t) / LASER_MS;
+      ctx.globalAlpha = Math.max(0, 1 - age);
+      ctx.lineWidth = (5 - 2 * age) / s;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    const tip = laser[laser.length - 1];
+    if (now - tip.t < LASER_MS) {
+      ctx.globalAlpha = Math.max(0, 1 - (now - tip.t) / LASER_MS); ctx.fillStyle = LASER_COLOR;
+      ctx.beginPath(); ctx.arc(tip.x, tip.y, 4 / s, 0, 2 * Math.PI); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    return true;
   }
 
   // ---------- fingers ----------
@@ -415,9 +731,11 @@ export function createInk(host: InkHost, state: NoteState) {
     switch (m.t) {
       case 'b': {
         if (state.has(m.id)) break;
+        // a shape being dragged sends all its points again each time
+        const again = remote.has(m.id);
         const r: Remote = { p: m.p, tool: m.tool === 'hl' ? 'hl' : 'pen', color: m.color ?? '#111111', w: m.w ?? PEN_WIDTH, ended: 0 };
         remote.set(m.id, r);
-        if (r.tool === 'pen') drawPts(ctx, r, 0); else request();
+        if (r.tool === 'pen' && !again) drawPts(ctx, r, 0); else request();
         break;
       }
       case 'p': {
@@ -427,24 +745,31 @@ export function createInk(host: InkHost, state: NoteState) {
         break;
       }
       // kept on screen until the finished stroke arrives as an op
-      case 'e': { const r = remote.get(m.id); if (r) r.ended = now; break; }
+      case 'e': { const r = remote.get(m.id); if (r) { r.ended = now; if (state.has(m.id)) { remote.delete(m.id); request(); } } break; }
       case 'v': showView(m); break;
+      case 'l':
+        for (let i = 0; i + 1 < m.p.length; i += 2) laser.push({ id: 'r' + m.id, x: m.p[i], y: m.p[i + 1], t: now });
+        request();
+        break;
     }
   }
 
   // ---------- state changes ----------
   function apply(changes: Change[]) {
+    let pagesChanged = false;
     for (const ch of changes) {
+      if ('page' in ch) { pagesChanged = true; continue; }
+      const old = removeStroke(ch.id);
+      if (old) refresh(old);
       if (ch.visible) {
+        hidden.delete(ch.id);
         const hadRemote = remote.delete(ch.id);
         const st = addStroke(ch.id);
         if (st) { refresh(st); if (hadRemote) request(); }
-      } else {
-        hidden.delete(ch.id);
-        const st = removeStroke(ch.id);
-        if (st) refresh(st);
-      }
+      } else hidden.delete(ch.id);
     }
+    if (selected.some(id => !strokes.has(id))) setSelection(selected);
+    if (pagesChanged) { setBase(s); request(true); }
     if (changes.length) { updatePages(); request(); }
   }
   /** Shows strokes erased locally again when the erase did not become an op. */
@@ -460,14 +785,24 @@ export function createInk(host: InkHost, state: NoteState) {
   }
 
   for (const e of state.visible()) addStroke(e.id);
-  pages = maxY === -Infinity ? 1 : pageOf(maxY) + 2;
+  layout = look.pages === 'infinite' ? null : pageLayout(state, bounds().inkY1);
   resize();
 
   return {
     apply, unhide, receiveLive, destroy,
     stopFollowing() { follow = null; request(); },
+    /** Selects items (for example pasted ones). */
+    select: (ids: string[]) => setSelection(ids),
+    selection: () => selected.filter(id => strokes.has(id)),
+    /** Doc point at the middle of the visible area. */
+    center: (): [number, number] => toDoc(W / 2, (H + host.topInset) / 2),
+    /** Page kind or background changed. */
+    setLook() { look = host.look(); updatePages(); setBase(s); clampView(); request(true); },
+    layout: () => layout,
     /** For tests; reading resets the slowest frame time. */
-    debug: () => ({ frameMax: (() => { const f = frameMax; frameMax = 0; return f; })(), strokes: strokes.size, remote: remote.size, pages, tiles: tiles.size, s, ox, oy, W, H }),
+    debug: () => ({ frameMax: (() => { const f = frameMax; frameMax = 0; return f; })(), strokes: strokes.size, remote: remote.size,
+      pages: layout?.count ?? 0, tiles: tiles.size, s, ox, oy, W, H, selected: selected.length, laser: laser.length,
+      toScreen: (x: number, y: number) => [x * s + ox, y * s + oy] }),
   };
 }
 

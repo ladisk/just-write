@@ -62,3 +62,22 @@ ul.notes .icon:active { background: #eef0f3; }
 .setup { max-width: 460px; margin: 20vh auto 0; padding: 24px; background: #fff; border-radius: 14px; }
 .setup h1 { margin-top: 0; }
 .setup .hint { color: var(--muted); font-size: 14px; }
+
+/* lasso selection actions, under the toolbar */
+.selbar { top: calc(57px + env(safe-area-inset-top)); left: 50%; right: auto; transform: translateX(-50%); height: 52px;
+  padding: 0 6px; border: 1px solid var(--line); border-radius: 0 0 12px 12px; gap: 2px; padding-top: 0; }
+.selbar button, .menu button { min-height: 44px; border: 0; background: none; border-radius: 10px; padding: 0 10px;
+  display: inline-flex; align-items: center; gap: 6px; }
+.selbar button:active, .menu button:active { background: #e3e6ea; }
+.selbar .count { color: var(--muted); font-size: 14px; padding: 0 8px; }
+/* small menus under toolbar buttons */
+.menu { right: auto; height: auto; flex-direction: column; align-items: stretch; padding: 6px; border: 1px solid var(--line);
+  border-radius: 12px; box-shadow: 0 6px 24px #0002; min-width: 200px; z-index: 5; }
+.menu button { justify-content: flex-start; text-align: left; }
+.menu button.on { background: #dfe7fb; color: var(--accent); }
+.menu .row { display: flex; gap: 2px; }
+.menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; width: 100%; }
+.toolbar .tool:disabled { opacity: .35; }
+.choices { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; }
+.choices button { min-height: 44px; text-align: left; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+@media (max-width: 900px) { .toolbar .follow .label { display: none; } .toolbar .title { max-width: 22vw; } }

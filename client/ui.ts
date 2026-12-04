@@ -37,6 +37,32 @@ export function ask(title: string, value: string): Promise<string | null> {
   }) as Promise<string | null>;
 }
 
+/** Asks to pick one of several choices; null if cancelled. */
+export function choose(title: string, choices: { label: string; value: string }[]): Promise<string | null> {
+  return modal(close => [h('h2', {}, title), h('div', { class: 'choices' },
+    ...choices.map(c => h('button', { onclick: () => close(c.value) }, c.label))),
+    h('div', { class: 'modal-buttons' }, h('button', { onclick: () => close(null) }, 'Cancel'))]) as Promise<string | null>;
+}
+
+export function alertBox(text: string): Promise<void> {
+  return modal(close => [h('h2', {}, text), h('div', { class: 'modal-buttons' },
+    h('button', { class: 'primary', onclick: () => close(null) }, 'OK'))]).then(() => {});
+}
+
+/** A small menu under a button; closes on the next tap outside. Items are buttons, so a Pencil tap works. */
+export function popMenu(anchor: Element, items: (HTMLElement | null)[]) {
+  document.querySelector('.menu')?.remove();
+  const r = anchor.getBoundingClientRect();
+  const m = h('div', { class: 'menu bar' }, ...items.filter((x): x is HTMLElement => !!x));
+  m.style.top = r.bottom + 6 + 'px';
+  m.style.left = Math.max(6, Math.min(r.left, innerWidth - 260)) + 'px';
+  const off = (e: Event) => { if (!m.contains(e.target as Node)) { m.remove(); document.removeEventListener('pointerdown', off, true); } };
+  m.addEventListener('click', e => { if ((e.target as Element).closest('button')) { m.remove(); document.removeEventListener('pointerdown', off, true); } });
+  setTimeout(() => document.addEventListener('pointerdown', off, true));
+  document.body.append(m);
+  return m;
+}
+
 export function confirmBox(text: string, yes: string): Promise<boolean> {
   return modal(close => [h('h2', {}, text), h('div', { class: 'modal-buttons' },
     h('button', { onclick: () => close(false) }, 'Cancel'),
@@ -62,6 +88,19 @@ const ICONS: Record<string, string> = {
   eraser: '<path d="M8 20h12"/><path d="M4 15l9-9 6 6-8 8H8z"/><path d="M9 10l6 6"/>',
   hl: '<path d="M5 20h14" stroke-width="5" stroke="#facc15" opacity=".9"/><path d="M8 15l7-11 4 3-7 11z"/>',
   follow: '<rect x="3" y="5" width="18" height="12" rx="1.5"/><path d="M8 21h8M12 17v4"/>',
+  lasso: '<path d="M12 4c5 0 8 2.2 8 5s-3.6 5-8 5-8-2.2-8-5 3-5 8-5z" stroke-dasharray="3 2.4"/><path d="M7 13c-1 2 0 3.5 2 3.5s2 2.5 0 4"/>',
+  line: '<path d="M5 19L19 5"/>',
+  arrow: '<path d="M5 19L19 5M11 5h8v8"/>',
+  rect: '<rect x="4" y="6" width="16" height="12" rx="1"/>',
+  ellipse: '<ellipse cx="12" cy="12" rx="8.5" ry="6.5"/>',
+  laser: '<circle cx="17" cy="7" r="3" fill="#ff2a2a" stroke="#ff2a2a"/><path d="M4 20c3-1 5-4 7-7" stroke="#ff2a2a" opacity=".5"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/>',
+  paste: '<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v2M9 11h6M9 15h4"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  more: '<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',
+  folder: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',
+  move: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M10 13h6M13 10l3 3-3 3"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
 };
 export function icon(name: string) {
   const s = h('span', { class: 'ico', 'aria-hidden': 'true' });

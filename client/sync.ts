@@ -28,7 +28,9 @@ export function nextId(): string | null {
   localStorage.setItem(COUNTER, String(n));
   return makeId(device, n);
 }
-const raiseCounter = (n: number) => {
+/** Raises the op counter; also called with counters of ops from other devices, so a later change
+ * gets a higher counter than every change seen before it (needed where the last change wins). */
+export const raiseCounter = (n: number) => {
   if (n > (Number(localStorage.getItem(COUNTER)) || 0)) localStorage.setItem(COUNTER, String(n));
 };
 
@@ -116,6 +118,7 @@ export class Sync {
         break;
       }
       case 'ops':
+        raiseCounter(m.ops.reduce((a: number, o: Op) => Math.max(a, Number(o.id.split(':').pop()) || 0), 0));
         this.h.ops(m.note, m.ops);
         await db.saveRemoteOps(m.note, m.ops);
         break;

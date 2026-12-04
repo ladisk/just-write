@@ -1,0 +1,159 @@
+// End-to-end for the tools of the second round: lasso, shapes, laser, copy and paste,
+// folders, page kinds, PDF export and import. A real server on a temp data dir, two devices.
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const PORT = 20000 + Math.floor(Math.random() * 20000);
+const BASE = `http://127.0.0.1:${PORT}/write/`;
+const SHOTS = 'test-results/screens';
+let dir: string, server: ChildProcess;
+const links: Record<string, string> = {};
+const errors: string[] = [];
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'jw-e2e-tools-'));
+  mkdirSync(SHOTS, { recursive: true });
+  for (const n of ['ipad', 'laptop'])
+    links[n] = execFileSync(process.execPath, ['scripts/key.ts', n], { env: { ...process.env, DATA_DIR: dir, PUBLIC_URL: BASE } }).toString().trim();
+  server = spawn(process.execPath, ['server/main.ts'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, BASE_PATH: '/write' } });
+  await new Promise<void>(res => server.stdout!.on('data', d => { if (String(d).includes('just-write on')) res(); }));
+});
+test.afterAll(() => { server?.kill(); rmSync(dir, { recursive: true, force: true }); });
+
+async function device(browser: Browser, name: string) {
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 1024 }, acceptDownloads: true });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`${name}: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error') errors.push(`${name}: ${m.text()}`); });
+  await page.goto(links[name]);
+  await expect(page.getByTestId('status')).toHaveClass(/synced/);
+  return { ctx, page };
+}
+
+const jw = (p: Page, expr: string) => p.evaluate(`window.__jw ? (${expr}) : null`) as Promise<any>;
+const visible = (p: Page) => jw(p, 'window.__jw.visibleIds().length');
+const strokes = (p: Page) => jw(p, 'window.__jw.state.visible().map(e => e.stroke ? { color: e.stroke.color, p: e.stroke.p } : { img: e.img })');
+
+async function draw(p: Page, x: number, y: number) {
+  await p.mouse.move(x, y);
+  await p.mouse.down();
+  for (let i = 1; i <= 12; i++) await p.mouse.move(x + i * 8, y + Math.sin(i) * 10);
+  await p.mouse.up();
+}
+/** A loop around a rectangle of the screen. */
+async function loop(p: Page, x0: number, y0: number, x1: number, y1: number) {
+  await p.mouse.move(x0, y0); await p.mouse.down();
+  await p.mouse.move(x1, y0, { steps: 6 }); await p.mouse.move(x1, y1, { steps: 6 });
+  await p.mouse.move(x0, y1, { steps: 6 }); await p.mouse.move(x0, y0, { steps: 6 });
+  await p.mouse.up();
+}
+async function newNote(p: Page) {
+  await p.getByRole('button', { name: '+ New note' }).click();
+  await expect(p).toHaveURL(/#n=/);
+  return new URL(p.url()).hash;
+}
+
+let A: { ctx: BrowserContext; page: Page }, B: { ctx: BrowserContext; page: Page }, noteHash = '';
+
+test('lasso selects, moves, recolours and deletes; the other device follows', async ({ browser }) => {
+  A = await device(browser, 'ipad');
+  noteHash = await newNote(A.page);
+  B = await device(browser, 'laptop');
+  await B.page.goto(BASE + noteHash);
+  await expect(B.page.getByTestId('status')).toHaveClass(/synced/);
+
+  await draw(A.page, 300, 300);
+  await draw(A.page, 300, 500);
+  await expect.poll(() => visible(B.page)).toBe(2);
+  const before = await strokes(A.page);
+
+  await A.page.getByRole('button', { name: 'Lasso' }).click();
+  await loop(A.page, 280, 270, 420, 340);   // only the first stroke
+  await expect.poll(() => jw(A.page, 'window.__jw.ink().selected')).toBe(1);
+  await expect(A.page.getByTestId('selbar')).toBeVisible();
+  await A.page.screenshot({ path: `${SHOTS}/lasso-selected.png` });
+
+  // drag the selection by (100, 50) screen px
+  await A.page.mouse.move(340, 300); await A.page.mouse.down();
+  await A.page.mouse.move(440, 350, { steps: 8 }); await A.page.mouse.up();
+  const s = await jw(A.page, 'window.__jw.ink().s');
+  await expect.poll(async () => (await strokes(B.page))[0].p[0]).toBeCloseTo(before[0].p[0] + 100 / s, 1);
+  expect((await strokes(B.page))[1].p).toEqual(before[1].p);
+
+  // recolour with a colour button
+  await A.page.getByRole('button', { name: 'Red pen' }).click();
+  await expect.poll(async () => (await strokes(B.page)).map((x: any) => x.color).sort()).toEqual(['#111111', '#d92d20']);
+  expect(await jw(A.page, 'window.__jw.ink().selected')).toBe(1);   // still the lasso
+
+  // undo the recolour and the move
+  await A.page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(async () => (await strokes(B.page)).map((x: any) => x.color)).toEqual(['#111111', '#111111']);
+  await A.page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(async () => (await strokes(B.page))[0].p).toEqual(before[0].p);
+
+  // delete
+  await A.page.getByRole('button', { name: 'Delete selection' }).click();
+  await expect.poll(() => visible(B.page)).toBe(1);
+  await A.page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => visible(B.page)).toBe(2);
+  expect(errors).toEqual([]);
+});
+
+test('shapes are saved as strokes', async () => {
+  await A.page.getByRole('button', { name: 'Shapes' }).click();
+  await A.page.getByRole('button', { name: 'Rectangle' }).click();
+  await A.page.mouse.move(600, 300); await A.page.mouse.down();
+  await A.page.mouse.move(800, 420, { steps: 5 }); await A.page.mouse.up();
+  await expect.poll(() => visible(B.page)).toBe(3);
+  const r = (await strokes(B.page))[2];
+  expect(r.p).toHaveLength(10);   // closed rectangle: 5 points
+  expect(r.p[0]).toBe(r.p[8]);
+  await A.page.getByRole('button', { name: 'Shapes' }).click();
+  await A.page.getByRole('button', { name: 'Arrow' }).click();
+  await A.page.mouse.move(600, 500); await A.page.mouse.down();
+  await A.page.mouse.move(800, 560, { steps: 5 }); await A.page.mouse.up();
+  await expect.poll(() => visible(B.page)).toBe(4);
+  expect((await strokes(B.page))[3].p).toHaveLength(10);
+  await A.page.screenshot({ path: `${SHOTS}/shapes.png` });
+});
+
+test('laser pointer reaches the follower and is never saved', async () => {
+  await A.page.getByRole('button', { name: 'Laser pointer' }).click();
+  await A.page.mouse.move(500, 700); await A.page.mouse.down();
+  await A.page.mouse.move(700, 760, { steps: 10 });
+  await expect.poll(() => jw(B.page, 'window.__jw.ink().laser')).toBeGreaterThan(3);
+  await A.page.mouse.up();
+  await expect.poll(() => jw(B.page, 'window.__jw.ink().laser'), { timeout: 3000 }).toBe(0);   // faded
+  expect(await visible(B.page)).toBe(4);
+});
+
+test('copy in one note, paste into another', async () => {
+  await A.page.getByRole('button', { name: 'Lasso' }).click();
+  await loop(A.page, 580, 280, 820, 600);   // the two shapes
+  await expect.poll(() => jw(A.page, 'window.__jw.ink().selected')).toBe(2);
+  await A.page.getByRole('button', { name: 'Copy selection' }).click();
+  await A.page.getByRole('button', { name: 'Back to notes' }).click();
+  const second = await newNote(A.page);
+  expect(second).not.toBe(noteHash);
+  await A.page.getByRole('button', { name: 'Paste' }).click();
+  await expect.poll(() => visible(A.page)).toBe(2);
+  expect(await jw(A.page, 'window.__jw.ink().selected')).toBe(2);   // selected, so it can be moved
+  // the pasted shapes are centred in the view
+  const [cx, cy] = await jw(A.page, '(() => { const d = window.__jw.ink(); return [(d.W / 2 - d.ox) / d.s, ((d.H + 57) / 2 - d.oy) / d.s]; })()');
+  const pts = (await strokes(A.page)).flatMap((x: any) => x.p);
+  const xs = pts.filter((_: number, i: number) => i % 2 === 0), ys = pts.filter((_: number, i: number) => i % 2 === 1);
+  expect((Math.min(...xs) + Math.max(...xs)) / 2).toBeCloseTo(cx, 0);
+  expect((Math.min(...ys) + Math.max(...ys)) / 2).toBeCloseTo(cy, 0);
+  await A.page.screenshot({ path: `${SHOTS}/pasted.png` });
+  // drag the pasted selection
+  const [sx, sy] = await jw(A.page, `window.__jw.ink().toScreen(${cx}, ${cy})`);
+  await A.page.mouse.move(sx, sy); await A.page.mouse.down();
+  await A.page.mouse.move(sx - 100, sy + 80, { steps: 6 }); await A.page.mouse.up();
+  await expect.poll(async () => (await strokes(A.page))[0].p[0]).not.toBe(pts[0]);
+  expect(errors).toEqual([]);
+});

@@ -5,6 +5,7 @@ import { renderList } from './list.ts';
 import { renderNote } from './note.ts';
 import { getKey, setKey, Sync, type Status } from './sync.ts';
 import { h, setDot } from './ui.ts';
+import type { NoteMeta } from '../shared/ops.ts';
 
 const root = document.getElementById('app')!;
 
@@ -14,7 +15,7 @@ for (const t of ['gesturestart', 'gesturechange', 'dblclick'])
 // Stops Safari from scrolling the page. Not on controls: a Pencil tap always moves a little,
 // and a cancelled touchmove there would also cancel the tap on the button.
 document.addEventListener('touchmove', e => {
-  if (!(e.target as Element).closest?.('.scroll, .bar, button, input, .modal-back')) e.preventDefault();
+  if (!(e.target as Element).closest?.('.scroll, .bar, .menu, button, input, select, .modal-back')) e.preventDefault();
 }, { passive: false });
 
 const hash = new URLSearchParams(location.hash.slice(1));
@@ -27,7 +28,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator)
   navigator.serviceWorker.register('./sw.js').catch(err => console.warn('service worker:', err));
 
 type View = { ops?: (note: string, ops: any[]) => void; live?: (note: string, m: any) => void;
-  status?: (s: Status) => void; meta?: (id: string, title: string) => void; refresh?: () => void; destroy?: () => void };
+  status?: (s: Status) => void; meta?: (m: NoteMeta) => void; refresh?: () => void; destroy?: () => void };
 let view: View = {};
 let renderSeq = 0;
 
@@ -62,7 +63,7 @@ function start() {
   const sync = new Sync({
     notes(metas) {
       view.refresh?.();
-      for (const m of metas) view.meta?.(m.id, m.title);
+      for (const m of metas) view.meta?.(m);
     },
     ops: (note, ops) => view.ops?.(note, ops),
     live: (note, m) => view.live?.(note, m),
