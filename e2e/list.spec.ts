@@ -52,7 +52,7 @@ async function device(browser: Browser, name: string, viewport = { width: 1366, 
   await expect(page.getByTestId('status')).toHaveClass(/synced/);
   return { ctx, page };
 }
-const noteRows = (p: Page) => p.locator('ul.notes li:not(.folder):not(.crumbs):not(.empty):not(.hint)');
+const noteRows = (p: Page) => p.locator('ul.notes li:not(.folder):not(.crumbs):not(.empty):not(.hint):not(.footer)');
 const titles = (p: Page) => noteRows(p).locator('.title').allTextContents();
 const folderRow = (p: Page, name: string) => p.locator('li.folder', { has: p.locator('.title', { hasText: new RegExp(`^\\s*${name}$`) }) });
 const pick = (p: Page, label: string) => p.locator('.choices button', { hasText: new RegExp(`^${label}$`) }).click();

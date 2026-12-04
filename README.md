@@ -27,6 +27,9 @@ the laptop and other devices, with your own server for sync.
   and fast.
 - **Offline and sync:** notes are kept in the browser and work offline. Changes
   sync to the server when the device is online again.
+- **Updates:** the More menu and the end of the notes list show the app version
+  and a "Check for update" button. When a new version has loaded, a small "New
+  version, tap to reload" chip appears; the app never reloads by itself.
 - **Saber import:** converts notes from [Saber](https://github.com/saber-notes/saber),
   folders included.
 
@@ -52,8 +55,9 @@ link once on the device, and the device keeps the key.
    setup link into its "not set up" screen once.
    **Laptop:** open the link in Chrome or Brave, then install the app from the
    address bar.
-3. To update the app after a deploy, close it fully and open it again. It loads
-   the new version in the background on the first start.
+3. To update the app after a deploy, tap "Check for update" (More menu or the end
+   of the notes list), then "Update ready: Reload". The app also looks for a new
+   version when it comes to the front and then shows a reload chip.
 
 ## Run locally
 

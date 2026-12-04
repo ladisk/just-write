@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
@@ -20,7 +21,16 @@ function serviceWorker(): Plugin {
   };
 }
 
+// The app version shown in the app: package.json version + short git commit, and the build time.
+function appVersion() {
+  const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+  let commit = '';
+  try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { /* no git */ }
+  return commit ? `${pkg.version}+${commit}` : pkg.version;
+}
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(appVersion()), __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
   root: 'client',
   base: './',
   publicDir: 'public',

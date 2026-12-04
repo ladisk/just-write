@@ -6,6 +6,7 @@
 import { DAY_MS, TRASH_DAYS, WHITEBOARD, fold, type NoteMeta } from '../shared/ops.ts';
 import * as db from './db.ts';
 import { knownFolders, type Sync } from './sync.ts';
+import { versionRow } from './update.ts';
 import { alertBox, ask, choose, confirmBox, h, icon, popMenu, statusDot } from './ui.ts';
 
 const fmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -195,6 +196,7 @@ export function renderList(root: HTMLElement, sync: Sync, loc: ListLoc, openNote
       for (const n of notes) rows.push(row(n, folders, false));
       if (!subs.length && !notes.length) rows.push(h('li', { class: 'empty' }, folder ? 'This folder is empty.' : 'No notes yet.'));
     }
+    rows.push(h('li', { class: 'footer' }, versionRow()));
     list.replaceChildren(...rows);
     updateSel();
   }

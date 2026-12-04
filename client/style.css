@@ -187,3 +187,12 @@ ul.notes li.trashed button.secondary { min-height: 44px; padding: 0 12px; margin
 body.note-trashed .selbar { top: calc(110px + env(safe-area-inset-top)); }
 span.crumb { display: inline-flex; align-items: center; }
 .bar button.secondary { display: inline-flex; align-items: center; gap: 6px; }
+/* app version and the update button: More menu and the end of the notes list */
+.version-row { display: flex; align-items: center; gap: 8px; padding: 2px 0 2px 10px; flex-wrap: wrap; }
+.version-row .version { flex: 1; font-size: 13px; color: var(--muted); }
+.version-row .check-update { min-height: 44px; border: 1px solid var(--line) !important; border-radius: 10px; background: #fff; padding: 0 12px; font-size: 14px; }
+ul.notes li.footer { background: none; box-shadow: none; padding: 8px 4px; }
+ul.notes li.footer .version-row { flex: 1; }
+/* a new version took over: a small chip at the bottom, in the page only once that happened */
+.update-chip { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 6;
+  min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: #2b2f36; color: #fff; font-size: 15px; box-shadow: 0 4px 16px #0003; }

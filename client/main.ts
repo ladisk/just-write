@@ -6,6 +6,7 @@ import { renderNote } from './note.ts';
 import { getNote } from './db.ts';
 import { getKey, setKey, Sync, type Status } from './sync.ts';
 import { h, setDot } from './ui.ts';
+import { initUpdates } from './update.ts';
 import type { NoteMeta } from '../shared/ops.ts';
 
 const root = document.getElementById('app')!;
@@ -25,8 +26,7 @@ if (hash.get('key')) {
   history.replaceState(null, '', location.pathname + location.search);   // the key must not stay in the URL or history
 }
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator)
-  navigator.serviceWorker.register('./sw.js').catch(err => console.warn('service worker:', err));
+initUpdates();
 
 type View = { ops?: (note: string, ops: any[]) => void; live?: (note: string, m: any) => void;
   status?: (s: Status) => void; meta?: (m: NoteMeta) => void; refresh?: () => void; gone?: (ids: string[]) => void; destroy?: () => void };

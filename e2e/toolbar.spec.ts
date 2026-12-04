@@ -2,7 +2,7 @@
 // the follower's dim toggle, reset view, and the app version and update button.
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -20,7 +20,9 @@ test.beforeAll(async () => {
   mkdirSync(SHOTS, { recursive: true });
   for (const n of ['ipad', 'laptop'])
     links[n] = execFileSync(process.execPath, ['scripts/key.ts', n], { env: { ...process.env, DATA_DIR: dir, PUBLIC_URL: BASE } }).toString().trim();
-  server = spawn(process.execPath, ['server/main.ts'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, BASE_PATH: '/write' } });
+  // the app files are a copy, so the update test can change sw.js
+  cpSync('dist', join(dir, 'dist'), { recursive: true });
+  server = spawn(process.execPath, ['server/main.ts'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, BASE_PATH: '/write', DIST_DIR: join(dir, 'dist') } });
   await new Promise<void>(res => server.stdout!.on('data', d => { if (String(d).includes('just-write on')) res(); }));
 });
 test.afterAll(() => { server?.kill(); rmSync(dir, { recursive: true, force: true }); });
@@ -294,5 +296,53 @@ test('double tap fits the width unless the view is fit already; only then back',
   await dbl();
   expect((await view()).s).toBeCloseTo(fit, 3);
   await T.ctx.close();
+  expect(errors).toEqual([]);
+});
+
+test('app version, check for update, reload; the new version chip waits for the pen', async ({ browser }) => {
+  const U = await device(browser, 'ipad'), p = U.page;
+  await expect.poll(() => p.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  // the version in the notes list
+  await expect(p.locator('li.footer').getByTestId('version')).toHaveText(/^Version \d+\.\d+\.\d+\+[0-9a-f]{7,}, built /);
+  await p.screenshot({ path: `${SHOTS}/list-version.png`, fullPage: true });
+  await p.goto(BASE + noteHash);
+  await expect(p.getByTestId('status')).toHaveClass(/synced/);
+  await p.getByRole('button', { name: 'More' }).click();
+  const check = p.locator('.menu .check-update');
+  await expect(p.locator('.menu').getByTestId('version')).toHaveText(/^Version /);
+  await check.click();
+  await expect(check).toHaveText('Up to date');
+  // a new build on the server: the check finds it, it takes over, the button offers a reload
+  appendFileSync(join(dir, 'dist', 'sw.js'), '\n// build 2\n');
+  await check.click();
+  await expect(check).toHaveText('Update ready: Reload', { timeout: 30_000 });
+  await expect(p.locator('.menu')).toBeVisible();        // the menu stayed open
+  await expect(p.getByTestId('update-chip')).toBeVisible({ timeout: 5000 });
+  await p.screenshot({ path: `${SHOTS}/update-ready.png` });
+  // a stroke right before the reload is kept (ops are in IndexedDB first)
+  await closeMenu(p);
+  const n0 = await jw(p, 'window.__jw.state.visible().length');
+  await p.getByTestId('pens').locator('.pen').first().click();
+  await p.mouse.move(400, 700); await p.mouse.down(); await p.mouse.move(500, 720, { steps: 5 }); await p.mouse.up();
+  await p.evaluate(() => { (window as any).__before = 1; });
+  await p.getByTestId('update-chip').click();
+  await expect.poll(() => p.evaluate(() => (window as any).__before)).toBeUndefined();
+  await expect.poll(() => jw(p, 'window.__jw.state.visible().length')).toBe(n0 + 1);
+  await expect(p.getByTestId('update-chip')).toHaveCount(0);
+
+  // a new version while the pen is down: no chip until the stroke ends
+  await expect.poll(() => p.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  await p.evaluate(() => navigator.serviceWorker.addEventListener('controllerchange', () => { (window as any).__took = true; }));
+  await p.mouse.move(400, 800); await p.mouse.down();
+  appendFileSync(join(dir, 'dist', 'sw.js'), '// build 3\n');
+  await p.evaluate(() => navigator.serviceWorker.getRegistration().then(r => r!.update()));
+  for (let i = 0; i < 100 && !(await p.evaluate(() => (window as any).__took)); i++) { await p.mouse.move(380 + (i % 4) * 5, 800); await p.waitForTimeout(100); }
+  expect(await p.evaluate(() => (window as any).__took)).toBe(true);   // the new version took over mid-stroke
+  for (let i = 0; i < 12; i++) { await p.mouse.move(400 + i * 10, 800 + (i % 2) * 6); await p.waitForTimeout(150); }
+  await expect(p.getByTestId('update-chip')).toHaveCount(0);
+  await p.mouse.up();
+  await expect(p.getByTestId('update-chip')).toBeVisible({ timeout: 5000 });
+  await p.screenshot({ path: `${SHOTS}/update-chip.png` });
+  await U.ctx.close();
   expect(errors).toEqual([]);
 });

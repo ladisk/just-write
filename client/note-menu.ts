@@ -10,6 +10,7 @@ import type { NoteState } from '../shared/state.ts';
 import type { Ink } from './ink.ts';
 import type { Action } from './note.ts';
 import { h, icon, popMenu } from './ui.ts';
+import { versionRow } from './update.ts';
 
 type Item = { stroke?: Stroke; img?: Img };
 
@@ -153,5 +154,7 @@ export function openMore(anchor: Element, c: MenuCtx) {
     btn('Background…', () => bgMenu(anchor, c), {}, 'lined'),
     h('hr'),
     btn('Export PDF', () => c.exportPdf(), {}, 'pdf'),
+    h('hr'),
+    versionRow(),
   ]);
 }
