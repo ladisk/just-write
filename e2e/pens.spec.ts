@@ -220,6 +220,7 @@ test('duplicate, cut and paste', async () => {
   await p.getByRole('button', { name: 'Cut selection' }).click();
   await expect.poll(() => visible(B.page)).toBe(4);
   await expect(p.getByTestId('selbar')).toBeHidden();
+  await p.getByRole('button', { name: 'More' }).click();
   await p.getByRole('button', { name: 'Paste' }).click();
   await expect.poll(() => visible(B.page)).toBe(5);
   expect((await strokes(B.page))[4]).toMatchObject({ dash: 'dash', w: 4 });
@@ -250,7 +251,7 @@ test('toolbar on iPad portrait: nothing cut off, the pens scroll', async ({ brow
   const p = S.page;
   await p.goto(BASE + noteHash);
   await expect(p.getByTestId('status')).toHaveClass(/synced/);
-  await p.locator('.toolbar').screenshot({ path: `${SHOTS}/toolbar-820.png` });
+  await p.locator('.toolbar').screenshot({ path: `${SHOTS}/toolbar-820-default.png` });
   const inView = async () => {
     for (const b of await p.locator('.toolbar > button, .toolbar > .dot, .pens').all()) {
       const r = (await b.boundingBox())!;
@@ -259,12 +260,12 @@ test('toolbar on iPad portrait: nothing cut off, the pens scroll', async ({ brow
     }
   };
   await inView();
-  // three more pens: the strip scrolls, the rest of the bar stays in view
-  for (let i = 0; i < 3; i++) { await p.getByRole('button', { name: 'Add pen' }).click(); await closeMenu(p); }
-  await expect(p.locator('[data-testid=pens] .pen')).toHaveCount(8);
+  // eight more pens: the strip scrolls, the rest of the bar stays in view
+  for (let i = 0; i < 8; i++) { await p.getByRole('button', { name: 'Add pen' }).click(); await closeMenu(p); }
+  await expect(p.locator('[data-testid=pens] .pen')).toHaveCount(13);
   await inView();
   expect(await p.locator('.pens').evaluate(e => e.scrollWidth > e.clientWidth)).toBe(true);
-  await p.locator('.toolbar').screenshot({ path: `${SHOTS}/toolbar-820-8pens.png` });
+  await p.locator('.toolbar').screenshot({ path: `${SHOTS}/toolbar-820-13pens.png` });
   // the selection bar fits too
   await p.getByRole('button', { name: 'Lasso' }).click();
   const st = (await strokes(p))[0];

@@ -1,4 +1,4 @@
-// The "More" menu of a note: page actions (insert, duplicate, delete, clear), view (fit width,
+// The "More" menu of a note: title (rename), paste, follow, page actions (insert, duplicate, delete, clear), view (fit width,
 // zoom and scroll locks), page kind and background, PDF export. Loaded on the first tap on
 // "More", so it is not in the startup bundle.
 
@@ -26,6 +26,12 @@ export interface MenuCtx {
   exportPdf(): void;
   locks(): { zoom: boolean; pan: boolean };
   setLock(k: 'zoom' | 'pan', on: boolean): void;
+  title(): string;
+  rename(): void;
+  paste(): void;
+  canPaste(): boolean;
+  follow(): boolean;
+  setFollow(on: boolean): void;
 }
 
 const BG_NAMES: Record<BgKind, string> = { blank: 'Blank', lined: 'Lined', grid: 'Grid', dots: 'Dots' };
@@ -126,6 +132,12 @@ export function openMore(anchor: Element, c: MenuCtx) {
   const item = (label: string, on: boolean, fn: () => void) =>
     h('button', { class: on ? 'on' : '', 'aria-pressed': String(on), onclick: fn }, label);
   popMenu(anchor, [
+    h('button', { class: 'note-title', 'data-testid': 'title', title: 'Rename', 'aria-label': 'Rename note', onclick: () => c.rename() },
+      h('span', { class: 'tt' }, c.title()), icon('pencil')),
+    h('hr'),
+    h('button', { 'aria-label': 'Paste', onclick: () => c.paste(), disabled: !c.canPaste() }, icon('paste'), 'Paste'),
+    toggle('Follow', c.follow(), () => c.setFollow(!c.follow())),
+    h('hr'),
     pages === 'a4' ? btn('Page…', () => pageMenu(anchor, c), { 'data-testid': 'page-menu' }, 'page') : null,
     c.whiteboard ? btn('Clear whiteboard', () => clear(c), {}, 'eraser') : null,
     btn('Fit page width', () => c.ink().fitWidth(), {}, 'fit'),

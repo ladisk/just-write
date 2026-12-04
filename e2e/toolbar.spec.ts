@@ -77,3 +77,55 @@ test('pen buttons show the line type, in the pen colour, thick pens capped', asy
   await A.page.locator('.toolbar').screenshot({ path: `${SHOTS}/toolbar-pens-1366.png` });
   expect(errors).toEqual([]);
 });
+
+test('toolbar fits 8 pens at iPad portrait; title, paste and Follow in the More menu', async ({ browser }) => {
+  const P = await device(browser, 'ipad', { width: 820, height: 1180 });
+  await P.page.evaluate(p => localStorage.setItem('jw-pens', JSON.stringify(p)), PENS);
+  await P.page.goto(BASE + noteHash);
+  const strip = P.page.getByTestId('pens');
+  await expect(strip.locator('.pen')).toHaveCount(8);
+  const fit = await strip.evaluate(s => ({ sw: s.scrollWidth, cw: s.clientWidth, bar: document.querySelector('.toolbar')!.scrollWidth, vw: innerWidth }));
+  expect(fit.sw).toBeLessThanOrEqual(fit.cw);     // all 8 pens visible, no scrolling
+  expect(fit.bar).toBeLessThanOrEqual(fit.vw);
+  for (const b of await strip.locator('.pen').all()) {
+    const r = (await b.boundingBox())!;
+    expect(r.width).toBeLessThanOrEqual(32);
+    expect(r.x + r.width).toBeLessThanOrEqual(820);
+  }
+  await expect(P.page.locator('.pens-wrap')).not.toHaveClass(/fade-r/);
+  await expect(P.page.getByTestId('follow')).toBeVisible();
+  await expect(P.page.locator('.toolbar').getByRole('button', { name: 'Paste' })).toHaveCount(0);
+  await P.page.locator('.toolbar').screenshot({ path: `${SHOTS}/toolbar-820.png` });
+
+  // with more pens the row scrolls, and its clipped edge fades
+  await P.page.evaluate(p => localStorage.setItem('jw-pens', JSON.stringify([...p, ...p.map(x => ({ ...x, id: x.id + '2' }))])), PENS);
+  await P.page.reload();
+  await expect(strip.locator('.pen')).toHaveCount(16);
+  await expect(P.page.locator('.pens-wrap')).toHaveClass(/fade-r/);
+  await strip.evaluate(s => { s.scrollLeft = s.scrollWidth; });
+  await expect(P.page.locator('.pens-wrap')).toHaveClass(/fade-l/);
+  await expect(P.page.locator('.pens-wrap')).not.toHaveClass(/fade-r/);
+  await P.page.locator('.toolbar').screenshot({ path: `${SHOTS}/toolbar-820-scroll.png` });
+
+  // the More menu: title (tap to rename), paste, follow
+  await P.page.getByRole('button', { name: 'More' }).click();
+  await expect(P.page.locator('.menu').getByRole('button', { name: 'Paste' })).toBeDisabled();
+  await expect(P.page.locator('.menu').getByRole('switch', { name: 'Follow' })).toHaveAttribute('aria-checked', 'true');
+  await P.page.screenshot({ path: `${SHOTS}/more-menu-820.png` });
+  await P.page.getByTestId('title').click();
+  await P.page.getByRole('textbox').fill('Toolbar test');
+  await P.page.getByRole('button', { name: 'OK', exact: true }).click();
+  await P.page.getByRole('button', { name: 'More' }).click();
+  await expect(P.page.getByTestId('title')).toHaveText('Toolbar test');
+  await P.page.locator('.menu').getByRole('switch', { name: 'Follow' }).click();
+  await expect(P.page.getByTestId('follow')).toHaveAttribute('aria-pressed', 'false');
+  await P.page.getByTestId('follow').click();
+  await expect(P.page.getByTestId('follow')).toHaveAttribute('aria-pressed', 'true');
+  await P.ctx.close();
+  // the list shows the new title
+  await A.page.goto(BASE);
+  await expect(A.page.getByText('Toolbar test')).toBeVisible();
+  await A.page.goto(BASE + noteHash);
+  await A.page.locator('.toolbar').screenshot({ path: `${SHOTS}/toolbar-1366.png` });
+  expect(errors).toEqual([]);
+});

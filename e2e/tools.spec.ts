@@ -153,6 +153,7 @@ test('copy in one note, paste into another', async () => {
   await A.page.getByRole('button', { name: 'Back to notes' }).click();
   const second = await newNote(A.page);
   expect(second).not.toBe(noteHash);
+  await A.page.getByRole('button', { name: 'More' }).click();
   await A.page.getByRole('button', { name: 'Paste' }).click();
   await expect.poll(() => visible(A.page)).toBe(2);
   expect(await jw(A.page, 'window.__jw.ink().selected')).toBe(2);   // selected, so it can be moved

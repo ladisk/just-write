@@ -51,6 +51,7 @@ test('exports a note as a PDF download', async ({ browser }) => {
   await p.getByRole('button', { name: '+ New note' }).click();
   await expect(p).toHaveURL(/#n=/);
   noteHash = new URL(p.url()).hash;
+  await p.getByRole('button', { name: 'More' }).click();
   await p.getByTestId('title').click();
   await p.getByRole('textbox').fill('Export: test');
   await p.getByRole('button', { name: 'OK', exact: true }).click();
@@ -90,9 +91,9 @@ test('on a touch device without navigator.share it downloads', async ({ browser 
     init: () => { delete (Navigator.prototype as any).share; delete (Navigator.prototype as any).canShare; },
   });
   await p.goto(BASE + noteHash);
-  await expect(p.getByTestId('title')).toHaveText('Export: test');
   expect(await p.evaluate('navigator.maxTouchPoints > 1 && !("share" in navigator)')).toBe(true);
   await p.getByRole('button', { name: 'More' }).click();
+  await expect(p.getByTestId('title')).toHaveText('Export: test');
   await p.getByRole('button', { name: 'Export PDF' }).click();
   const dl = p.waitForEvent('download');
   await p.getByRole('button', { name: 'Export', exact: true }).click();
@@ -116,8 +117,8 @@ test('on a touch device with navigator.share it opens the share sheet', async ({
     },
   });
   await p.goto(BASE + noteHash);
-  await expect(p.getByTestId('title')).toHaveText('Export: test');
   await p.getByRole('button', { name: 'More' }).click();
+  await expect(p.getByTestId('title')).toHaveText('Export: test');
   await p.getByRole('button', { name: 'Export PDF' }).click();
   await p.getByRole('checkbox', { name: 'With background' }).uncheck();
   await p.getByRole('button', { name: 'Export', exact: true }).click();

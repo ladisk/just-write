@@ -22,9 +22,6 @@ canvas.ink-ov { pointer-events: none; opacity: .35; mix-blend-mode: multiply; }
 .toolbar .tool:active { background: #e3e6ea; }
 .toolbar .tool.on { background: #dfe7fb; box-shadow: inset 0 0 0 2px var(--accent); }
 .toolbar .follow[aria-pressed="true"] { background: #dfe7fb; color: var(--accent); }
-.toolbar .follow .label { font-size: 14px; }
-.toolbar .title { border: 0; background: none; font-weight: 600; font-size: 17px; min-height: 44px; padding: 0 8px;
-  max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .swatch { width: 20px; height: 20px; border-radius: 50%; display: block; box-shadow: 0 0 0 1px #0002; }
 .ico { display: inline-flex; }
 
@@ -82,7 +79,6 @@ ul.notes .icon:active { background: #eef0f3; }
 .toolbar .tool:disabled { opacity: .35; }
 .choices { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; }
 .choices button { min-height: 44px; text-align: left; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-@media (max-width: 900px) { .toolbar .follow .label { display: none; } .toolbar .title { max-width: 22vw; } }
 
 /* folders */
 .bar button.secondary { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font-weight: 600; }
@@ -94,11 +90,21 @@ ul.notes li.folder .title { display: inline-flex; align-items: center; gap: 4px;
 ul.notes li.folder .title .ico { color: var(--muted); }
 
 /* pen presets: a strip that scrolls sideways when the toolbar is short of room */
-.toolbar .title { flex-shrink: 6; min-width: 48px; }
-.pens { display: flex; gap: 2px; min-width: 96px; overflow-x: auto; flex: 0 1 auto; scrollbar-width: none;
+.pens-wrap { position: relative; display: flex; flex: 0 1 auto; min-width: 96px; }
+.pens { display: flex; gap: 2px; min-width: 0; overflow-x: auto; flex: 1 1 auto; scrollbar-width: none;
   overscroll-behavior-x: contain; border-radius: 10px; }
 .pens::-webkit-scrollbar { display: none; }
-.pens .tool { flex: none; min-width: 40px; padding: 0 4px; }
+.pens .tool { flex: none; min-width: 30px; width: 30px; padding: 0; }
+/* a fade on the clipped edge of the pen row hints that it scrolls; inside the toolbar only */
+.pens-wrap::before, .pens-wrap::after { content: ''; position: absolute; top: 0; bottom: 0; width: 18px; pointer-events: none;
+  display: none; z-index: 1; }
+.pens-wrap::before { left: 0; background: linear-gradient(90deg, var(--bar), #f4f5f700); }
+.pens-wrap::after { right: 0; background: linear-gradient(270deg, var(--bar), #f4f5f700); }
+.pens-wrap.fade-l::before, .pens-wrap.fade-r::after { display: block; }
+/* the note's title at the top of the More menu: tap to rename */
+.menu button.note-title { font-weight: 600; font-size: 17px; max-width: 320px; }
+.note-title .tt { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-title .ico { color: var(--muted); }
 .sample { display: inline-flex; }
 
 /* lasso selection bar: colour buttons and icon buttons; scrolls sideways if it must */

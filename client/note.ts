@@ -226,7 +226,6 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   function copySelection() {
     const items = ink.selection().map(id => state.get(id)!).filter(Boolean);
     clip.copy(items);
-    markPaste();
   }
   function paste() {
     const c = clip.get();
@@ -242,15 +241,16 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   }
 
   // ---------- toolbar ----------
-  const title = h('button', { class: 'title', 'data-testid': 'title' }, meta?.title ?? 'Untitled');
-  title.addEventListener('click', async () => {
-    const t = await ask('Rename note', title.textContent ?? '');
+  // the title is shown at the top of the More menu (more room for pens in the toolbar)
+  let title = meta?.title ?? 'Untitled';
+  async function rename() {
+    const t = await ask('Rename note', title);
     if (!t) return;
-    title.textContent = t;
+    title = t;
     const m = await db.getNote(noteId);
     if (m) await db.putNotes([{ ...m, title: t }]);
     await sync.saveMeta({ note: noteId, title: t });
-  });
+  }
   // ---------- pens ----------
   let presets = pens.load();
   let activeId = pens.loadActive() ?? '';
@@ -289,7 +289,17 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   function renderPens() {
     strip.replaceChildren(...presets.map(penBtn)); markTool();
     strip.querySelector('.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    fade();
   }
+  /** Fades the clipped edge of the pen row, so it shows that it scrolls. */
+  function fade() {
+    const w = strip.parentElement;
+    if (!w) return;
+    w.classList.toggle('fade-l', strip.scrollLeft > 1);
+    w.classList.toggle('fade-r', strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1);
+  }
+  strip.addEventListener('scroll', fade, { passive: true });
+  addEventListener('resize', fade);
   function usePreset(p: pens.Preset) {
     ink?.select([]);   // tapping a pen while something is selected switches pen
     activeId = p.id; pens.saveActive(p.id);
@@ -341,8 +351,6 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       return it;
     }));
   });
-  const pasteBtn = h('button', { class: 'tool', title: 'Paste', 'aria-label': 'Paste', onclick: paste }, icon('paste')) as HTMLButtonElement;
-  const markPaste = () => { pasteBtn.disabled = !clip.get(); };
   const moreBtn = h('button', { class: 'tool', title: 'Pages, view and export', 'aria-label': 'More' }, icon('more'));
   moreBtn.addEventListener('click', async () => {
     if (menuClosedBy(moreBtn)) return;
@@ -360,6 +368,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   const menuCtx: MenuCtx = {
     state, ink: () => ink, meta: () => meta, whiteboard: noteId === WHITEBOARD,
     newOp, addItems, did, didAll, setLook, exportPdf,
+    title: () => title, rename, paste, canPaste: () => !!clip.get(),
+    follow: () => follow, setFollow,
     locks: () => ({ zoom: lock('zoom'), pan: lock('pan') }),
     setLock(k, on) { localStorage.setItem(LOCKS[k], on ? 'on' : 'off'); },
   };
@@ -372,26 +382,26 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     try {
       const pdf = await import('./pdf.ts');   // pdf-lib only when needed
       const bytes = await pdf.buildPdf(state, meta, { background });
-      await pdf.deliverPdf(bytes, pdf.pdfName(title.textContent ?? meta?.title),
+      await pdf.deliverPdf(bytes, pdf.pdfName(title),
         share => actionBox('The PDF is ready.', 'Share', () => { share(); }));
     } catch (e) {
       console.warn('PDF export:', e);
       alertBox('The PDF could not be made.');
     } finally { exporting = false; }
   }
-  const followBtn = h('button', { class: 'tool follow', title: 'Follow the screen that moved last', 'aria-pressed': String(follow) },
-    icon('follow'), h('span', { class: 'label' }, 'Follow'));
-  followBtn.addEventListener('click', () => {
-    follow = !follow;
+  const followBtn = h('button', { class: 'tool follow', title: 'Follow the screen that moved last', 'aria-pressed': String(follow),
+    'aria-label': 'Follow', 'data-testid': 'follow' }, icon('follow'));
+  function setFollow(on: boolean) {
+    follow = on;
     localStorage.setItem('jw-follow', follow ? 'on' : 'off');
     followBtn.setAttribute('aria-pressed', String(follow));
     if (!follow) ink.stopFollowing();
-  });
+  }
+  followBtn.addEventListener('click', () => setFollow(!follow));
   const dot = statusDot();
   const bar = h('header', { class: 'bar toolbar' },
     h('button', { class: 'tool', title: 'Notes', 'aria-label': 'Back to notes', onclick: back }, icon('back')),
-    title, h('span', { class: 'grow' }),
-    strip, addBtn,
+    h('span', { class: 'pens-wrap' }, strip), addBtn, h('span', { class: 'grow' }),
     toolBtn('eraser', 'Stroke eraser', icon('eraser')),
     toolBtn('lasso', 'Lasso', icon('lasso')),
     shapeBtn,
@@ -399,7 +409,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     h('span', { class: 'sep' }),
     h('button', { class: 'tool', title: 'Undo', 'aria-label': 'Undo', onclick: undo }, icon('undo')),
     h('button', { class: 'tool', title: 'Redo', 'aria-label': 'Redo', onclick: redo }, icon('redo')),
-    pasteBtn, moreBtn,
+    moreBtn,
     h('span', { class: 'sep' }),
     followBtn, dot);
   bar.style.height = TOOLBAR_H + 'px';
@@ -444,7 +454,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   }
   root.append(bar, selbar);
   showTrashed();
-  renderPens(); markPaste();
+  renderPens();
+  requestAnimationFrame(fade);   // after the toolbar is laid out
   setDot(dot, sync.currentStatus);
 
   // ---------- ink ----------
@@ -504,8 +515,6 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   }, state);
   sync.open(noteId, () => state.have());
   console.debug(`note ${noteId}: ${state.visible().length} strokes in ${(performance.now() - t0).toFixed(0)} ms`);
-  const onStorage = (e: StorageEvent) => { if (e.key === clip.KEY) markPaste(); };
-  addEventListener('storage', onStorage);
 
   (window as any).__jw = {
     note: noteId, state, ink: () => ink.debug(),
@@ -523,13 +532,13 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     status(s: string) { setDot(dot, s); },
     meta(m: NoteMeta) {
       if (m.id !== noteId) return;
-      title.textContent = m.title;
+      title = m.title;
       const old = meta; meta = m;
       showTrashed();
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
-    destroy() { document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('storage', onStorage); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    destroy() { document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 
