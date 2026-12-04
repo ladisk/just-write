@@ -1,0 +1,50 @@
+# just-write: requirements
+
+Handwritten notes for lectures and meetings. Agreed 2026-12-04.
+
+## Platforms
+
+- Web app, one codebase. iPad (Safari, installed to the home screen), laptop
+  (Linux, Chrome/Chromium; later a desktop wrapper), Windows and Mac. Android later.
+- Writing works offline. Notes are kept on the device and sync when online.
+
+## Lectures
+
+- Write on the iPad or on the laptop.
+- The laptop/projector shows exactly the iPad's view (page, scroll, zoom),
+  drawn from the strokes, not from video. Tested: feels live.
+- Live sharing goes through the VPS; no device connects to the laptop.
+- Optional later: a native iPad helper that casts the screen over USB, for
+  rooms without internet.
+
+## Pages and content
+
+- Blank, lined and grid pages. Per note: fixed A4 pages scrolling down, or an
+  infinite canvas.
+- PDFs (annotate slides, papers) and images must work well, for meeting notes.
+  They need not be tuned for live casting.
+
+## Ink and tools (first version)
+
+- Pen, highlighter, whole-stroke eraser, lasso (select, move, delete,
+  recolour), shapes (line, arrow, rectangle, circle), laser pointer (fades).
+- Constant line width.
+- Pen draws, one finger scrolls (with momentum), two fingers pan and zoom.
+  Two-finger tap undo, three-finger tap redo. Fingers never draw.
+- Easy copy and paste between notes.
+
+## Notes and storage
+
+- Folders of notes.
+- Reliable central sync to the VPS (own server). Notes stay plain, documented files.
+- Import all Saber notes, keeping the folder structure.
+- Export a note as PDF (important).
+
+## Speed
+
+- As close to real time as possible, on the device and on the shared screen.
+- Architecture must stay fast with full notes and allow extensions later.
+
+## Later
+
+- Android, handwriting search, typed text boxes, ruler, partial eraser, pressure.

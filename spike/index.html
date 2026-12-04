@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ink test">
+<link rel="manifest" href="manifest.json">
+<title>Ink test</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #8a8f98; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  canvas { position: fixed; left: 0; top: 0; touch-action: none; }
+  #ov { pointer-events: none; }
+  #bar { position: fixed; right: 8px; top: calc(8px + env(safe-area-inset-top)); display: flex; gap: 6px;
+    align-items: flex-start; font: 14px -apple-system, system-ui, sans-serif; z-index: 2; }
+  #bar button { font: inherit; padding: 7px 11px; border-radius: 8px; border: 0; background: #fff; box-shadow: 0 1px 3px #0005; }
+  #stats { background: #000b; color: #fff; padding: 5px 8px; border-radius: 6px; white-space: pre; font: 11px ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<canvas id="ov"></canvas>
+<div id="bar">
+  <div id="stats"></div>
+  <button id="follow">Follow: on</button>
+  <button id="predict">Predict: off</button>
+  <button id="undo">Undo</button>
+  <button id="stress">+3000 strokes</button>
+  <button id="clear">Clear</button>
+</div>
+<script>
+'use strict';
+// Ink latency test. Pen draws, one finger scrolls (with momentum), two fingers
+// pan and zoom, two-finger tap = undo, three-finger tap = redo. A mouse draws
+// too; the wheel scrolls, Ctrl + wheel zooms.
+//
+// Speed tricks: the live stroke is drawn straight onto the screen canvas in the
+// pointer event (only the new segments), Apple Pencil's predicted points go on
+// an overlay, and the finished document is kept as cached 512 px tiles, so a
+// scroll only copies bitmaps.
+
+const PAGE_W = 595, PAGE_H = 842, GAP = 24, PAGES = 30;   // A4 in pt
+const WIDTH = 1.6, INK = '#111', BG = '#8a8f98', TILE = 512, MAX_TILES = 160;
+const DOC_H = GAP + PAGES * (PAGE_H + GAP);
+const pageTop = i => GAP + i * (PAGE_H + GAP);
+
+const c = document.getElementById('c'), ov = document.getElementById('ov');
+const ctx = c.getContext('2d', { alpha: false, desynchronized: true });
+const octx = ov.getContext('2d', { desynchronized: true });
+
+let dpr = 1, W = 0, H = 0;   // CSS px
+let s = 1, ox = 0, oy = 0;   // view: screen = doc * s + o (CSS px)
+let base = 1;                // scale the cached tiles are drawn at
+let tiles = new Map();       // "ix,iy" -> canvas, oldest first
+const pool = [];
+const strokes = [], redo = [];
+let cur = null;              // live stroke, flat [x, y, ...] in doc units
+
+// ---------- view ----------
+function snap() { ox = Math.round(ox * dpr) / dpr; oy = Math.round(oy * dpr) / dpr; }
+function clampView() {
+  const dw = PAGE_W * s, dh = DOC_H * s;
+  ox = dw < W ? Math.min(Math.max(ox, -dw / 2), W - dw / 2) : Math.min(Math.max(ox, W - dw - 100), 100);
+  oy = Math.min(Math.max(oy, H - dh - 200), 200);
+}
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = document.documentElement.clientWidth; H = window.visualViewport ? Math.round(visualViewport.height) : innerHeight;
+  for (const cv of [c, ov]) {
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';   // exact visible area, not 100vh
+  }
+  if (!resize.done) { s = Math.min((W - 32) / PAGE_W, 3); ox = (W - PAGE_W * s) / 2; oy = 0; resize.done = true; }
+  snap(); setBase(s); viewDirty = true; request(true);
+}
+function setBase(v) { base = v; for (const t of tiles.values()) pool.push(t); tiles = new Map(); }
+const toDoc = (x, y) => [(x - ox) / s, (y - oy) / s];
+
+// ---------- strokes and tiles ----------
+function makePath(p) {
+  const path = new Path2D();
+  path.moveTo(p[0], p[1]);
+  if (p.length === 2) path.lineTo(p[0] + 0.01, p[1]);
+  for (let i = 2; i < p.length; i += 2) path.lineTo(p[i], p[i + 1]);
+  return path;
+}
+function makeStroke(p, id) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < p.length; i += 2) {
+    x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]);
+  }
+  const h = WIDTH;
+  return { id, pts: Float32Array.from(p), path: makePath(p), x0: x0 - h, y0: y0 - h, x1: x1 + h, y1: y1 + h };
+}
+function styleInk(g) { g.lineWidth = WIDTH; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = INK; }
+function renderTile(ix, iy, into) {
+  const t = into || pool.pop() || document.createElement('canvas');
+  t.width = TILE; t.height = TILE;
+  const g = t.getContext('2d', { alpha: false });
+  const k = base * dpr, tx = ix * TILE / k, ty = iy * TILE / k, tw = TILE / k;
+  g.setTransform(k, 0, 0, k, -ix * TILE, -iy * TILE);
+  g.fillStyle = BG; g.fillRect(tx, ty, tw, tw);
+  g.fillStyle = '#fff';
+  for (let i = 0; i < PAGES; i++) {
+    const top = pageTop(i);
+    if (top < ty + tw && top + PAGE_H > ty && tx < PAGE_W && tx + tw > 0) g.fillRect(0, top, PAGE_W, PAGE_H);
+  }
+  styleInk(g);
+  for (const st of strokes)
+    if (st.x0 < tx + tw && st.x1 > tx && st.y0 < ty + tw && st.y1 > ty) g.stroke(st.path);
+  return t;
+}
+// Redraw the cached tiles under a doc rectangle in place.
+function refresh(b) {
+  const k = base * dpr;
+  for (let ix = Math.floor(b.x0 * k / TILE); ix <= Math.floor(b.x1 * k / TILE); ix++)
+    for (let iy = Math.floor(b.y0 * k / TILE); iy <= Math.floor(b.y1 * k / TILE); iy++) {
+      const key = ix + ',' + iy, t = tiles.get(key);
+      if (t) renderTile(ix, iy, t);
+    }
+}
+
+// ---------- frame ----------
+let queued = false, forceNext = false, frameMax = 0;
+function request(force) { if (force) forceNext = true; if (!queued) { queued = true; requestAnimationFrame(frame); } }
+function frame(now) {
+  queued = false;
+  const t0 = performance.now(), force = forceNext; forceNext = false;
+  const moving = stepMomentum(now);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = BG; ctx.fillRect(0, 0, c.width, c.height);
+  const kb = base * dpr, k = s / base;
+  const vx0 = -ox / s, vy0 = -oy / s, vx1 = (W - ox) / s, vy1 = (H - oy) / s;
+  let missing = false;
+  for (let iy = Math.floor(vy0 * kb / TILE); iy <= Math.floor(vy1 * kb / TILE); iy++)
+    for (let ix = Math.floor(vx0 * kb / TILE); ix <= Math.floor(vx1 * kb / TILE); ix++) {
+      const key = ix + ',' + iy;
+      let t = tiles.get(key);
+      if (t) tiles.delete(key);
+      else if (force || performance.now() - t0 < 6) t = renderTile(ix, iy);
+      else { missing = true; continue; }
+      tiles.set(key, t);
+      const dx = ox * dpr + ix * TILE * k, dy = oy * dpr + iy * TILE * k, size = TILE * k;
+      if (k === 1) ctx.drawImage(t, Math.round(dx), Math.round(dy));
+      else ctx.drawImage(t, dx, dy, size, size);
+    }
+  while (tiles.size > MAX_TILES) { const [key, t] = tiles.entries().next().value; tiles.delete(key); pool.push(t); }
+  if (cur) drawLive(0);
+  for (const p of remote.values()) drawPts(p, 0);
+  if (viewDirty) { viewDirty = false; sendView(); }
+  frameMax = Math.max(frameMax, performance.now() - t0);
+  if (missing || moving) request();
+}
+
+// ---------- pen ----------
+let penId = null, penUpAt = 0, penEvents = 0;
+let hasCoalesced = false, hasPredicted = false, predict = false;
+function viewTransform(g) { g.setTransform(s * dpr, 0, 0, s * dpr, ox * dpr, oy * dpr); }
+function drawPts(p, from) {
+  viewTransform(ctx); styleInk(ctx);
+  ctx.beginPath();
+  ctx.moveTo(p[from], p[from + 1]);
+  if (p.length - from === 2) ctx.lineTo(p[from] + 0.01, p[from + 1]);
+  for (let i = from + 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
+  ctx.stroke();
+}
+function drawLive(from) { drawPts(cur, from); }
+function drawPredicted(evs) {
+  octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height);
+  if (!evs.length) return;
+  viewTransform(octx); styleInk(octx);
+  octx.beginPath();
+  octx.moveTo(cur[cur.length - 2], cur[cur.length - 1]);
+  for (const e of evs) { const [x, y] = toDoc(e.clientX, e.clientY); octx.lineTo(x, y); }
+  octx.stroke();
+}
+function isPen(e) { return e.pointerType === 'pen' || (e.pointerType === 'mouse' && (e.buttons & 1)); }
+function penDown(e) {
+  penId = e.pointerId; c.setPointerCapture(e.pointerId);
+  momentum = null; touches.clear(); gesture = null;
+  cur = toDoc(e.clientX, e.clientY);
+  curId = me + '-' + (seq++);
+  send({ t: 'b', id: curId, p: round(cur) });
+  drawLive(0);
+}
+function penMove(e) {
+  let evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+  if (evs.length) hasCoalesced = true; else evs = [e];
+  const from = cur.length - 2;
+  for (const ce of evs) { const [x, y] = toDoc(ce.clientX, ce.clientY); cur.push(x, y); penEvents++; }
+  drawLive(from);
+  send({ t: 'p', id: curId, p: round(cur.slice(from + 2)) });
+  if (predict && e.getPredictedEvents) { const pr = e.getPredictedEvents(); if (pr.length) hasPredicted = true; drawPredicted(pr); }
+}
+function penUp() {
+  octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height);
+  const st = makeStroke(cur, curId);
+  send({ t: 'e', id: curId });
+  strokes.push(st); redo.length = 0; refresh(st);
+  cur = null; penId = null; penUpAt = performance.now();
+}
+
+// ---------- fingers ----------
+const touches = new Map();   // id -> {x, y}
+let gesture = null;          // anchor of the current finger gesture
+let tap = null;              // {max, t0, moved}
+let samples = [], momentum = null;
+function centroid() {
+  let x = 0, y = 0;
+  for (const p of touches.values()) { x += p.x; y += p.y; }
+  const n = touches.size, pts = [...touches.values()];
+  const d = n >= 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0;
+  return { x: x / n, y: y / n, d };
+}
+function anchor() {
+  if (!touches.size) { gesture = null; return; }
+  const m = centroid();
+  gesture = { m, s0: s, dx: (m.x - ox) / s, dy: (m.y - oy) / s };
+}
+function touchMove() {
+  const m = centroid(), g = gesture;
+  if (touches.size >= 2 && g.m.d > 0) s = Math.min(Math.max(g.s0 * m.d / g.m.d, 0.3), 8);
+  ox = m.x - g.dx * s; oy = m.y - g.dy * s;
+  clampView(); viewDirty = true;
+  if (s === base) snap();
+  if (tap && Math.hypot(m.x - g.m.x, m.y - g.m.y) > 10) tap.moved = true;
+  samples.push({ t: performance.now(), x: m.x, y: m.y });
+  while (samples.length > 2 && samples[samples.length - 1].t - samples[0].t > 80) samples.shift();
+  request();
+}
+function touchEnd(id) {
+  touches.delete(id);
+  if (touches.size) { anchor(); samples = []; return; }
+  const now = performance.now();
+  if (tap && !tap.moved && now - tap.t0 < 300) {
+    if (tap.max === 2) undo();
+    else if (tap.max === 3) redoOne();
+  } else if (tap && tap.max === 1 && samples.length >= 2) {
+    const a = samples[0], b = samples[samples.length - 1], dt = b.t - a.t;
+    if (dt > 0 && now - b.t < 60) momentum = { vx: (b.x - a.x) / dt, vy: (b.y - a.y) / dt, t: null };
+  }
+  tap = null; gesture = null; samples = [];
+  if (s !== base) { setBase(s); snap(); request(true); } else request();
+}
+function stepMomentum(now) {
+  if (!momentum) return false;
+  if (momentum.t === null) { momentum.t = now; return true; }
+  const dt = Math.min(now - momentum.t, 50); momentum.t = now;
+  const px = ox, py = oy;
+  ox += momentum.vx * dt; oy += momentum.vy * dt;
+  clampView(); snap(); viewDirty = true;
+  const f = Math.pow(0.997, dt);
+  momentum.vx *= f; momentum.vy *= f;
+  if (Math.hypot(momentum.vx, momentum.vy) < 0.02 || (ox === px && oy === py)) { momentum = null; return false; }
+  return true;
+}
+
+// ---------- events ----------
+c.addEventListener('pointerdown', e => {
+  if (isPen(e)) { penDown(e); return; }
+  if (e.pointerType !== 'touch') return;
+  if (penId !== null || performance.now() - penUpAt < 300) return;   // palm while writing
+  c.setPointerCapture(e.pointerId);
+  momentum = null;
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!tap) tap = { max: 0, t0: performance.now(), moved: false };
+  tap.max = Math.max(tap.max, touches.size);
+  anchor(); samples = [];
+});
+c.addEventListener('pointermove', e => {
+  if (e.pointerId === penId) { penMove(e); return; }
+  const p = touches.get(e.pointerId);
+  if (!p || penId !== null) return;
+  p.x = e.clientX; p.y = e.clientY;
+  touchMove();
+});
+for (const type of ['pointerup', 'pointercancel'])
+  c.addEventListener(type, e => {
+    if (e.pointerId === penId) { penUp(); return; }
+    if (touches.has(e.pointerId)) touchEnd(e.pointerId);
+  });
+let wheelTimer = 0;
+c.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (e.ctrlKey) {
+    const [dx, dy] = toDoc(e.clientX, e.clientY);
+    s = Math.min(Math.max(s * Math.exp(-e.deltaY * 0.01), 0.3), 8);
+    ox = e.clientX - dx * s; oy = e.clientY - dy * s;
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => { setBase(s); snap(); request(true); }, 150);
+  } else { ox -= e.deltaX; oy -= e.deltaY; }
+  clampView(); if (s === base) snap();
+  viewDirty = true; request();
+}, { passive: false });
+for (const t of ['gesturestart', 'gesturechange', 'touchmove', 'dblclick'])
+  document.addEventListener(t, e => e.preventDefault(), { passive: false });
+addEventListener('resize', resize);
+if (window.visualViewport) visualViewport.addEventListener('resize', resize);
+
+function undo() { const st = strokes.pop(); if (st) { redo.push(st); refresh(st); request(); send({ t: 'del', id: st.id }); } }
+function redoOne() {
+  const st = redo.pop();
+  if (st) { strokes.push(st); refresh(st); request(); send({ t: 'add', id: st.id, p: round(Array.from(st.pts)) }); }
+}
+document.getElementById('undo').onclick = undo;
+document.getElementById('predict').onclick = e => {
+  predict = !predict; e.target.textContent = 'Predict: ' + (predict ? 'on' : 'off');
+  octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height);
+};
+function clearAll() { strokes.length = 0; redo.length = 0; remote.clear(); setBase(s); request(true); }
+document.getElementById('clear').onclick = () => { clearAll(); send({ t: 'clear' }); };
+document.getElementById('follow').onclick = e => { follow = !follow; e.target.textContent = 'Follow: ' + (follow ? 'on' : 'off'); };
+function stress(seed) {
+  // 3000 handwriting-like strokes on the first 10 pages; seeded, so every screen makes the same
+  let a32 = seed >>> 0;
+  const rnd = () => { a32 = (a32 + 0x6D2B79F5) >>> 0; let t = a32;
+    t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  for (let n = 0; n < 3000; n++) {
+    const pg = n % 10, x = 30 + rnd() * (PAGE_W - 90), y = pageTop(pg) + 30 + rnd() * (PAGE_H - 60);
+    const p = [], len = 20 + rnd() * 25, f = 0.3 + rnd() * 0.4, a = 3 + rnd() * 5;
+    for (let i = 0; i <= 30; i++) p.push(x + i / 30 * len, y + Math.sin(i * f * 2) * a + rnd() * 0.5);
+    strokes.push(makeStroke(p, seed + '-' + n));
+  }
+  setBase(s); request(true);
+}
+document.getElementById('stress').onclick = () => { const seed = Math.floor(Math.random() * 1e9); stress(seed); send({ t: 'stress', seed }); };
+
+// ---------- stats ----------
+const statsEl = document.getElementById('stats');
+let lastStats = performance.now();
+setInterval(() => {
+  const now = performance.now(), hz = penEvents * 1000 / (now - lastStats);
+  penEvents = 0; lastStats = now;
+  statsEl.textContent =
+    `pen ${hz.toFixed(0).padStart(3)} pts/s   coalesced ${hasCoalesced ? 'yes' : 'no'}   predicted ${hasPredicted ? 'yes' : 'no'}\n` +
+    `relay ${ws && ws.readyState === 1 ? (rtt === null ? '…' : rtt.toFixed(0) + ' ms round trip') : 'offline'}   room ${room}\n` +
+    `strokes ${strokes.length}   tiles ${tiles.size}   slowest frame ${frameMax.toFixed(1)} ms   dpr ${dpr}`;
+  frameMax = 0;
+}, 500);
+
+// ---------- sharing through the relay ----------
+// Every screen sends its strokes and its view; a screen with Follow on shows
+// the view of the screen that moved last.
+const room = new URLSearchParams(location.search).get('room') || 'test';
+const me = Math.random().toString(36).slice(2, 8);
+let ws = null, rtt = null, follow = true, viewDirty = false, seq = 0, curId = null, baseTimer = 0;
+const remote = new Map();    // id -> flat points of a stroke someone else is drawing
+const round = p => p.map(v => Math.round(v * 100) / 100);
+function connect() {
+  if (location.protocol === 'file:') return;
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host +
+                     location.pathname.replace(/[^/]*$/, '') + 'ws');
+  ws.onopen = () => { ws.send(JSON.stringify({ t: 'join', room })); viewDirty = true; request(); };
+  ws.onmessage = ev => receive(JSON.parse(ev.data));
+  ws.onclose = () => { ws = null; rtt = null; setTimeout(connect, 1000); };
+}
+function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+function sendView() { send({ t: 'v', x0: -ox / s, y0: -oy / s, w: W / s, h: H / s }); }
+setInterval(() => send({ t: 'ping', at: performance.now() }), 1000);
+function receive(m) {
+  switch (m.t) {
+    case 'pong': rtt = performance.now() - m.at; break;
+    case 'b': remote.set(m.id, m.p); drawPts(m.p, 0); break;
+    case 'p': {
+      const p = remote.get(m.id); if (!p) break;
+      const from = p.length - 2; p.push(...m.p); drawPts(p, from); break;
+    }
+    case 'e': {
+      const p = remote.get(m.id); if (!p) break;
+      remote.delete(m.id); const st = makeStroke(p, m.id); strokes.push(st); refresh(st); break;
+    }
+    case 'add': { const st = makeStroke(m.p, m.id); strokes.push(st); refresh(st); request(); break; }
+    case 'del': {
+      const i = strokes.findIndex(st => st.id === m.id);
+      if (i >= 0) { const [st] = strokes.splice(i, 1); refresh(st); request(); } break;
+    }
+    case 'clear': clearAll(); break;
+    case 'stress': stress(m.seed); break;
+    case 'v': if (follow && penId === null && !touches.size) showView(m); break;
+  }
+}
+function showView(v) {
+  const ns = Math.min(W / v.w, H / v.h);
+  s = ns; ox = (W - v.w * s) / 2 - v.x0 * s; oy = (H - v.h * s) / 2 - v.y0 * s;
+  momentum = null;
+  if (s !== base) {
+    clearTimeout(baseTimer);
+    baseTimer = setTimeout(() => { setBase(s); snap(); request(true); }, 150);
+  } else snap();
+  request();
+}
+
+resize();
+connect();
+</script>
+</body>
+</html>

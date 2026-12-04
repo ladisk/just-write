@@ -1,0 +1,8 @@
+{
+  "name": "Ink test",
+  "short_name": "Ink test",
+  "display": "standalone",
+  "start_url": ".",
+  "background_color": "#8a8f98",
+  "theme_color": "#8a8f98"
+}
