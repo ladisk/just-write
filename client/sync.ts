@@ -1,0 +1,180 @@
+// The one WebSocket to the server: auth, notes list, outbox, the open note, live messages.
+// Everything written goes to IndexedDB first; the socket only carries it when it can.
+
+import { makeId, type Have, type LiveMsg, type NoteMeta, type Op } from '../shared/ops.ts';
+import * as db from './db.ts';
+
+export type Status = 'offline' | 'pending' | 'synced';
+
+export interface SyncHandlers {
+  notes(metas: NoteMeta[]): void;
+  ops(note: string, ops: Op[]): void;
+  live(note: string, m: LiveMsg): void;
+  status(s: Status): void;
+  badKey(): void;
+}
+
+const KEY = 'jw-key', DEVICE = 'jw-device', COUNTER = 'jw-counter';
+
+export const getKey = () => localStorage.getItem(KEY);
+export const setKey = (k: string) => localStorage.setItem(KEY, k);
+export const getDevice = () => localStorage.getItem(DEVICE);
+
+/** Next op id. localStorage is synchronous and shared by tabs, so two tabs do not reuse a counter. */
+export function nextId(): string | null {
+  const device = getDevice();
+  if (!device) return null;
+  const n = (Number(localStorage.getItem(COUNTER)) || 0) + 1;
+  localStorage.setItem(COUNTER, String(n));
+  return makeId(device, n);
+}
+const raiseCounter = (n: number) => {
+  if (n > (Number(localStorage.getItem(COUNTER)) || 0)) localStorage.setItem(COUNTER, String(n));
+};
+
+export class Sync {
+  private ws: WebSocket | null = null;
+  private authed = false;
+  private retry = 0;
+  private retryTimer = 0;
+  private lastPong = 0;
+  private inFlight = new Set<string>();
+  private flushing: Promise<void> = Promise.resolve();
+  private queue: Promise<void> = Promise.resolve();
+  private openNote: { note: string; have: () => Have } | null = null;
+  private status: Status = 'offline';
+  private h: SyncHandlers;
+
+  constructor(h: SyncHandlers) {
+    this.h = h;
+    // the IndexedDB counter survives a cleared localStorage
+    db.getCounter().then(raiseCounter);
+    addEventListener('online', () => { this.retry = 0; this.connect(); });
+    addEventListener('offline', () => this.ws?.close());
+    // iPad Safari keeps dead sockets after sleep; a missing pong closes them
+    setInterval(() => {
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+      if (performance.now() - this.lastPong > 15_000) { this.ws.close(); return; }
+      this.send({ t: 'ping', at: performance.now() });
+    }, 5_000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !this.ws) { this.retry = 0; this.connect(); } });
+  }
+
+  get connected() { return this.authed; }
+
+  connect() {
+    clearTimeout(this.retryTimer);
+    if (this.ws || !getKey()) return;
+    if (!navigator.onLine) return;   // the 'online' event calls connect again
+    const url = new URL('api/ws', location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.hash = '';
+    const ws = this.ws = new WebSocket(url);
+    ws.onopen = () => { this.lastPong = performance.now(); ws.send(JSON.stringify({ t: 'auth', key: getKey() })); };
+    ws.onmessage = ev => {
+      const m = JSON.parse(ev.data);
+      if (m.t === 'live') { this.h.live(m.note, m.m); return; }   // never wait behind storage
+      if (m.t === 'pong') { this.lastPong = performance.now(); return; }
+      this.queue = this.queue.then(() => this.receive(m)).catch(err => console.error('receive failed', err));
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null; this.authed = false; this.inFlight.clear();
+      this.setStatus('offline');
+      const delay = Math.min(30_000, 1000 * 2 ** this.retry++) * (0.75 + Math.random() * 0.5);
+      this.retryTimer = window.setTimeout(() => this.connect(), delay);
+    };
+  }
+
+  private send(m: unknown) {
+    if (this.ws?.readyState === WebSocket.OPEN) { this.ws.send(JSON.stringify(m)); return true; }
+    return false;
+  }
+
+  private async receive(m: any) {
+    switch (m.t) {
+      case 'auth':
+        if (!m.ok) { localStorage.removeItem(KEY); this.h.badKey(); this.ws?.close(); return; }
+        this.authed = true; this.retry = 0;
+        localStorage.setItem(DEVICE, m.device);
+        raiseCounter(m.next ?? 0);
+        this.send({ t: 'list' });
+        if (this.openNote) this.send({ t: 'open', note: this.openNote.note, have: this.openNote.have() });
+        await this.flush();
+        break;
+      case 'notes': {
+        const pending = await db.pendingMeta();
+        // a local rename not yet confirmed wins over the server's older title
+        const metas: NoteMeta[] = m.notes.map((n: NoteMeta) => {
+          const p = pending.get(n.id);
+          return p ? { ...n, ...(p.title !== undefined && { title: p.title }), ...(p.deleted !== undefined && { deleted: p.deleted }) } : n;
+        });
+        await db.putNotes(metas);
+        await db.settleMeta(m.notes);
+        this.h.notes(metas);
+        this.updateStatus();
+        break;
+      }
+      case 'ops':
+        this.h.ops(m.note, m.ops);
+        await db.saveRemoteOps(m.note, m.ops);
+        break;
+      case 'ack':
+        for (const id of m.ids) this.inFlight.delete(id);
+        await db.ackOps(m.note, m.ids);
+        this.updateStatus();
+        break;
+    }
+  }
+
+  /** Sends pending meta changes and ops, in counter order. */
+  flush(): Promise<void> {
+    this.flushing = this.flushing.then(async () => {
+      if (!this.authed) return this.updateStatus();
+      for (const mc of await db.metaOutbox()) this.send({ t: 'meta', ...mc });
+      const rows = (await db.outbox()).filter(r => !this.inFlight.has(r.op.id));
+      rows.sort((a, b) => Number(a.op.id.split(':').pop()) - Number(b.op.id.split(':').pop()));
+      const byNote = new Map<string, Op[]>();
+      for (const r of rows) { let l = byNote.get(r.note); if (!l) byNote.set(r.note, l = []); l.push(r.op); }
+      for (const [note, ops] of byNote)
+        for (let i = 0; i < ops.length; i += 500) {
+          const chunk = ops.slice(i, i + 500);
+          if (!this.send({ t: 'ops', note, ops: chunk })) return;
+          for (const op of chunk) this.inFlight.add(op.id);
+        }
+      await this.updateStatus();
+    }).catch(err => console.error('flush failed', err));
+    return this.flushing;
+  }
+
+  async updateStatus() {
+    if (!this.authed) return this.setStatus('offline');
+    this.setStatus((await db.outboxCount()) || this.inFlight.size ? 'pending' : 'synced');
+  }
+  private setStatus(s: Status) { if (s !== this.status) { this.status = s; this.h.status(s); } }
+  get currentStatus() { return this.status; }
+
+  async saveOp(note: string, op: Op) {
+    await db.saveLocalOp(note, op, Number(op.id.split(':').pop()));
+    this.setStatus(this.authed ? 'pending' : 'offline');
+    await this.flush();
+  }
+
+  async saveMeta(change: db.MetaChange) {
+    await db.queueMeta(change);
+    await this.flush();
+  }
+
+  /** Joins the live room of a note and asks for ops this device does not have. */
+  open(note: string, have: () => Have) {
+    this.openNote = { note, have };
+    if (this.authed) this.send({ t: 'open', note, have: have() });
+  }
+  close() {
+    if (this.openNote && this.authed) this.send({ t: 'close' });
+    this.openNote = null;
+  }
+  live(note: string, m: LiveMsg) {
+    if (this.authed && this.openNote?.note === note) this.send({ t: 'live', note, m });
+  }
+}

@@ -1,0 +1,83 @@
+// The server over a real WebSocket: auth, device-prefix check, open with `have`, room broadcast.
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import { createKey } from '../server/keys.ts';
+
+const PORT = 20000 + Math.floor(Math.random() * 20000);
+let dir: string, proc: ChildProcess, keyA: string, keyB: string;
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'jw-hub-'));
+  keyA = createKey(dir, 'ipad'); keyB = createKey(dir, 'laptop');
+  proc = spawn(process.execPath, ['server/main.ts'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, BASE_PATH: '/write' } });
+  await new Promise<void>(res => proc.stdout!.on('data', d => { if (String(d).includes('just-write on')) res(); }));
+});
+afterAll(() => { proc.kill(); rmSync(dir, { recursive: true, force: true }); });
+
+function client(path = '/write/api/ws') {
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}${path}`);
+  const inbox: any[] = [], waiters: [(m: any) => boolean, (m: any) => void][] = [];
+  ws.on('message', d => {
+    const m = JSON.parse(String(d));
+    const i = waiters.findIndex(([f]) => f(m));
+    if (i >= 0) waiters.splice(i, 1)[0][1](m); else inbox.push(m);
+  });
+  const next = (f: (m: any) => boolean) => new Promise<any>(res => {
+    const i = inbox.findIndex(f);
+    if (i >= 0) res(inbox.splice(i, 1)[0]); else waiters.push([f, res]);
+  });
+  const opened = new Promise(res => ws.on('open', res));
+  return { ws, next, send: async (m: unknown) => { await opened; ws.send(JSON.stringify(m)); } };
+}
+const stroke = { tool: 'pen', color: '#111111', w: 1.6, p: [1, 2, 3, 4] };
+
+describe('hub', () => {
+  it('closes the connection on a bad key', async () => {
+    const c = client();
+    await c.send({ t: 'auth', key: 'x'.repeat(43) });
+    expect(await c.next(m => m.t === 'auth')).toEqual({ t: 'auth', ok: false });
+    await new Promise(res => c.ws.on('close', res));
+  });
+
+  it('accepts both the prefixed and the stripped path', async () => {
+    const c = client('/api/ws');
+    await c.send({ t: 'auth', key: keyA });
+    expect(await c.next(m => m.t === 'auth')).toMatchObject({ ok: true, device: 'ipad' });
+    c.ws.close();
+  });
+
+  it('syncs ops between two devices and rejects foreign ids', async () => {
+    const a = client(), b = client();
+    await a.send({ t: 'auth', key: keyA });
+    await b.send({ t: 'auth', key: keyB });
+    expect(await a.next(m => m.t === 'auth')).toMatchObject({ device: 'ipad', next: 0 });
+    await b.next(m => m.t === 'auth');
+    await a.send({ t: 'meta', note: 'n1', title: 'Lecture' });
+    expect((await b.next(m => m.t === 'notes')).notes[0]).toMatchObject({ id: 'n1', title: 'Lecture' });
+    await b.send({ t: 'open', note: 'n1', have: {} });
+    expect(await b.next(m => m.t === 'ops')).toEqual({ t: 'ops', note: 'n1', ops: [] });
+    await a.send({ t: 'ops', note: 'n1', ops: [{ id: 'ipad:1', t: 'add', stroke }, { id: 'laptop:1', t: 'add', stroke }] });
+    expect(await a.next(m => m.t === 'ack')).toEqual({ t: 'ack', note: 'n1', ids: ['ipad:1'] });
+    expect((await b.next(m => m.t === 'ops')).ops.map((o: any) => o.id)).toEqual(['ipad:1']);
+    // live messages go only to others in the room
+    await a.send({ t: 'open', note: 'n1', have: { ipad: 1 } });
+    expect((await a.next(m => m.t === 'ops')).ops).toEqual([]);
+    await a.send({ t: 'live', note: 'n1', m: { t: 'b', id: 'ipad:2', p: [1, 1] } });
+    expect((await b.next(m => m.t === 'live')).m).toEqual({ t: 'b', id: 'ipad:2', p: [1, 1] });
+    // a reconnecting device learns its highest counter
+    const a2 = client();
+    await a2.send({ t: 'auth', key: keyA });
+    expect(await a2.next(m => m.t === 'auth')).toMatchObject({ next: 1 });
+    for (const c of [a, b, a2]) c.ws.close();
+  });
+
+  it('ignores everything before auth', async () => {
+    const c = client();
+    await c.send({ t: 'list' });
+    expect(await c.next(m => m.t === 'auth')).toEqual({ t: 'auth', ok: false });
+  });
+});
