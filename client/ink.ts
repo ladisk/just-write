@@ -393,12 +393,37 @@ export function createInk(host: InkHost, state: NoteState) {
   function drawPts(g: CanvasRenderingContext2D, r: Line, from: number, phase = 0) {
     const p = r.p;
     viewTransform(g); styleInk(g, r.tool, r.color, r.w, r.dash, phase);
+    if (r.dash && p.length - from > 2) { g.setLineDash([]); strokeDashed(g, p, from, phase, dashPattern(r.dash, r.w)); return; }
     g.beginPath();
     g.moveTo(p[from], p[from + 1]);
     if (p.length - from === 2) g.lineTo(p[from] + 0.01, p[from + 1]);
     for (let i = from + 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
     g.stroke();
     if (r.dash) g.setLineDash([]);
+  }
+  /**
+   * Strokes the points of p from index `from` as dashes, starting `phase` pt into the pattern.
+   * The live stroke is drawn a few points at a time, and Safari does not apply lineDashOffset to
+   * continue the pattern between those pieces, so the dashes are cut here instead.
+   */
+  function strokeDashed(g: CanvasRenderingContext2D, p: number[], from: number, phase: number, pat: number[]) {
+    const total = pat.reduce((a, b) => a + b, 0);
+    let t = phase % total, k = 0;               // t: distance into pattern element k
+    while (t >= pat[k]) { t -= pat[k]; k = (k + 1) % pat.length; }
+    g.beginPath();
+    if (k % 2 === 0) g.moveTo(p[from], p[from + 1]);
+    for (let i = from; i + 3 < p.length; i += 2) {
+      const x0 = p[i], y0 = p[i + 1], dx = p[i + 2] - x0, dy = p[i + 3] - y0, L = Math.hypot(dx, dy);
+      let d = 0;
+      while (L - d > pat[k] - t) {               // pattern element k ends inside this segment
+        d += pat[k] - t; t = 0; k = (k + 1) % pat.length;
+        const x = x0 + dx * d / L, y = y0 + dy * d / L;
+        if (k % 2 === 1) g.lineTo(x, y); else g.moveTo(x, y);
+      }
+      t += L - d;
+      if (k % 2 === 0) g.lineTo(p[i + 2], p[i + 3]);
+    }
+    g.stroke();
   }
   // The live highlighter goes on the overlay, opaque: the overlay's CSS opacity and multiply blend
   // make it look like it lies beneath the ink, and segment joints do not darken.
