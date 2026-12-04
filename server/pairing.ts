@@ -3,7 +3,7 @@
 // data/pairing.json keeps only the sha256 of each open code, its user and its expiry, so a code made
 // by `scripts/pair.ts` works in the running server too. Codes and keys are never logged.
 
-import { createHash, randomInt } from 'node:crypto';
+import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
@@ -55,7 +55,10 @@ export function redeem(dataDir: string, code: unknown, now = Date.now()): string
   const c = normalizeCode(code);
   const codes = readPending(dataDir, now);
   if (!c) return null;
-  const h = hash(c), i = codes.findIndex(p => p.sha256 === h);
+  // every open code is compared in constant time, so the time tells nothing about the stored hashes
+  const h = Buffer.from(hash(c), 'hex');
+  let i = -1;
+  codes.forEach((p, k) => { const b = Buffer.from(p.sha256, 'hex'); if (b.length === h.length && timingSafeEqual(b, h)) i = k; });
   if (i < 0) return null;
   const [p] = codes.splice(i, 1);
   writePending(dataDir, codes);
