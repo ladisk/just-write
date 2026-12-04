@@ -546,15 +546,23 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   function sawPen() { if (!penSeen) { penSeen = true; localStorage.setItem('jw-pen-seen', '1'); markFinger(); } }
 
   const menuCtx: MenuCtx = {
-    finger: fingerDraws, setFinger, foldedTools,
-    help: () => { import('./help.ts').then(m => m.openHelp()); },
-    palette: () => palSet, setPalette, paletteChoices, paletteIds,
+    foldedTools,
+    settings: () => ({
+      palette: { palette: () => palSet, setPalette, paletteChoices, paletteIds },
+      finger: fingerDraws, setFinger,
+      setDim(on) { dev.setDim(on); ink.redraw(); },
+      pensChanged() {
+        presets = pens.load();
+        if (!presets.some(p => p.id === activeId)) activeId = presets[0].id;
+        if (toolKind === 'pen' || toolKind === 'hl') toolKind = preset().tool;
+        renderPens(); palette?.refresh();
+      },
+      help: () => { import('./help.ts').then(m => m.openHelp()); },
+    }),
     state, ink: () => ink, meta: () => meta, whiteboard: noteId === WHITEBOARD, pinArea, pickImage,
     newOp, addItems, did, didAll, setLook, exportPdf,
     title: () => title, rename, paste, canPaste: () => !!clip.get(),
     follow: () => follow, setFollow,
-    dim: dev.dimOn,
-    setDim(on) { dev.setDim(on); ink.redraw(); },
     locks: () => ({ zoom: lock('zoom'), pan: lock('pan') }),
     setLock(k, on) { localStorage.setItem(LOCKS[k], on ? 'on' : 'off'); },
   };
@@ -708,7 +716,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     undo, redo,
     look: () => ({ pages: meta?.pages ?? 'a4', bg: meta?.bg ?? 'blank', bgGap: meta?.bgGap, bgW: meta?.bgW }),
     locks: () => menuCtx.locks(),
-    dim: () => menuCtx.dim(),
+    dim: dev.dimOn,
     // images are fetched once (kept on the device) and decoded; PDF page backgrounds are not loaded yet
     image: asset => assets.fetchAsset(noteId, asset, () => !destroyed).then(row => row ? assets.decode(row) : null),
     pdfPage: () => Promise.resolve(null),
@@ -727,7 +735,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   if (!localStorage.getItem('jw-tip-seen')) {
     localStorage.setItem('jw-tip-seen', '1');
     tip = h('div', { class: 'tip floating', role: 'status', 'data-testid': 'tip' },
-      'Long-press a button to see its name. Help is in the \u22ef menu.',
+      'Long-press a button to see its name. Help is in More > Settings.',
       h('button', { 'aria-label': 'Close tip', onclick: () => { tip?.remove(); tip = null; } }, icon('close')));
     document.body.append(tip);
     setTimeout(() => { tip?.remove(); tip = null; }, 15_000);

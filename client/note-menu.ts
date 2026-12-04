@@ -1,16 +1,15 @@
-// The "More" menu of a note: title (rename), paste, follow, page actions (insert, duplicate, delete, clear), view (fit width,
-// zoom and scroll locks), page kind and background, PDF export. Loaded on the first tap on
+// The "More" menu of a note: title (rename); Add (paste, image, pin, page actions); View (fit width, reset,
+// zoom and scroll locks, follow); Page style (kind, background); PDF export; Settings (this device). Loaded on the first tap on
 // "More", so it is not in the startup bundle.
 
 import { INS_TOP, type Img, type NoteMeta, type Op, type Stroke } from '../shared/ops.ts';
 import type { NoteState } from '../shared/state.ts';
 import type { Ink } from './ink.ts';
 import type { Action } from './note.ts';
-import type { PaletteItem, PaletteSettings } from './palette.ts';
-import { bgMenu, btn, paletteMenu, toggle } from './menus.ts';
+import type { SettingsHooks } from './list-settings.ts';
+import { bgMenu, btn, toggle } from './menus.ts';
 import type { Look } from './note-meta.ts';
 import { h, icon, popMenu } from './ui.ts';
-import { versionRow } from './update.ts';
 
 type Item = { stroke?: Stroke; img?: Img };
 
@@ -21,10 +20,6 @@ export interface MenuCtx {
   whiteboard: boolean;
   /** "Pin area": drag a rectangle; it is shown in a floating window. */
   pinArea(): void;
-  palette(): PaletteSettings;
-  setPalette(change: Partial<PaletteSettings>): void;
-  paletteChoices(): PaletteItem[];
-  paletteIds(): string[];
   /** "Insert image": opens the file picker. */
   pickImage(): void;
   newOp(build: (id: string) => Op): string | null;
@@ -41,13 +36,8 @@ export interface MenuCtx {
   canPaste(): boolean;
   follow(): boolean;
   setFollow(on: boolean): void;
-  dim(): boolean;
-  setDim(on: boolean): void;
-  /** One finger draws (two fingers pan and zoom). */
-  finger(): boolean;
-  setFinger(on: boolean): void;
-  /** Opens the help page. */
-  help(): void;
+  /** What the Settings menu needs from this note (see list-settings.ts). */
+  settings(): SettingsHooks;
   /** Toolbar buttons hidden for lack of room (narrow screens): shown as a row in this menu. */
   foldedTools(): { label: string; icon: Node; on: boolean; run(): void }[];
 }
@@ -106,10 +96,32 @@ function pageMenu(anchor: Element, c: MenuCtx) {
 
 // ---------- the menu ----------
 
+/** A compact button of a row: the icon above a short name; `name` is what it is called (aria-label). */
+const rowBtn = (name: string, short: string, ic: string, fn: () => void, extra: Record<string, string | boolean> = {}) =>
+  h('button', { class: 'rb', 'aria-label': name, ...extra, onclick: fn }, icon(ic), h('span', {}, short));
+/** A switch in a row: blue when on, flips in place and keeps the menu open. */
+const rowSwitch = (name: string, short: string, ic: string, on: boolean, fn: () => void) =>
+  h('button', { class: 'rb' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(on), 'aria-label': name,
+    onclick: (e: Event) => {
+      const b = e.currentTarget as HTMLElement; fn();
+      const v = b.getAttribute('aria-checked') !== 'true'; b.classList.toggle('on', v); b.setAttribute('aria-checked', String(v));
+    } }, icon(ic), h('span', {}, short));
+/** A submenu entry with a grey hint beside its name. */
+const sub = (label: string, hint: string, fn: () => void, attrs: Record<string, string> = {}) =>
+  h('button', { 'aria-label': label, ...attrs, onclick: fn }, label, h('span', { class: 'hint' }, hint));
+
+/** "Page style...": A4 or infinite on top, the background below. */
+function pageStyle(anchor: Element, c: MenuCtx) {
+  bgMenu(anchor, c, redraw => {
+    const pages = c.meta()?.pages ?? 'a4';
+    const kind = (label: string, v: 'a4' | 'infinite') =>
+      h('button', { class: v === pages ? 'on' : '', 'aria-pressed': String(v === pages), onclick: () => { c.setLook({ pages: v }).then(redraw); } }, label);
+    return [h('div', { class: 'menu-head' }, 'Page style'), h('div', { class: 'row kinds' }, kind('A4 pages', 'a4'), kind('Infinite canvas', 'infinite'))];
+  });
+}
+
 export function openMore(anchor: Element, c: MenuCtx) {
-  const meta = c.meta(), pages = meta?.pages ?? 'a4', lk = c.locks();
-  const item = (label: string, on: boolean, fn: () => void) =>
-    h('button', { class: on ? 'on' : '', 'aria-pressed': String(on), onclick: fn }, label);
+  const pages = c.meta()?.pages ?? 'a4', lk = c.locks();
   popMenu(anchor, [
     h('button', { class: 'note-title', 'data-testid': 'title', title: 'Rename', 'aria-label': 'Rename note', onclick: () => c.rename() },
       h('span', { class: 'tt' }, c.title()), icon('pencil')),
@@ -119,28 +131,27 @@ export function openMore(anchor: Element, c: MenuCtx) {
       return tools.length ? [h('div', { class: 'menu-tools', 'data-testid': 'menu-tools' }, ...tools.map(t =>
         h('button', { class: t.on ? 'on' : '', 'aria-label': t.label, title: t.label, onclick: () => t.run() }, t.icon))), h('hr')] : [];
     })(),
-    h('button', { 'aria-label': 'Paste', onclick: () => c.paste(), disabled: !c.canPaste() }, icon('paste'), 'Paste'),
-    btn('Insert image', () => c.pickImage(), {}, 'image'),
-    toggle('Follow', c.follow(), () => c.setFollow(!c.follow())),
-    toggle('Dim outside the followed view', c.dim(), () => c.setDim(!c.dim())),
-    h('hr'),
-    pages === 'a4' ? btn('Page…', () => pageMenu(anchor, c), { 'data-testid': 'page-menu' }, 'page') : null,
+    h('div', { class: 'menu-head', 'data-testid': 'group-add' }, 'Add'),
+    h('div', { class: 'row grid' },
+      rowBtn('Paste', 'Paste', 'paste', () => c.paste(), { disabled: !c.canPaste() }),
+      rowBtn('Insert image', 'Image', 'image', () => c.pickImage()),
+      rowBtn('Pin area', 'Pin area', 'pin', () => c.pinArea())),
+    pages === 'a4' ? sub('Page…', 'insert, duplicate, delete, clear', () => pageMenu(anchor, c), { 'data-testid': 'page-menu' }) : null,
     c.whiteboard ? btn('Clear whiteboard', () => clear(c), {}, 'eraser') : null,
-    btn('Pin area', () => c.pinArea(), {}, 'pin'),
-    btn('Fit width', () => c.ink().toggleFit(), {}, 'fit'),
-    toggle('Lock zoom', lk.zoom, () => c.setLock('zoom', !c.locks().zoom)),
-    btn('Reset view', () => c.ink().resetView(), {}, 'reset'),
-    toggle('Scroll up and down only', lk.pan, () => c.setLock('pan', !c.locks().pan)),
-    toggle('Draw with finger', c.finger(), () => c.setFinger(!c.finger())),
     h('hr'),
-    item('A4 pages', pages === 'a4', () => c.setLook({ pages: 'a4' })),
-    item('Infinite canvas', pages === 'infinite', () => c.setLook({ pages: 'infinite' })),
-    btn('Background…', () => bgMenu(anchor, c), {}, 'lined'),
-    btn('Palette…', () => paletteMenu(anchor, c), { 'data-testid': 'palette-menu' }, 'palette'),
+    h('div', { class: 'menu-head', 'data-testid': 'group-view' }, 'View'),
+    h('div', { class: 'row grid' },
+      rowBtn('Fit width', 'Fit width', 'fit', () => c.ink().toggleFit()),
+      rowBtn('Reset view', 'Reset', 'reset', () => c.ink().resetView()),
+      rowSwitch('Lock zoom', 'Lock zoom', 'lock', lk.zoom, () => c.setLock('zoom', !c.locks().zoom)),
+      rowSwitch('Scroll up and down only', 'Up/down only', 'updown', lk.pan, () => c.setLock('pan', !c.locks().pan))),
+    toggle('Follow (others see my view)', c.follow(), () => c.setFollow(!c.follow())),
     h('hr'),
+    sub('Page style…', 'A4 or infinite, background', () => pageStyle(anchor, c), { 'data-testid': 'pagestyle-menu' }),
     btn('Export PDF', () => c.exportPdf(), {}, 'pdf'),
-    btn('Help', () => c.help(), { 'data-testid': 'help-menu' }, 'help'),
     h('hr'),
-    versionRow(),
-  ]);
+    sub('Settings…', 'finger, palette, dim, pens, help, version', async () => {
+      (await import('./list-settings.ts')).openSettings(anchor, c.settings());
+    }, { 'data-testid': 'settings-menu' }),
+  ], { cls: 'more' });
 }

@@ -237,3 +237,13 @@ ul.notes li.footer .version-row { flex: 1; }
 .menu.pensmenu { width: 300px; }
 .menu .menu-head.nt { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
 .menu.pensmenu button .sample { flex: none; }
+
+/* More menu: rows of compact named buttons, and entries with a grey hint */
+.menu .row.grid { gap: 4px; padding: 0 2px; }
+.menu .row.grid .rb { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 0; padding: 4px 2px;
+  min-height: 56px; font-size: 12px; line-height: 1.15; text-align: center; border: 1px solid var(--line); }
+.menu .row.grid .rb span:not(.ico) { overflow-wrap: anywhere; }
+.menu .row.grid .rb.on { border-color: var(--accent); }
+.menu .row.grid .rb:disabled { opacity: .4; }
+.menu button .hint { color: var(--muted); font-size: 12px; margin-left: auto; padding-left: 8px; text-align: right; line-height: 1.15; }
+.menu.more { width: 300px; }

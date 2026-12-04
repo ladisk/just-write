@@ -33,7 +33,8 @@ export interface PaletteCtx {
   paletteIds(): string[];
 }
 
-export function bgMenu(anchor: Element, c: LookCtx) {
+/** `top` adds controls above the background ones (the page kind of "Page style"); it is drawn again on every change. */
+export function bgMenu(anchor: Element, c: LookCtx, top?: (redraw: () => void) => HTMLElement[]) {
   const m = popMenu(anchor, [], { stay: true, cls: 'bgmenu' });
   const draw = () => {
     const meta = c.meta(), bg = meta?.bg ?? 'blank', gap = bgStep(bg, meta?.bgGap), w = meta?.bgW;
@@ -47,6 +48,7 @@ export function bgMenu(anchor: Element, c: LookCtx) {
     const blank = bg === 'blank';
     const clampGap = (v: number) => Math.min(BG_GAP_MAX, Math.max(BG_GAP_MIN, v));
     m.replaceChildren(
+      ...(top ? top(draw) : []),
       h('div', { class: 'menu-head' }, 'Background'),
       h('div', { class: 'row kinds' }, ...BG_KINDS.map(k =>
         h('button', { class: k === bg ? 'on' : '', 'aria-pressed': String(k === bg), onclick: () => set({ bg: k }) }, BG_NAMES[k]))),
