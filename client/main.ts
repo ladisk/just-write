@@ -30,7 +30,25 @@ let renderSeq = 0;
 function notSetUp(msg: string) {
   root.replaceChildren(h('div', { class: 'setup' },
     h('h1', {}, 'just-write'), h('p', {}, msg),
-    h('p', { class: 'hint' }, 'Make a key on the server with "npm run key -- <device name>" and open the link it prints on this device.')));
+    h('p', { class: 'hint' }, 'Open the setup link on this device, or paste it here.'),
+    pasteField()));
+}
+
+// An app started from the iPad home screen has its own storage, separate from
+// Safari's, so the key from a link opened in Safari is not there: paste it.
+function pasteField() {
+  const input = h('input', { type: 'text', placeholder: 'Setup link', autocapitalize: 'off', autocorrect: 'off',
+    style: 'width:100%;font-size:16px;padding:10px;box-sizing:border-box' }) as HTMLInputElement;
+  const use = () => {
+    const m = /key=([A-Za-z0-9_-]+)/.exec(input.value) || /^([A-Za-z0-9_-]{20,})$/.exec(input.value.trim());
+    if (!m) { input.value = ''; input.placeholder = 'Not a setup link'; return; }
+    setKey(m[1]);
+    location.hash = '';
+    location.reload();
+  };
+  input.addEventListener('change', use);
+  return h('div', {}, input,
+    h('button', { style: 'margin-top:10px;padding:10px 16px;font-size:16px', onclick: use }, 'Set up'));
 }
 
 if (!getKey()) notSetUp('This device is not set up.');
