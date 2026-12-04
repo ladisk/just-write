@@ -70,7 +70,9 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   press, and each new control gets a line on the Help page. Prefer a short word to an
   unclear symbol.
 
-## Floating palette (done)
+## Palette (done)
+
+Two styles, chosen in More > Settings > Palette > Style (kept per device): Floating (default) and Side bar.
 
 - Option, off by default (More > Settings > Palette). A round button with the current tool; the
   tools you pick open around it in a full circle (two rings when there are many). By default:
@@ -90,6 +92,16 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
 - A pick closes the ring unless "Keep open after picking" is on. A ring opened by a double tap
   closes on a tap on the hub, a tap on the page outside it, or a stroke starting outside it.
 - Taps on the palette never draw.
+- Side bar (style "Side bar"): one column of the same items ("Tools in the palette", same actions) on the
+  screen edge away from the writing hand, for the free thumb: one tap picks, nothing to open. Side:
+  Left (default, for right-handed writers) or Right. A solid panel of 44 px buttons (40 px under 600 px
+  width), below the toolbar and inside the screen; it scrolls when the items do not fit. The current
+  tool is highlighted and toggles show on or off. Drag the grip at its top, or drag anywhere on the
+  bar that is not a tap, to move it up or down; the place is kept per device and per orientation. A
+  tab at its bottom collapses it to a thin handle on the edge, a tap on the handle brings it back
+  (kept per device). Colour opens its chooser beside the bar. Finger and Pencil taps both work and
+  never draw. The double tap does nothing in this style and the floating button is not shown. The code
+  is its own lazy chunk, loaded only while the palette is on in this style.
 
 ## Later
 

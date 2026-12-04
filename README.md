@@ -30,11 +30,13 @@ the laptop and other devices, with your own server for sync.
 - **Pinned areas:** "Pin area" (More menu) or "Pin selection" shows part of the note live
   in a small floating window that stays while you scroll and write elsewhere. Drag it,
   resize it, collapse it to a tab on the screen edge, jump to the area. Per device.
-- **Floating palette (option):** More > Settings > Palette turns on a round button with the
+- **Palette (option):** More > Settings > Palette turns on a round button with the
   current tool; a tap opens the tools you chose in a circle around it (two rings when there
   are many). Besides the pens and tools it can hold laser, single shapes, undo, redo, image,
   pin, paste, follow, finger drawing, add page and a colour chooser. Drag it anywhere, or double tap the
   page (double click with a mouse) to bring it there, with its ring open. Fit width is in More > View.
+  Second style, More > Settings > Palette > Style > Side bar: a slim column of the same tools on the
+  screen edge away from your writing hand (Left or Right), one tap picks; move it with its grip, hide it with its tab.
 - **Notes list:** search over all folders (accents ignored), sort, recent notes,
   select several notes to move or delete, move and delete folders, a trash (30
   days, restore), and a whiteboard. A gear button (Settings) opens the settings of this
