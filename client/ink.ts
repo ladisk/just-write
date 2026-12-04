@@ -909,6 +909,8 @@ export function createInk(host: InkHost, state: NoteState) {
   // ---------- fit width and the zoom label ----------
   /** The view before the last fit to width; a double tap on a fit view goes back to it. */
   let beforeFit: { s: number; ox: number; oy: number } | null = null;
+  /** The view right after the last fit; going back is offered only while the view has not moved. */
+  let fitView: { s: number; ox: number; oy: number } | null = null;
   /** The fit-width view: page width = screen width, page left edge at the screen's left edge. */
   const fitScale = () => W / PAGE_W;
   /** Whether the view is fit to width now (zoom within 2 %, the page filling the width). */
@@ -920,7 +922,7 @@ export function createInk(host: InkHost, state: NoteState) {
     if (!isFit()) beforeFit = view();
     const [, dy] = toDoc(0, y);
     s = fitScale(); ox = 0; oy = y - dy * s;
-    setView();
+    setView(); fitView = view();
   }
   /**
    * Reset view: A4 pages fit the width, with the top of the page in view just under the toolbar;
@@ -937,9 +939,10 @@ export function createInk(host: InkHost, state: NoteState) {
     }
     setView();
   }
-  /** Double tap: fit the width; only on a view that is fit already, back to the view before that fit. */
+  /** Double tap: fit the width; only right after a fit, with the view not moved since, back to the view before it. */
   function toggleFit(y: number) {
-    if (isFit() && beforeFit) { ({ s, ox, oy } = beforeFit); beforeFit = null; setView(); }
+    const still = fitView && Math.abs(fitView.oy - oy) < 2 && Math.abs(fitView.s - s) < 1e-6 && Math.abs(fitView.ox - ox) < 2;
+    if (isFit() && beforeFit && still) { ({ s, ox, oy } = beforeFit); beforeFit = null; fitView = null; setView(); }
     else fitWidth(y);
   }
   // A small label while zooming; it is in the page only while shown (no layer over the ink).
