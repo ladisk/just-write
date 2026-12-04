@@ -69,9 +69,10 @@ export async function putNotes(metas: NoteMeta[]) {
   return done(t);
 }
 
-/** Removes notes for good (deleted forever, or removed from the trash by the server). */
-export async function removeNotes(ids: string[]) {
+/** Removes notes for good (deleted forever, or removed from the trash by the server); `metaOnly` drops only their pending meta change. */
+export async function removeNotes(ids: string[], metaOnly: string[] = []) {
   const t = await tx(['notes', 'ops', 'outbox', 'metaOut', 'assetOut'], 'readwrite');
+  for (const id of metaOnly) t.objectStore('metaOut').delete(id);
   for (const id of ids) {
     t.objectStore('assetOut').delete(noteRange(id));
     t.objectStore('notes').delete(id);

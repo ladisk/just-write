@@ -13,7 +13,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
   return el;
 }
 
-function modal(build: (close: (v: unknown) => void) => Node[]): Promise<unknown> {
+export function modal(build: (close: (v: unknown) => void) => Node[]): Promise<unknown> {
   return new Promise(res => {
     const back = h('div', { class: 'modal-back' });
     // Esc cancels; caught first (window, capture) so a menu under the dialog stays open
@@ -158,6 +158,7 @@ const ICONS: Record<string, string> = {
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>',
   board: '<rect x="3" y="4" width="18" height="13" rx="1.5"/><path d="M8 21l4-4 4 4M7 9c2-2 3 2 5 0s3 2 5 0"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
+  share: '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0112 0M16 5a3 3 0 010 6M18 14a5 5 0 014 6"/>',
   sort: '<path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M13 6h8M13 11h6M13 16h4"/>',
   pdf: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14.5l3 3 3-3"/>',
   pin: '<path d="M9 3h6l-1 6 3 3H7l3-3z"/><path d="M12 12v9"/>',

@@ -25,11 +25,19 @@ export const knownFolders = (): string[] => { try { return JSON.parse(localStora
 export const getKey = () => localStorage.getItem(KEY);
 export const setKey = (k: string) => localStorage.setItem(KEY, k);
 export const getDevice = () => localStorage.getItem(DEVICE);
+/** This device's user, as the server said: id, name and the number of users (n > 1: names and sharing show). */
+export const me = (): { id: string; name: string; n: number } => {
+  try { const u = JSON.parse(localStorage.getItem('jw-user')!); if (u) return u; } catch { /* the default */ }
+  return { id: 'owner', name: '', n: 1 };
+};
+let readOnly = false;
+/** A note shared read-only is open: no op can be made (the server refuses them too). */
+export const setReadOnly = (v: boolean) => { readOnly = v; };
 
 /** Next op id. localStorage is synchronous and shared by tabs, so two tabs do not reuse a counter. */
 export function nextId(): string | null {
   const device = getDevice();
-  if (!device) return null;
+  if (!device || readOnly) return null;
   const n = (Number(localStorage.getItem(COUNTER)) || 0) + 1;
   localStorage.setItem(COUNTER, String(n));
   return makeId(device, n);
@@ -53,6 +61,7 @@ export class Sync {
   private status: Status = 'offline';
   private pulls = new Map<string, () => void>();
   private folderWaits: { act: string; path: string; res: (ok: boolean) => void }[] = [];
+  private waits = new Map<string, (m: any) => void>();
   private h: SyncHandlers;
 
   constructor(h: SyncHandlers) {
@@ -107,6 +116,7 @@ export class Sync {
         if (!m.ok) { localStorage.removeItem(KEY); this.h.badKey(); this.ws?.close(); return; }
         this.authed = true; this.retry = 0;
         localStorage.setItem(DEVICE, m.device);
+        if (m.user) localStorage.setItem('jw-user', JSON.stringify({ ...m.user, n: m.users }));
         raiseCounter(m.next ?? 0);
         this.send({ t: 'list' });
         if (this.openNote) this.send({ t: 'open', note: this.openNote.note, have: this.openNote.have() });
@@ -135,10 +145,18 @@ export class Sync {
         });
         await db.putNotes(metas);
         await db.settleMeta(m.notes);
+        // the full list: shared notes that are no longer shared go
+        const ids = new Set(metas.map(n => n.id)), drop = m.full ? (await db.getNotes()).filter(n => n.access && !ids.has(n.id)).map(n => n.id) : [];
+        if (drop.length) { await db.removeNotes(drop); this.h.gone(drop); }
         this.h.notes(metas);
         this.updateStatus();
         break;
       }
+      case 'metaDenied':
+        // only the owner changes a shared note's meta: drop the change and take the server's again
+        await db.removeNotes([], [m.note]);
+        this.send({ t: 'list' });
+        break;
       case 'gone':
         await db.removeNotes(m.notes);
         this.h.gone(m.notes);
@@ -149,11 +167,16 @@ export class Sync {
         await db.saveRemoteOps(m.note, m.ops);
         this.pulls.get(m.note)?.();
         break;
-      case 'ack':
-        for (const id of m.ids) this.inFlight.delete(id);
-        await db.ackOps(m.note, m.ids);
+      case 'ack': {
+        // refused ops (a note that is read-only here) leave the outbox too
+        const ids = [...m.ids, ...(m.denied ?? [])];
+        for (const id of ids) this.inFlight.delete(id);
+        await db.ackOps(m.note, ids);
         this.updateStatus();
         break;
+      }
+      default:
+        this.waits.get(m.t)?.(m);
     }
   }
 
@@ -221,6 +244,15 @@ export class Sync {
       const end = (ok: boolean) => { clearTimeout(timer); this.pulls.delete(note); this.send({ t: 'close' }); res(ok); };
       const timer = setTimeout(end, 8000, false);
       this.pulls.set(note, () => end(true));
+    });
+  }
+  /** Sends a request and waits for the answer of type `t`; null when offline or no answer in 8 s. */
+  ask(m: unknown, t: string): Promise<any> {
+    if (!this.authed || !this.send(m)) return Promise.resolve(null);
+    return new Promise(res => {
+      const end = (v: any) => { clearTimeout(timer); this.waits.delete(t); res(v); };
+      const timer = setTimeout(end, 8000, null);
+      this.waits.set(t, end);
     });
   }
   close() {
