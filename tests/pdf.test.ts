@@ -93,6 +93,33 @@ describe('buildPdf', () => {
     expect(c.split('\n').filter(l => / d$/.test(l))).toEqual(['[12 18] 0 d', '[0.01 3.5] 0 d', '[12 14 0.01 14] 0 d']);
   });
 
+  it('follows inserted and deleted pages', async () => {
+    // ink on base pages 0 and 1; a page inserted after page 0 with a stroke; page 0 deleted
+    const s = note([pen('a:1', 100), pen('a:2', GAP + PAGE_H + GAP + 100),
+      { id: 'a:3', t: 'pgins', after: '#0' }, { ...pen('a:4', -100_000 + 300), pg: 'a:3' } as Op,
+      { id: 'a:5', t: 'pgdel', pages: ['#0'] }]);
+    const doc = await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4' }));
+    expect(doc.getPageCount()).toBe(2);   // the inserted page, then base page 1
+    // each page shifts by its display top; the inserted page is now first (top GAP)
+    const c0 = content(doc.getPage(0)), c1 = content(doc.getPage(1));
+    expect(c0).toContain(`1 0 0 1 0 -${GAP} cm`);
+    expect(c0).toContain(`50 ${GAP + 300} m`);
+    expect(c1).toContain(`1 0 0 1 0 -${GAP + PAGE_H + GAP} cm`);
+    expect(c1).toContain(`50 ${GAP + PAGE_H + GAP + 100} m`);
+  });
+
+  it('uses the line spacing and width of the note', async () => {
+    const s = note([pen('a:1', 100)]);
+    const lines = async (m: any) => content((await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4', ...m }))).getPage(0))
+      .split('\n').filter(l => / l$/.test(l)).length - 2;
+    const n24 = await lines({ bg: 'lined' }), n48 = await lines({ bg: 'lined', bgGap: 48 });
+    expect(n24).toBeGreaterThanOrEqual(Math.floor(PAGE_H / 24) - 2);
+    expect(Math.abs(n48 - n24 / 2)).toBeLessThanOrEqual(1);
+    const c = content((await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4', bg: 'grid', bgW: 1.5 }))).getPage(0));
+    expect(c).toMatch(/\n1\.5 w\n/);
+    expect(content((await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4', bg: 'grid' }))).getPage(0))).toMatch(/\n0\.5 w\n/);
+  });
+
   it('makes a file name from the title', () => {
     expect(pdfName('VD: vaja 1/2')).toBe('VD- vaja 1-2.pdf');
     expect(pdfName('  ')).toBe('note.pdf');

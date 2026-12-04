@@ -156,7 +156,7 @@ describe('move, recolor, img, page', () => {
 
   it('page settings: last op wins, null clears, pages shift the layout', () => {
     const s = new NoteState(), bg = { asset: 'c'.repeat(64), n: 3 };
-    expect(s.apply({ id: 'a:2', t: 'page', page: 1, h: 400, bg })).toEqual([{ page: 1 }]);
+    expect(s.apply({ id: 'a:2', t: 'page', page: 1, h: 400, bg })).toEqual([{ page: 1 }, { layout: true }]);
     s.apply({ id: 'a:1', t: 'page', page: 1, h: 600 });   // older
     expect(s.page(1)).toEqual({ h: 400, bg });
     expect(s.pagesSet()).toBe(2);

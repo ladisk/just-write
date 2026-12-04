@@ -125,7 +125,7 @@ export class Sync {
           const p = pending.get(n.id);
           if (!p) return n;
           const out: any = { ...n };
-          for (const k of db.META_FIELDS) if (p[k] !== undefined) out[k] = p[k];
+          for (const k of db.META_FIELDS) if (p[k] !== undefined) { if (p[k] === null) delete out[k]; else out[k] = p[k]; }
           return out;
         });
         await db.putNotes(metas);

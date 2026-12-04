@@ -101,9 +101,29 @@ export interface Img { asset: string; x: number; y: number; w: number; h: number
 /** Page background from a PDF: page `n` (0-based) of the PDF file `asset`. */
 export interface PageBg { asset: string; n: number }
 
+/**
+ * Page id: "#i" is base page i (the page at index i when a note has no page inserted or deleted;
+ * strokes on it are in doc coordinates), any other id is the op id of the `pgins` op that made
+ * the page (strokes on it have `pg` set and are placed relative to INS_TOP).
+ */
+export type PageId = string;
+/** Top of an inserted page in the coordinates of its strokes: far above page 0, so an older app does not show them. */
+export const INS_TOP = -100_000;
+export const MAX_PAGES = 10_000;
+export const slotId = (i: number): PageId => '#' + i;
+/** Index of a base page id ("#3" -> 3); null for an inserted page or a malformed id. */
+export function parseSlot(id: unknown): number | null {
+  if (typeof id !== 'string') return null;
+  const m = /^#(0|[1-9]\d{0,4})$/.exec(id);
+  return m && +m[1] <= MAX_PAGES ? +m[1] : null;
+}
+export const isPageId = (v: unknown): v is PageId => parseSlot(v) !== null || parseId(v) !== null;
+
 export type Op =
-  | { id: string; t: 'add'; stroke: Stroke }
-  | { id: string; t: 'img'; img: Img }
+  | { id: string; t: 'add'; stroke: Stroke; pg?: string }
+  | { id: string; t: 'img'; img: Img; pg?: string }
+  | { id: string; t: 'pgins'; after: PageId }
+  | { id: string; t: 'pgdel' | 'pgundel'; pages: PageId[] }
   | { id: string; t: 'del'; ids: string[] }
   | { id: string; t: 'undel'; ids: string[] }
   | { id: string; t: 'move'; ids: string[]; dx: number; dy: number }
@@ -117,6 +137,16 @@ export type BgKind = 'blank' | 'lined' | 'grid' | 'dots';
 export const BG_KINDS: BgKind[] = ['blank', 'lined', 'grid', 'dots'];
 /** Line spacing of lined pages and cell size of grid and dot pages, in pt. */
 export const LINE_GAP = 24, GRID_GAP = 20;
+/** Range of the per-note line spacing (`bgGap`) and background line width (`bgW`), in pt. */
+export const BG_GAP_MIN = 8, BG_GAP_MAX = 80, BG_W_MIN = 0.25, BG_W_MAX = 3;
+/** Line spacing of a background kind: the note's `bgGap`, or the default of the kind. */
+export const bgStep = (bg: BgKind, gap?: number) => gap ?? (bg === 'lined' ? LINE_GAP : GRID_GAP);
+/** A spacing or width from outside, clamped and rounded to 0.25; null clears it; undefined if not a number. */
+export function cleanBgNum(v: unknown, min: number, max: number): number | null | undefined {
+  if (v === null) return null;
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+  return Math.round(Math.min(max, Math.max(min, v)) * 4) / 4;
+}
 
 export interface NoteMeta {
   id: string;
@@ -128,7 +158,14 @@ export interface NoteMeta {
   folder?: string;
   pages?: PageKind;
   bg?: BgKind;
+  /** Line spacing of lined pages, cell size of grid and dot pages, in pt; absent = 24 lined, 20 grid and dots. */
+  bgGap?: number;
+  /** Line width (dot size / 2) of the background in pt; absent = a thin line (1 device px on screen, 0.5 pt in a PDF). */
+  bgW?: number;
 }
+
+/** Id of the one whiteboard note (an infinite canvas reached from the notes list). */
+export const WHITEBOARD = 'whiteboard';
 
 export const SHA_RE = /^[0-9a-f]{64}$/;
 
@@ -186,8 +223,13 @@ export function validOp(o: any): Op | null {
     if (isDash(s.dash)) stroke.dash = s.dash;   // an unknown line type is drawn solid
     const gap = cleanGap(s.gap);
     if (gap !== undefined) stroke.gap = gap;
-    return { id: o.id, t: 'add', stroke };
+    if (o.pg !== undefined && !parseId(o.pg)) return null;
+    return { id: o.id, t: 'add', stroke, ...(o.pg !== undefined && { pg: o.pg }) };
   }
+  if (o.t === 'pgins') return isPageId(o.after) ? { id: o.id, t: 'pgins', after: o.after } : null;
+  if (o.t === 'pgdel' || o.t === 'pgundel')
+    return Array.isArray(o.pages) && o.pages.length > 0 && o.pages.length <= MAX_PAGES && o.pages.every(isPageId)
+      ? { id: o.id, t: o.t, pages: [...o.pages] } : null;
   if ((o.t === 'del' || o.t === 'undel') && isIdList(o.ids)) return { id: o.id, t: o.t, ids: o.ids };
   if (o.t === 'move' && isIdList(o.ids) && isNum(o.dx) && isNum(o.dy))
     return { id: o.id, t: 'move', ids: o.ids, dx: o.dx, dy: o.dy };
@@ -212,7 +254,8 @@ export function validOp(o: any): Op | null {
     const g = o.img;
     if (!g || typeof g.asset !== 'string' || !SHA_RE.test(g.asset)) return null;
     if (![g.x, g.y].every(isNum) || !(g.w > 0 && g.w < 1e5) || !(g.h > 0 && g.h < 1e5)) return null;
-    return { id: o.id, t: 'img', img: { asset: g.asset, x: g.x, y: g.y, w: g.w, h: g.h } };
+    if (o.pg !== undefined && !parseId(o.pg)) return null;
+    return { id: o.id, t: 'img', img: { asset: g.asset, x: g.x, y: g.y, w: g.w, h: g.h }, ...(o.pg !== undefined && { pg: o.pg }) };
   }
   if (o.t === 'page') {
     if (!Number.isSafeInteger(o.page) || o.page < 0 || o.page > 10_000) return null;

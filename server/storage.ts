@@ -3,7 +3,10 @@
 
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BG_KINDS, NAME_RE, cleanFolder, parseId, validOp, type Have, type NoteMeta, type Op } from '../shared/ops.ts';
+import {
+  BG_GAP_MAX, BG_GAP_MIN, BG_KINDS, BG_W_MAX, BG_W_MIN, NAME_RE, cleanBgNum, cleanFolder, parseId, validOp,
+  type Have, type NoteMeta, type Op,
+} from '../shared/ops.ts';
 
 interface NoteIndex {
   meta: NoteMeta;
@@ -119,7 +122,7 @@ export class Storage {
   meta(note: string): NoteMeta | undefined { return this.notes.get(note)?.meta; }
 
   /** Creates the note if needed and applies the given fields. */
-  setMeta(note: string, fields: { title?: unknown; deleted?: unknown; folder?: unknown; pages?: unknown; bg?: unknown },
+  setMeta(note: string, fields: { title?: unknown; deleted?: unknown; folder?: unknown; pages?: unknown; bg?: unknown; bgGap?: unknown; bgW?: unknown },
     now = Date.now()): NoteMeta {
     if (!NAME_RE.test(note)) throw new Error('bad note id');
     let idx = this.notes.get(note);
@@ -133,6 +136,11 @@ export class Storage {
     if (folder !== null) idx.meta.folder = folder;
     if (fields.pages === 'a4' || fields.pages === 'infinite') idx.meta.pages = fields.pages;
     if (BG_KINDS.includes(fields.bg as any)) idx.meta.bg = fields.bg as NoteMeta['bg'];
+    for (const [k, lo, hi] of [['bgGap', BG_GAP_MIN, BG_GAP_MAX], ['bgW', BG_W_MIN, BG_W_MAX]] as const) {
+      const v = cleanBgNum(fields[k], lo, hi);
+      if (v === null) delete idx.meta[k];
+      else if (v !== undefined) idx.meta[k] = v;
+    }
     idx.meta.changed = Math.max(idx.meta.changed, now);
     this.writeMeta(idx);
     return idx.meta;

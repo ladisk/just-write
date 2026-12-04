@@ -10,10 +10,10 @@
 // drawn onto the screen canvas in the frame, without blending and without an extra layer.
 
 import {
-  GRID_GAP, HL_ALPHA, LINE_GAP, Layout, PAGE_H, PAGE_W, PEN_WIDTH, applyM, cleanGap, dashPattern, mulM, round2, roundPts,
+  HL_ALPHA, PAGE_H, PAGE_W, PEN_WIDTH, applyM, bgStep, cleanGap, dashPattern, round2, roundPts,
   type BgKind, type Dash, type Img, type LiveMsg, type Matrix, type PageBg, type PageKind, type Stroke, type Tool,
 } from '../shared/ops.ts';
-import { pageLayout, type Change, type NoteState } from '../shared/state.ts';
+import type { Change, NoteState, PageLayout } from '../shared/state.ts';
 
 const BG = '#8a8f98', TILE = 512, MAX_TILES = 160, CELL = 128;
 export const LINE_COLOR = '#b9cbe6', DOT_COLOR = '#9aa3b2';
@@ -42,7 +42,9 @@ export interface InkHost {
   undo(): void;
   redo(): void;
   /** Page kind and background of the note. */
-  look(): { pages: PageKind; bg: BgKind };
+  look(): Look;
+  /** View locks of this device: pinch does not zoom; fingers scroll up and down only. */
+  locks(): { zoom: boolean; pan: boolean };
   /** Decoded image of an asset, or null if it cannot be had. */
   image(asset: string): Promise<CanvasImageSource | null>;
   /** A PDF page rendered at `scale` px per pt, or null. */
@@ -52,6 +54,7 @@ export interface InkHost {
 }
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
+export interface Look { pages: PageKind; bg: BgKind; bgGap?: number; bgW?: number }
 
 interface RStroke extends Box {
   id: string; seq: number; tool: Tool; color: string; w: number; dash?: Dash; gap?: number;
@@ -106,22 +109,24 @@ export function inside(poly: number[], x: number, y: number) {
   return c;
 }
 
-/** Background pattern (lines or grid) over a doc rectangle, aligned to (ax, ay). */
-function pattern(g: CanvasRenderingContext2D, bg: BgKind, r: Box, ax: number, ay: number, lw: number) {
+/**
+ * Background pattern (lines or grid) over a doc rectangle, aligned to (ax, ay), with spacing `st`.
+ * `lw` is the line width; a dot is twice as wide.
+ */
+function pattern(g: CanvasRenderingContext2D, bg: BgKind, r: Box, ax: number, ay: number, lw: number, st: number) {
   if (bg === 'blank') return;
   if (bg === 'dots') {
     g.fillStyle = DOT_COLOR; g.globalAlpha = 1;
-    const d = Math.max(0.9, 2 * lw), st = GRID_GAP;
+    const d = Math.max(0.9, 2 * lw);
     for (let y = ay + Math.ceil((r.y0 - ay) / st) * st; y <= r.y1; y += st)
       for (let x = ax + Math.ceil((r.x0 - ax) / st) * st; x <= r.x1; x += st) g.fillRect(x - d / 2, y - d / 2, d, d);
     return;
   }
   g.strokeStyle = LINE_COLOR; g.lineWidth = lw; g.globalAlpha = 1;
   g.beginPath();
-  const step = bg === 'lined' ? LINE_GAP : GRID_GAP;
-  for (let y = ay + Math.ceil((r.y0 - ay) / step) * step; y <= r.y1; y += step) { g.moveTo(r.x0, y); g.lineTo(r.x1, y); }
+  for (let y = ay + Math.ceil((r.y0 - ay) / st) * st; y <= r.y1; y += st) { g.moveTo(r.x0, y); g.lineTo(r.x1, y); }
   if (bg === 'grid')
-    for (let x = ax + Math.ceil((r.x0 - ax) / step) * step; x <= r.x1; x += step) { g.moveTo(x, r.y0); g.lineTo(x, r.y1); }
+    for (let x = ax + Math.ceil((r.x0 - ax) / st) * st; x <= r.x1; x += st) { g.moveTo(x, r.y0); g.lineTo(x, r.y1); }
   g.stroke();
 }
 
@@ -141,7 +146,7 @@ export function createInk(host: InkHost, state: NoteState) {
   let tiles = new Map<string, HTMLCanvasElement>();   // "ix,iy" -> canvas, oldest first
   const pool: HTMLCanvasElement[] = [];
   let look = host.look();
-  let layout: Layout | null = null;   // null on an infinite canvas
+  let layout: PageLayout | null = null;   // null on an infinite canvas
   let viewDirty = false, follow: { x0: number; y0: number; w: number; h: number } | null = null;
   let destroyed = false;
 
@@ -203,7 +208,7 @@ export function createInk(host: InkHost, state: NoteState) {
   }
   // A4 notes: always one empty page after the last page with ink.
   function updatePages() {
-    const next = look.pages === 'infinite' ? null : pageLayout(state, bounds().inkY1);
+    const next = look.pages === 'infinite' ? null : state.layout();
     const same = next && layout ? next.total === layout.total && next.count === layout.count : next === layout;
     layout = next;
     if (!same) { setBase(s); clampView(); request(true); }
@@ -294,10 +299,10 @@ export function createInk(host: InkHost, state: NoteState) {
     const r = { x0: tx, y0: ty, x1: tx + tw, y1: ty + tw };
     g.setTransform(k, 0, 0, k, -ix * TILE, -iy * TILE);
     g.globalAlpha = 1;
-    const lw = Math.max(0.5, 1 / k);
+    const lw = Math.max(look.bgW ?? 0.5, 1 / k), step = bgStep(look.bg, look.bgGap);
     if (!layout) {
       g.fillStyle = '#fff'; g.fillRect(tx, ty, tw, tw);
-      pattern(g, look.bg, r, 0, 0, lw);
+      pattern(g, look.bg, r, 0, 0, lw, step);
     } else {
       g.fillStyle = BG; g.fillRect(tx, ty, tw, tw);
       const first = layout.pageAt(ty), last = Math.min(layout.count - 1, layout.pageAt(ty + tw));
@@ -306,7 +311,7 @@ export function createInk(host: InkHost, state: NoteState) {
           const top = layout.tops[i], ph = layout.heights[i];
           if (top >= ty + tw || top + ph <= ty) continue;
           g.fillStyle = '#fff'; g.fillRect(0, top, PAGE_W, ph);
-          const bg = state.page(i).bg;
+          const bg = state.pageInfo(layout.ids[i]).bg;
           if (bg) {
             const sc = pdfScale(), key = `pdf:${bg.asset}:${bg.n}:${sc}`;
             const area = () => [{ x0: 0, y0: layout?.tops[i] ?? top, x1: PAGE_W, y1: (layout?.tops[i] ?? top) + ph }];
@@ -317,7 +322,7 @@ export function createInk(host: InkHost, state: NoteState) {
           } else if (look.bg !== 'blank') {
             g.save(); g.beginPath(); g.rect(0, top, PAGE_W, ph); g.clip();
             pattern(g, look.bg, { x0: Math.max(0, tx), y0: Math.max(top, ty), x1: Math.min(PAGE_W, tx + tw), y1: Math.min(top + ph, ty + tw) },
-              0, top + (look.bg === 'lined' ? 2 * LINE_GAP : 0), lw);
+              0, top + (look.bg === 'lined' ? 2 * step : 0), lw, step);
             g.restore();
           }
         }
@@ -787,6 +792,7 @@ export function createInk(host: InkHost, state: NoteState) {
   let tap: { max: number; t0: number; moved: boolean } | null = null;
   let samples: { t: number; x: number; y: number }[] = [];
   let momentum: { vx: number; vy: number; t: number | null } | null = null;
+  let lastTap: { t: number; x: number; y: number } | null = null, lastTouch = { x: 0, y: 0 };
   function centroid() {
     let x = 0, y = 0;
     for (const p of touches.values()) { x += p.x; y += p.y; }
@@ -800,9 +806,13 @@ export function createInk(host: InkHost, state: NoteState) {
     gesture = { m, s0: s, dx: (m.x - ox) / s, dy: (m.y - oy) / s };
   }
   function touchMove() {
-    const m = centroid(), g = gesture!;
-    if (touches.size >= 2 && g.m.d > 0) s = Math.min(Math.max(g.s0 * m.d / g.m.d, 0.3), 8);
-    ox = m.x - g.dx * s; oy = m.y - g.dy * s;
+    const m = centroid(), g = gesture!, lk = host.locks();
+    if (touches.size >= 2 && g.m.d > 0 && !lk.zoom) {
+      const ns = Math.min(Math.max(g.s0 * m.d / g.m.d, 0.3), 8);
+      if (ns !== s) { s = ns; zoomLabel(); }
+    }
+    // pan lock: no sideways scrolling; a pinch zooms about where it started
+    ox = (lk.pan ? g.m.x : m.x) - g.dx * s; oy = m.y - g.dy * s;
     clampView(); localView();
     if (s === base) snap();
     if (tap && Math.hypot(m.x - g.m.x, m.y - g.m.y) > 10) tap.moved = true;
@@ -819,8 +829,14 @@ export function createInk(host: InkHost, state: NoteState) {
       else if (tap.max === 3) host.redo();
     } else if (tap && tap.max === 1 && samples.length >= 2) {
       const a = samples[0], b = samples[samples.length - 1], dt = b.t - a.t;
-      if (dt > 0 && now - b.t < 60) momentum = { vx: (b.x - a.x) / dt, vy: (b.y - a.y) / dt, t: null };
+      if (dt > 0 && now - b.t < 60) momentum = { vx: host.locks().pan ? 0 : (b.x - a.x) / dt, vy: (b.y - a.y) / dt, t: null };
     }
+    // a double tap with one finger: fit the page width, or back to the zoom before
+    if (tap && !tap.moved && tap.max === 1 && now - tap.t0 < 300) {
+      const at = samples[0] ?? lastTouch;
+      if (lastTap && now - lastTap.t < 400 && Math.hypot(at.x - lastTap.x, at.y - lastTap.y) < 40) { lastTap = null; toggleFit(at.y); }
+      else lastTap = { t: now, x: at.x, y: at.y };
+    } else lastTap = null;
     tap = null; gesture = null; samples = [];
     if (s !== base) { setBase(s); snap(); request(true); } else request();
   }
@@ -852,6 +868,7 @@ export function createInk(host: InkHost, state: NoteState) {
     }
     momentum = null;
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    lastTouch = { x: e.clientX, y: e.clientY };
     if (!tap) tap = { max: 0, t0: performance.now(), moved: false };
     tap.max = Math.max(tap.max, touches.size);
     anchor(); samples = [];
@@ -871,18 +888,47 @@ export function createInk(host: InkHost, state: NoteState) {
   let wheelTimer = 0;
   on('wheel', e => {
     e.preventDefault();
+    const lk = host.locks();
     if (e.ctrlKey) {
+      if (lk.zoom) return;
       const [dx, dy] = toDoc(e.clientX, e.clientY);
       s = Math.min(Math.max(s * Math.exp(-e.deltaY * 0.01), 0.3), 8);
       ox = e.clientX - dx * s; oy = e.clientY - dy * s;
       clearTimeout(wheelTimer);
       wheelTimer = window.setTimeout(() => { setBase(s); snap(); request(true); }, 150);
-    } else { ox -= e.deltaX; oy -= e.deltaY; }
+      zoomLabel();
+    } else { if (!lk.pan) ox -= e.deltaX; oy -= e.deltaY; }
     clampView(); if (s === base) snap();
     localView(); request();
   }, { passive: false });
   window.addEventListener('resize', resize);
   window.visualViewport?.addEventListener('resize', resize);
+
+  // ---------- fit width and the zoom label ----------
+  let beforeFit: number | null = null;
+  const fitScale = () => W / PAGE_W;
+  /** Zooms to scale ns, keeping the doc point at screen height `y` in place. */
+  function zoomTo(ns: number, y: number, x?: number) {
+    const [, dy] = toDoc(0, y);
+    s = ns; ox = x ?? (W - PAGE_W * s) / 2; oy = y - dy * s;
+    momentum = null; clampView(); localView(); setBase(s); snap(); request(true);
+  }
+  function fitWidth(y = (H + host.topInset) / 2) {
+    if (Math.abs(s - fitScale()) > 1e-3) beforeFit = s;
+    zoomTo(fitScale(), y, 0);
+  }
+  function toggleFit(y: number) {
+    if (Math.abs(s - fitScale()) < 1e-3 && beforeFit) { const b = beforeFit; beforeFit = null; zoomTo(b, y); }
+    else fitWidth(y);
+  }
+  // A small label while zooming; it is in the page only while shown (no layer over the ink).
+  let label: HTMLElement | null = null, labelTimer = 0;
+  function zoomLabel() {
+    if (!label) { label = document.createElement('div'); label.className = 'zoom-label'; label.style.top = host.topInset + 12 + 'px'; document.body.append(label); }
+    label.textContent = Math.round(s * 100) + '%';
+    clearTimeout(labelTimer);
+    labelTimer = window.setTimeout(() => { label?.remove(); label = null; }, 800);
+  }
 
   // ---------- sharing ----------
   const remote = new Map<string, Remote>();   // strokes other screens are drawing now
@@ -933,9 +979,11 @@ export function createInk(host: InkHost, state: NoteState) {
 
   // ---------- state changes ----------
   function apply(changes: Change[]) {
+    if (changes.some(ch => 'layout' in ch)) { rebuild(); return; }
     let pagesChanged = false;
     for (const ch of changes) {
       if ('page' in ch) { pagesChanged = true; continue; }
+      if (!('id' in ch)) continue;
       const old = removeStroke(ch.id);
       if (old) refresh(old);
       if (ch.visible) {
@@ -949,6 +997,16 @@ export function createInk(host: InkHost, state: NoteState) {
     if (pagesChanged) { setBase(s); request(true); }
     if (changes.length) { updatePages(); request(); }
   }
+  /** Pages were inserted, deleted or resized: every item may have moved, so all are placed again. */
+  function rebuild() {
+    for (const id of [...strokes.keys()]) removeStroke(id);
+    grid.clear();
+    for (const r of remote.keys()) if (state.has(r)) remote.delete(r);
+    for (const e of state.visible()) addStroke(e.id);
+    if (selected.some(id => !strokes.has(id))) setSelection(selected);
+    layout = look.pages === 'infinite' ? null : state.layout();
+    setBase(s); clampView(); request(true);
+  }
   /** Shows strokes erased locally again when the erase did not become an op. */
   function unhide(ids: string[]) {
     for (const id of ids) { hidden.delete(id); const st = strokes.get(id); if (st) refresh(st); }
@@ -958,11 +1016,11 @@ export function createInk(host: InkHost, state: NoteState) {
     destroyed = true;
     window.removeEventListener('resize', resize);
     window.visualViewport?.removeEventListener('resize', resize);
-    c.remove(); ov.remove();
+    c.remove(); ov.remove(); label?.remove();
   }
 
   for (const e of state.visible()) addStroke(e.id);
-  layout = look.pages === 'infinite' ? null : pageLayout(state, bounds().inkY1);
+  layout = look.pages === 'infinite' ? null : state.layout();
   resize();
 
   return {
@@ -977,9 +1035,12 @@ export function createInk(host: InkHost, state: NoteState) {
     /** Page kind or background changed. */
     setLook() { look = host.look(); updatePages(); setBase(s); clampView(); request(true); },
     layout: () => layout,
+    /** Index of the page at the middle of the view (A4 notes). */
+    pageInView: () => layout ? Math.min(layout.count - 1, layout.pageAt(toDoc(W / 2, (H + host.topInset) / 2)[1])) : -1,
+    fitWidth: () => fitWidth(),
     /** For tests; reading resets the slowest frame time. */
     debug: () => ({ frameMax: (() => { const f = frameMax; frameMax = 0; return f; })(), strokes: strokes.size, remote: remote.size,
-      pages: layout?.count ?? 0, tiles: tiles.size, s, ox, oy, W, H, selected: selected.length, laser: laser.length,
+      pages: layout?.count ?? 0, pageIds: layout?.ids ?? [], tiles: tiles.size, s, ox, oy, W, H, selected: selected.length, laser: laser.length,
       toScreen: (x: number, y: number) => [x * s + ox, y * s + oy],
       /** Selection handles in screen px: 4 corners, then the rotate handle. */
       handles: () => { const b = selBox(); return b ? handles(b).map(([x, y]) => [x * s + ox, y * s + oy]) : null; } }),

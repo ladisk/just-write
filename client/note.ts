@@ -1,6 +1,6 @@
 // Note view: toolbar plus the ink view, wired to the note state, the local store and sync.
 
-import { BG_KINDS, invM, round2, type BgKind, type Dash, type PageKind, type LiveMsg, type Matrix, type NoteMeta, type Op, type Stroke } from '../shared/ops.ts';
+import { WHITEBOARD, applyM, invM, round2, type BgKind, type Dash, type Img, type PageKind, type LiveMsg, type Matrix, type NoteMeta, type Op, type Stroke } from '../shared/ops.ts';
 import { NoteState } from '../shared/state.ts';
 import * as clip from './clipboard.ts';
 import * as db from './db.ts';
@@ -8,6 +8,7 @@ import { createInk, SHAPES, type Ink, type ShapeKind, type ToolKind } from './in
 import * as pens from './pens.ts';
 import { nextId, raiseCounter, type Sync } from './sync.ts';
 import { actionBox, alertBox, ask, h, icon, menuClosedBy, optionBox, popMenu, setDot, statusDot } from './ui.ts';
+import type { MenuCtx } from './note-menu.ts';
 
 const TOOLBAR_H = 56;
 
@@ -17,12 +18,21 @@ type Action =
   | { kind: 'move'; ids: string[]; dx: number; dy: number }
   | { kind: 'recolor'; ids: string[]; from: Record<string, string>; to: string }
   | { kind: 'xform'; ids: string[]; m: Matrix }
-  | { kind: 'style'; ids: string[]; from: Record<string, StyleVal>; to: StyleVal };
+  | { kind: 'style'; ids: string[]; from: Record<string, StyleVal>; to: StyleVal }
+  /** Items put on another page: new copies `to` replace `from`. */
+  | { kind: 'replace'; from: string[]; to: string[] }
+  /** Pages inserted (undo deletes them) or deleted (undo brings them back). */
+  | { kind: 'pgadd' | 'pgdel'; pages: string[] }
+  | { kind: 'multi'; parts: Action[] };
+export type { Action };
 type StyleVal = { w?: number; dash?: Dash | null; gap?: number | null };
+type Item = { stroke?: Stroke; img?: Img };
+const firstY = (e: Item) => e.stroke ? e.stroke.p[1] : e.img!.y;
+const LOCKS = { zoom: 'jw-zoom-lock', pan: 'jw-pan-lock' } as const;
+
 
 let toolKind: ToolKind = 'pen';
 let shapeKind: ShapeKind = 'line';
-const BG_NAMES: Record<BgKind, string> = { blank: 'Blank', lined: 'Lined', grid: 'Grid', dots: 'Dots' };
 const SHAPE_NAMES: Record<ShapeKind, string> = { line: 'Line', arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Circle or ellipse' };
 
 export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, back: () => void) {
@@ -34,14 +44,76 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   let follow = localStorage.getItem('jw-follow') !== 'off';
   const undoStack: Action[] = [], redoStack: Action[] = [];
 
-  function makeOp(build: (id: string) => Op): boolean {
+  function makeOp(build: (id: string) => Op): boolean { return newOp(build) !== null; }
+  /** Makes, applies and saves one op; returns its id, or null if this device cannot write yet. */
+  function newOp(build: (id: string) => Op): string | null {
     const id = nextId();
-    if (!id) return false;
+    if (!id) return null;
     const op = build(id);
     ink.apply(state.apply(op));
     sync.saveOp(noteId, op);
-    return true;
+    return id;
   }
+  /** An op that adds an item given in display coordinates, on page `pg` with offset `off`. */
+  function itemOp(id: string, it: Item, off: number, pg?: string): Op {
+    const on = pg ? { pg } : {};
+    if (it.stroke) return { id, t: 'add', stroke: { ...it.stroke, p: off ? it.stroke.p.map((v, i) => i & 1 ? round2(v - off) : v) : it.stroke.p }, ...on };
+    return { id, t: 'img', img: { ...it.img!, y: round2(it.img!.y - off) }, ...on };
+  }
+  /** Adds items given in display coordinates, each on the page under its first point; returns the new ids. */
+  function addItems(items: Item[], place: (it: Item) => { off: number; pg?: string } = it => state.placeAt(firstY(it))): string[] {
+    const ops: Op[] = [];
+    for (const it of items) {
+      const id = nextId();
+      if (!id) break;
+      const at = place(it);
+      ops.push(itemOp(id, it, at.off, at.pg));
+    }
+    ink.apply(ops.flatMap(op => state.apply(op)));
+    for (const op of ops) sync.saveOp(noteId, op);
+    return ops.map(op => op.id);
+  }
+  /**
+   * After a move or xform: an item whose first point should now be at display y `want(id)` but
+   * is not, or that is now over another page, is put right: by a move within base pages, or by a
+   * copy on the new page that replaces it. Returns the ids that were replaced, old to new.
+   */
+  function rehome(ids: string[], want: Map<string, number>, parts: Action[]) {
+    const moves = new Map<number, string[]>(), from: string[] = [], items: { it: Item; off: number; pg?: string }[] = [];
+    for (const id of ids) {
+      const f = state.frame(id), Y = want.get(id);
+      if (!f || Y === undefined) continue;
+      const at = state.placeAt(Y), fy = firstY(f), own = state.ownerOf(id);
+      if (own === at.page && Math.abs(fy + at.off - Y) < 0.02) continue;
+      if (!at.pg && parseSlotLike(own)) {
+        const dy = round2(Y - at.off - fy);
+        if (dy) { const l = moves.get(dy); if (l) l.push(id); else moves.set(dy, [id]); }
+        continue;
+      }
+      // a page of its own (or onto one): a copy on that page, placed where it is seen
+      const d = Y - at.off - fy;
+      const it: Item = f.stroke ? { stroke: { ...f.stroke, p: f.stroke.p.map((v, i) => i & 1 ? round2(v + d) : v) } }
+        : { img: { ...f.img!, y: round2(f.img!.y + d) } };
+      from.push(id); items.push({ it, off: 0, pg: at.pg });
+    }
+    for (const [dy, g] of moves) if (makeOp(id => ({ id, t: 'move', ids: g, dx: 0, dy }))) parts.push({ kind: 'move', ids: g, dx: 0, dy });
+    const map = new Map<string, string>();
+    if (from.length) {
+      let k = 0;
+      const to = addItems(items.map(x => x.it), () => items[k++]);
+      const old = from.slice(0, to.length);
+      if (to.length && makeOp(id => ({ id, t: 'del', ids: old }))) {
+        parts.push({ kind: 'replace', from: old, to });
+        old.forEach((o, i) => map.set(o, to[i]));
+      }
+    }
+    return map;
+  }
+  const parseSlotLike = (page: string | undefined) => !!page && page.startsWith('#');
+  /** First points of items as shown. */
+  const firstYs = (ids: string[]) => new Map(ids.flatMap(id => { const e = state.get(id); return e ? [[id, firstY(e)] as [string, number]] : []; }));
+  function didAll(parts: Action[]) { if (parts.length) did(parts.length === 1 ? parts[0] : { kind: 'multi', parts }); }
+  function reselect(ids: string[], map: Map<string, string>) { if (map.size) ink.select(ids.map(id => map.get(id) ?? id)); }
   function recolorOps(groups: Record<string, string[]>) {
     for (const [color, ids] of Object.entries(groups)) makeOp(id => ({ id, t: 'recolor', ids, color }));
   }
@@ -74,7 +146,19 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
         const groups = new Map<string, string[]>();
         for (const id of a.ids) { const k = JSON.stringify(a.from[id]); groups.set(k, [...(groups.get(k) ?? []), id]); }
         for (const [k, ids] of groups) makeOp(id => ({ id, t: 'style', ids, ...JSON.parse(k) }));
+        break;
       }
+      case 'replace':
+        makeOp(id => ({ id, t: forward ? 'undel' : 'del', ids: a.to }));
+        makeOp(id => ({ id, t: forward ? 'del' : 'undel', ids: a.from }));
+        break;
+      case 'pgadd': case 'pgdel': {
+        const del = (a.kind === 'pgadd') !== forward;
+        makeOp(id => ({ id, t: del ? 'pgdel' : 'pgundel', pages: a.pages }));
+        break;
+      }
+      case 'multi':
+        for (const p of forward ? a.parts : [...a.parts].reverse()) run(p, forward);
     }
   }
   function did(a: Action) { undoStack.push(a); redoStack.length = 0; }
@@ -101,17 +185,10 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     if (makeOp(id => ({ id, t: 'style', ids, ...to }))) did({ kind: 'style', ids, from, to });
   }
   function duplicate() {
-    const ids: string[] = [], d = 16;
-    for (const it of ink.selection().map(id => state.get(id)).filter(e => !!e)) {
-      const id = nextId();
-      if (!id) break;
-      const op: Op = it.stroke
-        ? { id, t: 'add', stroke: { ...it.stroke, p: it.stroke.p.map(v => round2(v + d)) } }
-        : { id, t: 'img', img: { ...it.img!, x: round2(it.img!.x + d), y: round2(it.img!.y + d) } };
-      ink.apply(state.apply(op));
-      sync.saveOp(noteId, op);
-      ids.push(id);
-    }
+    const d = 16;
+    const ids = addItems(ink.selection().map(id => state.get(id)).filter(e => !!e).map((it): Item => it.stroke
+      ? { stroke: { ...it.stroke, p: it.stroke.p.map(v => round2(v + d)) } }
+      : { img: { ...it.img!, x: round2(it.img!.x + d), y: round2(it.img!.y + d) } }));
     if (!ids.length) return;
     did({ kind: 'add', ids });
     ink.select(ids);
@@ -130,20 +207,10 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   function paste() {
     const c = clip.get();
     if (!c) return;
-    const [cx, cy] = ink.center(), ids: string[] = [];
-    for (const it of c.items) {
-      const id = nextId();
-      if (!id) break;
-      let op: Op;
-      if (it.stroke) op = { id, t: 'add', stroke: { ...it.stroke, p: it.stroke.p.map((v, i) => round2(v + (i & 1 ? cy : cx))) } };
-      else {
-        const g = it.img!;
-        op = { id, t: 'img', img: { ...g, x: round2(g.x + cx), y: round2(g.y + cy) } };
-      }
-      ink.apply(state.apply(op));
-      sync.saveOp(noteId, op);
-      ids.push(id);
-    }
+    const [cx, cy] = ink.center();
+    const ids = addItems(c.items.map((it): Item => it.stroke
+      ? { stroke: { ...it.stroke, p: it.stroke.p.map((v, i) => round2(v + (i & 1 ? cy : cx))) } }
+      : { img: { ...it.img!, x: round2(it.img!.x + cx), y: round2(it.img!.y + cy) } }));
     if (!ids.length) return;
     did({ kind: 'add', ids });
     toolKind = 'lasso'; markTool();
@@ -252,31 +319,26 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   });
   const pasteBtn = h('button', { class: 'tool', title: 'Paste', 'aria-label': 'Paste', onclick: paste }, icon('paste')) as HTMLButtonElement;
   const markPaste = () => { pasteBtn.disabled = !clip.get(); };
-  const moreBtn = h('button', { class: 'tool', title: 'Page and export', 'aria-label': 'More' }, icon('more'));
-  moreBtn.addEventListener('click', () => popMenu(moreBtn, moreItems()));
-  async function setLook(change: { pages?: PageKind; bg?: BgKind }) {
+  const moreBtn = h('button', { class: 'tool', title: 'Pages, view and export', 'aria-label': 'More' }, icon('more'));
+  moreBtn.addEventListener('click', async () => {
+    if (menuClosedBy(moreBtn)) return;
+    (await import('./note-menu.ts')).openMore(moreBtn, menuCtx);   // menus load on first use
+  });
+  async function setLook(change: { pages?: PageKind; bg?: BgKind; bgGap?: number | null; bgW?: number | null }) {
     const m = await db.getNote(noteId);
-    const next: NoteMeta = { ...(m ?? meta ?? { id: noteId, title: 'Untitled', created: Date.now(), changed: Date.now() }), ...change };
+    const next: NoteMeta = { ...(m ?? meta ?? { id: noteId, title: 'Untitled', created: Date.now(), changed: Date.now() }), ...change } as NoteMeta;
+    for (const k of ['bgGap', 'bgW'] as const) if (next[k] == null) delete next[k];
     await db.putNotes([next]);
     meta = next; ink.setLook();
     await sync.saveMeta({ note: noteId, ...change });
   }
-  function moreItems(): HTMLElement[] {
-    const pages = meta?.pages ?? 'a4', bg = meta?.bg ?? 'blank';
-    const item = (label: string, on: boolean, fn: () => void) => {
-      const b = h('button', { class: on ? 'on' : '', 'aria-pressed': String(on) }, label);
-      b.addEventListener('click', fn);
-      return b;
-    };
-    return [
-      item('A4 pages', pages === 'a4', () => setLook({ pages: 'a4' })),
-      item('Infinite canvas', pages === 'infinite', () => setLook({ pages: 'infinite' })),
-      h('hr'),
-      ...BG_KINDS.map(k => item(BG_NAMES[k], bg === k, () => setLook({ bg: k }))),
-      h('hr'),
-      h('button', { 'aria-label': 'Export PDF', onclick: exportPdf }, icon('pdf'), 'Export PDF'),
-    ];
-  }
+  const lock = (k: keyof typeof LOCKS) => localStorage.getItem(LOCKS[k]) === 'on';
+  const menuCtx: MenuCtx = {
+    state, ink: () => ink, meta: () => meta, whiteboard: noteId === WHITEBOARD,
+    newOp, addItems, did, didAll, setLook, exportPdf,
+    locks: () => ({ zoom: lock('zoom'), pan: lock('pan') }),
+    setLock(k, on) { localStorage.setItem(LOCKS[k], on ? 'on' : 'off'); },
+  };
   let exporting = false;
   async function exportPdf() {
     if (exporting) return;
@@ -365,7 +427,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     tool: () => { const p = preset(); return { kind: toolKind, ink: p.tool, color: p.color, w: p.w, ...(p.dash && { dash: p.dash, ...(p.gap !== undefined && { gap: p.gap }) }) }; },
     newId: nextId,
     commit(id: string, stroke: Stroke) {
-      const op: Op = { id, t: 'add', stroke };
+      const at = state.placeAt(stroke.p[1]);
+      const op = itemOp(id, { stroke }, at.off, at.pg);
       ink.apply(state.apply(op));
       did({ kind: 'add', ids: [id] });
       sync.saveOp(noteId, op);
@@ -374,11 +437,32 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (makeOp(id => ({ id, t: 'del', ids }))) did({ kind: 'del', ids }); else ink.unhide(ids);
     },
     move(ids, dx, dy) {
+      const want = firstYs(ids);
+      for (const [id, y] of want) want.set(id, y + dy);
       if (!makeOp(id => ({ id, t: 'move', ids, dx, dy }))) return false;
-      did({ kind: 'move', ids, dx, dy });
+      const parts: Action[] = [{ kind: 'move', ids, dx, dy }];
+      const map = rehome(ids, want, parts);
+      didAll(parts); reselect(ids, map);
       return true;
     },
-    xform(ids, m) { if (makeOp(id => ({ id, t: 'xform', ids, m }))) did({ kind: 'xform', ids, m }); },
+    xform(ids, m) {
+      // the matrix is in display coordinates; each page's items get it in their own coordinates
+      const want = new Map<string, number>(), groups = new Map<number, string[]>();
+      for (const id of ids) {
+        const e = state.get(id); if (!e) continue;
+        want.set(id, applyM(m, e.stroke ? e.stroke.p[0] : e.img!.x, firstY(e))[1]);
+        const o = state.itemOffset(id) ?? 0, l = groups.get(o);
+        if (l) l.push(id); else groups.set(o, [id]);
+      }
+      const parts: Action[] = [];
+      for (const [o, g] of groups) {
+        const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
+        const mf: Matrix = o ? [m[0], m[1], m[2], m[3], r4(m[4] + m[2] * o), r4(m[5] + (m[3] - 1) * o)] : m;
+        if (makeOp(id => ({ id, t: 'xform', ids: g, m: mf }))) parts.push({ kind: 'xform', ids: g, m: mf });
+      }
+      const map = rehome(ids, want, parts);
+      didAll(parts); reselect(ids, map);
+    },
     selection(ids) {
       if (ids.length && selbar.style.display === 'none') renderQuick();
       selbar.style.display = ids.length ? '' : 'none';
@@ -386,7 +470,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     },
     live: (m: LiveMsg) => sync.live(noteId, m),
     undo, redo,
-    look: () => ({ pages: meta?.pages ?? 'a4', bg: meta?.bg ?? 'blank' }),
+    look: () => ({ pages: meta?.pages ?? 'a4', bg: meta?.bg ?? 'blank', bgGap: meta?.bgGap, bgW: meta?.bgW }),
+    locks: () => menuCtx.locks(),
     // images and PDF page backgrounds are not loaded yet (no asset store); they show as blank areas
     image: () => Promise.resolve(null),
     pdfPage: () => Promise.resolve(null),
@@ -415,7 +500,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (m.id !== noteId) return;
       title.textContent = m.title;
       const old = meta; meta = m;
-      if (old?.pages !== m.pages || old?.bg !== m.bg) ink.setLook();
+      if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     destroy() { sync.close(); ink.destroy(); removeEventListener('storage', onStorage); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };

@@ -14,6 +14,8 @@ the laptop and other devices, with your own server for sync.
   redoes.
 - **Pages:** A4 pages that grow as you write, or an infinite canvas. Blank, lined,
   grid or dot backgrounds.
+- **Page tools:** insert, duplicate, delete and clear pages (all undoable), line
+  spacing and width of the background, fit page width, zoom lock and up-down scroll.
 - **Notes:** folders, copy and paste between notes, PDF export (vector strokes).
 - **Live sharing:** open the same note on two devices. New strokes appear on both
   at once. With "Follow" on, a screen also shows the view (page, scroll, zoom) of

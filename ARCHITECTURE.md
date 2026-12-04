@@ -174,6 +174,43 @@ y = 24 + i * (842 + 24). There is always one empty page after the last page with
 least as many pages as `page` ops name. On an infinite canvas the same coordinates are used
 without pages.
 
+Page structure (inserted and deleted pages):
+
+```
+{ id: "<device>:<n>", t: "pgins", after: "<page id>" }     // a new empty page after that page
+{ id: "<device>:<n>", t: "pgdel", pages: ["<page id>", ...] }
+{ id: "<device>:<n>", t: "pgundel", pages: [...] }         // undo of a page delete
+add and img may have pg: "<page id>"                       // the item is on an inserted page
+```
+
+- A page id is `"#i"` for base page i (the pages above, in the coordinates above) or the op id
+  of a `pgins` op. Base page ids go up to `#9999`.
+- Page order: base pages in order; after each page come the pages inserted after it, newest
+  (highest id) first, each followed by its own inserted pages (depth first). The order is a
+  pure function of the set of `pgins` ops, so it does not depend on arrival order.
+- A page is deleted when its `pgdel` count minus its `pgundel` count is positive (as for items).
+  Delete page also sends a `del` of the items on the page; clear page sends only the `del`.
+- An item belongs to its `pg` page, or else to the base page that holds its first point. An
+  item on a deleted page, or with a `pg` that names no `pgins` op, is not shown.
+- Items on an inserted page are stored at y = -100000 + (y below the page top). A base page item
+  keeps its coordinates.
+- Pages are shown in page order with a 24 pt gap; deleted pages take no space. Each page is
+  shifted on screen by (its shown top) minus (its stored top), and every item on it moves with
+  it. Ops (`move`, `xform`) hold stored coordinates; the app converts. A stroke moved onto
+  another page is re-added there (`add` of a copy and `del` of the old one) when it crosses into
+  or out of an inserted page.
+- The trailing page rule counts inserted pages as written, so one empty page follows the last
+  page with ink or the last inserted page. Base pages past the last written one take their
+  stored top relative to the end of the shown pages, so writing on a new page never shifts other
+  pages.
+- A note without `pgins` or `pgdel` ops looks exactly as before.
+
+An app without page structure ignores `pgins`, `pgdel` and `pgundel` (unknown ops) and reads the
+`pg` field as absent. It applies the `del` ops of delete and clear page, so deleted ink is gone
+there too. It does not show inserted or duplicated pages or their ink (that ink is far above the
+first page). A deleted base page shows as an empty page. Ink on base pages below an inserted page
+appears one page higher than in the new app.
+
 `img` and the `bg` field of `page` (page `n`, 0-based, of a PDF) are defined, but the app does
 not load assets yet: it shows an image as a grey area and a PDF page as a blank page.
 Assets will live at `data/notes/<note>/assets/<sha256>` (raw bytes, file name = lowercase hex
@@ -182,7 +219,7 @@ sha256 of the content).
 Note meta (`note.json`):
 
 ```
-{ id, title, created, changed, deleted?, folder?, pages?, bg? }
+{ id, title, created, changed, deleted?, folder?, pages?, bg?, bgGap?, bgW? }
 ```
 
 - `folder`: "/"-separated path such as `"VD/vaja 1"`; `""` or missing = top level.
@@ -190,6 +227,10 @@ Note meta (`note.json`):
 - `bg`: `"blank"` (default), `"lined"` (lines every 24 pt, the first 24 pt below the page top),
   `"grid"` (20 pt cells) or `"dots"` (dots at the grid points). Lines, grid and dots are
   aligned to the page's top left corner, on an infinite canvas to (0, 0).
+- `bgGap`: line spacing of the background, 8 to 80 pt (absent = 24 for lined, 20 for grid and
+  dots). The first line is one spacing below the page top.
+- `bgW`: line width of the background, 0.25 to 3 pt in steps of 0.25 (absent = 0.5 pt thin
+  lines; dots have a diameter of 2 `bgW`, absent = 1 pt).
 
 Live message `m` (not saved), in addition to the ones below: `{t: "l", id, p: [x, y, ...]}`,
 points of a laser pointer trail. A screen draws them and fades them out in about 1 s.
@@ -202,7 +243,7 @@ Client to server:
 
 - `{t: "list"}`: server answers `{t: "folders", folders: [path, ...]}` and
   `{t: "notes", notes: [meta, ...]}`.
-- `{t: "meta", note, title?, deleted?, folder?, pages?, bg?}`: create or change a note; the
+- `{t: "meta", note, title?, deleted?, folder?, pages?, bg?, bgGap?, bgW?}` (`null` for `bgGap` or `bgW` removes it): create or change a note; the
   server sends the new meta to all devices (and the folder list if it changed).
 - `{t: "folder", act: "add"|"del"|"rename", path, to?}`: make a folder, delete an empty folder
   (no notes that are not deleted, no subfolders), or rename a folder (`to` is the full new

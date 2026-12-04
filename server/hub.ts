@@ -75,7 +75,7 @@ export class Hub {
       case 'meta': {
         if (typeof m.note !== 'string' || !NAME_RE.test(m.note)) return;
         const before = this.store.folders().join('\n');
-        const meta = this.store.setMeta(m.note, { title: m.title, deleted: m.deleted, folder: m.folder, pages: m.pages, bg: m.bg });
+        const meta = this.store.setMeta(m.note, { title: m.title, deleted: m.deleted, folder: m.folder, pages: m.pages, bg: m.bg, bgGap: m.bgGap, bgW: m.bgW });
         if (this.store.folders().join('\n') !== before) {
           const fm = JSON.stringify({ t: 'folders', folders: this.store.folders() });
           for (const o of this.clients) if (o.device) this.send(o, fm);

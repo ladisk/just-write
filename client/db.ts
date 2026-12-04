@@ -3,8 +3,15 @@
 
 import type { BgKind, NoteMeta, Op, PageKind } from '../shared/ops.ts';
 
-export interface MetaChange { note: string; title?: string; deleted?: boolean; folder?: string; pages?: PageKind; bg?: BgKind }
-export const META_FIELDS = ['title', 'deleted', 'folder', 'pages', 'bg'] as const;
+export interface MetaChange {
+  note: string; title?: string; deleted?: boolean; folder?: string; pages?: PageKind; bg?: BgKind;
+  /** null = back to the default */
+  bgGap?: number | null; bgW?: number | null;
+}
+export const META_FIELDS = ['title', 'deleted', 'folder', 'pages', 'bg', 'bgGap', 'bgW'] as const;
+/** The value of a meta field as the server keeps it, for comparing with a pending change. */
+export const metaValue = (m: NoteMeta, k: typeof META_FIELDS[number]) =>
+  k === 'deleted' ? !!m.deleted : k === 'folder' ? m.folder ?? '' : k === 'bgGap' || k === 'bgW' ? m[k] ?? null : m[k];
 interface OpRow { note: string; id: string; op: Op }
 
 let dbp: Promise<IDBDatabase> | null = null;
@@ -106,7 +113,7 @@ export async function settleMeta(metas: NoteMeta[]) {
   const s = t.objectStore('metaOut');
   for (const m of metas) {
     const p: MetaChange | undefined = await req(s.get(m.id));
-    if (p && META_FIELDS.every(k => p[k] === undefined || p[k] === (k === 'deleted' ? !!m.deleted : k === 'folder' ? m.folder ?? '' : m[k])))
+    if (p && META_FIELDS.every(k => p[k] === undefined || p[k] === metaValue(m, k)))
       s.delete(m.id);
   }
   return done(t);

@@ -128,3 +128,25 @@ ul.notes li.folder .title .ico { color: var(--muted); }
 .editor .ed-del { color: #d92d20; justify-content: center !important; margin-top: 6px; }
 .toolbar .tool.add { min-width: 34px; padding: 0 2px; color: var(--muted); }
 .selbar .count { white-space: nowrap; }
+
+/* note menu: headings, switches, steppers */
+.menu { overflow-y: auto; }
+.menu .menu-head { font-size: 13px; color: var(--muted); padding: 6px 10px 2px; }
+.menu button.toggle { gap: 10px; }
+.toggle .knob { width: 34px; height: 20px; border-radius: 10px; background: #c9ced6; position: relative; flex: none; }
+.toggle .knob::after { content: ''; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+.toggle.on .knob { background: var(--accent); }
+.toggle.on .knob::after { left: 16px; }
+.menu button.toggle.on { background: none; color: inherit; }
+.menu.bgmenu { width: 300px; }
+.bgmenu .kinds button { flex: 1; justify-content: center; padding: 0 4px; }
+.stepper { display: flex; align-items: center; gap: 4px; padding: 0 0 0 10px; }
+.stepper .st-label { flex: 1; }
+.stepper .st-value { min-width: 56px; text-align: center; font-variant-numeric: tabular-nums; }
+.stepper button { width: 44px; justify-content: center !important; font-size: 20px; border: 1px solid var(--line) !important; }
+.stepper.off { color: var(--muted); }
+.stepper button:disabled { opacity: .35; }
+.menu button.small { font-size: 14px; color: var(--muted); }
+/* zoom level while pinching: a small label, in the page only while shown */
+.zoom-label { position: fixed; left: 50%; transform: translateX(-50%); z-index: 3; padding: 4px 12px; border-radius: 14px;
+  background: #2b2f36; color: #fff; font-size: 15px; font-variant-numeric: tabular-nums; pointer-events: none; }

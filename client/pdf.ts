@@ -6,14 +6,16 @@ import {
   moveTo, popGraphicsState, pushGraphicsState, rectangle, setFillingRgbColor, setGraphicsState,
   setDashPattern, setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, stroke, type PDFOperator, type PDFRef,
 } from 'pdf-lib';
-import { GRID_GAP, HL_ALPHA, LINE_GAP, PAGE_H, PAGE_W, dashPattern, type BgKind, type NoteMeta, type Stroke } from '../shared/ops.ts';
-import { pageLayout, type NoteState } from '../shared/state.ts';
+import { HL_ALPHA, PAGE_H, PAGE_W, bgStep, dashPattern, type BgKind, type NoteMeta, type Stroke } from '../shared/ops.ts';
+import type { NoteState } from '../shared/state.ts';
 import { DOT_COLOR, LINE_COLOR } from './ink.ts';
 
 /** Margin around the ink of an infinite canvas, in pt. */
 const MARGIN = 24;
-/** Background line width and dot size in pt (the screen at 2 device px per pt). */
+/** Default background line width and dot size in pt (the screen at 2 device px per pt). */
 const BG_LW = 0.5, DOT = 1;
+/** Spacing and line width of a note's background. */
+interface BgLook { st: number; lw: number; dot: number }
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
 
@@ -26,24 +28,23 @@ const rgb = (hex: string): [number, number, number] =>
  * Background pattern over doc rectangle `r`, aligned to (ax, ay); the same grid as ink.ts `pattern`.
  * Lines and dots on the edge of `r` are left out (on screen they are cut in half and do not show).
  */
-function pattern(bg: BgKind, r: Box, ax: number, ay: number): PDFOperator[] {
+function pattern(bg: BgKind, r: Box, ax: number, ay: number, { st, lw, dot }: BgLook): PDFOperator[] {
   if (bg === 'blank') return [];
   const out: PDFOperator[] = [];
   // first and last grid positions strictly inside (a, b)
   const from = (a: number, o: number, st: number) => o + (Math.floor((a - o) / st) + 1) * st;
   if (bg === 'dots') {
     out.push(setFillingRgbColor(...rgb(DOT_COLOR)));
-    for (let y = from(r.y0, ay, GRID_GAP); y < r.y1; y += GRID_GAP)
-      for (let x = from(r.x0, ax, GRID_GAP); x < r.x1; x += GRID_GAP)
-        out.push(rectangle(x - DOT / 2, y - DOT / 2, DOT, DOT));
+    for (let y = from(r.y0, ay, st); y < r.y1; y += st)
+      for (let x = from(r.x0, ax, st); x < r.x1; x += st)
+        out.push(rectangle(x - dot / 2, y - dot / 2, dot, dot));
     out.push(fill());
     return out;
   }
-  out.push(setStrokingRgbColor(...rgb(LINE_COLOR)), setLineWidth(BG_LW), setLineCap(LineCapStyle.Butt));
-  const step = bg === 'lined' ? LINE_GAP : GRID_GAP;
-  for (let y = from(r.y0, ay, step); y < r.y1; y += step) out.push(moveTo(r.x0, y), lineTo(r.x1, y));
+  out.push(setStrokingRgbColor(...rgb(LINE_COLOR)), setLineWidth(lw), setLineCap(LineCapStyle.Butt));
+  for (let y = from(r.y0, ay, st); y < r.y1; y += st) out.push(moveTo(r.x0, y), lineTo(r.x1, y));
   if (bg === 'grid')
-    for (let x = from(r.x0, ax, step); x < r.x1; x += step) out.push(moveTo(x, r.y0), lineTo(x, r.y1));
+    for (let x = from(r.x0, ax, st); x < r.x1; x += st) out.push(moveTo(x, r.y0), lineTo(x, r.y1));
   out.push(stroke());
   return out;
 }
@@ -67,16 +68,16 @@ interface Item { s: Stroke; box: Box }
  * Builds the PDF of a note. A4 notes: one PDF page per note page (not the empty page the app
  * keeps after the last one), 1 pt = 1 unit. Infinite canvas: one page around the ink.
  */
-export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 'pages' | 'bg'> | undefined,
+export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 'pages' | 'bg' | 'bgGap' | 'bgW'> | undefined,
   opts: PdfOptions = { background: true }): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(meta?.title ?? 'Untitled');
   doc.setProducer('just-write'); doc.setCreator('just-write');
   const bg: BgKind = opts.background ? meta?.bg ?? 'blank' : 'blank';
+  const look: BgLook = { st: bgStep(bg, meta?.bgGap), lw: meta?.bgW ?? BG_LW, dot: meta?.bgW ? 2 * meta.bgW : DOT };
 
   // TODO: images (`img` ops) are not rendered yet in the app, so they are skipped here too.
   const items: Item[] = [];
-  let maxY = -Infinity;
   const all: Box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
   for (const e of state.visible()) {
     if (!e.stroke) continue;
@@ -86,7 +87,6 @@ export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 
       box.x0 = Math.min(box.x0, p[i]); box.x1 = Math.max(box.x1, p[i]);
       box.y0 = Math.min(box.y0, p[i + 1]); box.y1 = Math.max(box.y1, p[i + 1]);
     }
-    maxY = Math.max(maxY, box.y1);
     box.x0 -= hw; box.y0 -= hw; box.x1 += hw; box.y1 += hw;
     all.x0 = Math.min(all.x0, box.x0); all.y0 = Math.min(all.y0, box.y0);
     all.x1 = Math.max(all.x1, box.x1); all.y1 = Math.max(all.y1, box.y1);
@@ -116,16 +116,16 @@ export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 
     const r = items.length
       ? { x0: all.x0 - MARGIN, y0: all.y0 - MARGIN, x1: all.x1 + MARGIN, y1: all.y1 + MARGIN }
       : { x0: 0, y0: 0, x1: PAGE_W, y1: PAGE_H };
-    addPage(r, pattern(bg, r, 0, 0));
+    addPage(r, pattern(bg, r, 0, 0, look));
   } else {
-    const layout = pageLayout(state, maxY);
-    const n = Math.max(1, state.pagesSet(), maxY === -Infinity ? 0 : layout.pageAt(maxY) + 1);
+    // the pages as shown, with inserted and deleted pages; not the empty page after the last
+    const layout = state.layout(), n = state.exportCount();
     for (let i = 0; i < n; i++) {
       const top = layout.top(i), ph = layout.heights[i] ?? PAGE_H;
       const r = { x0: 0, y0: top, x1: PAGE_W, y1: top + ph };
       // TODO: PDF page backgrounds (`page` op `bg`) are not rendered yet; such a page stays blank, as on screen.
-      const pageBg = state.page(i).bg ? 'blank' : bg;
-      addPage(r, pattern(pageBg, r, 0, top + (pageBg === 'lined' ? 2 * LINE_GAP : 0)));
+      const pageBg = state.pageInfo(layout.ids[i]).bg ? 'blank' : bg;
+      addPage(r, pattern(pageBg, r, 0, top + (pageBg === 'lined' ? 2 * look.st : 0), look));
     }
   }
   return doc.save();
