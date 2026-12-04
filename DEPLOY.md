@@ -39,4 +39,13 @@ WantedBy=multi-user.target
 To update: `git pull && npm ci && npm run build && systemctl restart just-write`. A copy without the git folder sets `APP_COMMIT=<short commit>` for `npm run build`, so the app shows its version.
 Devices pick up the new app on their next start (the service worker updates in the background).
 
-Back up `DATA_DIR`: the notes are plain JSON files there.
+Back up `DATA_DIR`: the notes are plain JSON files there. One way:
+
+- On the server, a daily systemd timer runs a script that makes
+  `/var/backups/just-write/just-write-<date>.tar.gz` (`tar -C /var/lib -czf ... just-write`)
+  and keeps the last 14.
+- On another machine, a daily timer copies that folder:
+  `rsync -a root@<server>:/var/backups/just-write/ ~/backups/just-write/`.
+  It runs when that machine is on (`Persistent=true`), and keeps every archive it got.
+
+To restore: stop the service, unpack an archive into `/var/lib`, then start the service.
