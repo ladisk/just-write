@@ -330,6 +330,13 @@ test('floating palette: off by default, loaded when on, picks tools, follows the
   await p.waitForTimeout(500);   // the glide
   const end = (await hub.boundingBox())!;
   expect(Math.abs(end.x + 26 - after.x)).toBeLessThan(2);
+  // a stroke ending left of the palette: it never lands on the right of a right hand
+  await draw(p, 100, 800);
+  await expect.poll(() => visible(p)).toBe(n0 + 3);
+  const after2 = (await pal(p))!;
+  expect(after2.moves).toBe(2);
+  expect(after2.x).toBeLessThan(196);
+  await p.waitForTimeout(500);
 
   // switched off: gone
   await p.getByRole('button', { name: 'More' }).click();

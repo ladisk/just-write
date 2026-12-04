@@ -193,10 +193,12 @@ export function initPalette(host: PaletteHost) {
       if (!st.on) return;
       if (open && !st.keep) { open = false; build(); }
       if (!st.follow || Math.hypot(sx - x, sy - y) <= st.radius) return;
-      // to `dist` from the stroke end, on the side the palette was (straight up if it was on the end)
+      // to `dist` from the stroke end, in the direction the palette was (straight up if it was on the end)
       let ux = x - sx, uy = y - sy;
       const n = Math.hypot(ux, uy);
       if (n) { ux /= n; uy /= n; } else { ux = 0; uy = -1; }
+      // never on the writing hand's side: left of a right hand, right of a left hand
+      if (st.hand === 'right' ? ux > 0 : ux < 0) ux = -ux;
       x = sx + ux * st.dist; y = sy + uy * st.dist;
       el.classList.add('glide');
       place(); savePos(); moves++;

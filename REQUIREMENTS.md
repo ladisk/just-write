@@ -80,6 +80,8 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   around the button (100 to 600 px, default 250), the palette glides (0.3 s) to "distance from
   hand" (80 to 400 px, default 180) from the stroke end, on the side of the hand where it was.
   Two sliders set the sizes; while one moves, two dashed circles show them around the button.
+  It never lands on the writing hand's side: left of the hand for a right-handed writer, right
+  of it for a left-handed one (a Left-handed / Right-handed choice, default right).
 - Taps on the palette never draw.
 
 ## Later

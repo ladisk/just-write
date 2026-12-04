@@ -91,6 +91,9 @@ export function paletteMenu(anchor: Element, c: PaletteCtx) {
       toggle('Follow my hand', st.follow, () => set({ follow: !st.follow })),
       slider('Circle of influence', 'radius', 100, 600, 'pal-radius'),
       slider('Distance from hand', 'dist', 80, 400, 'pal-dist'),
+      h('div', { class: 'row kinds' }, ...(['left', 'right'] as const).map(k =>
+        h('button', { class: st.hand === k ? 'on' : '', 'aria-pressed': String(st.hand === k), onclick: () => set({ hand: k }) },
+          k === 'left' ? 'Left-handed' : 'Right-handed'))),
     );
     m.classList.toggle('pal-off', off);
   };
