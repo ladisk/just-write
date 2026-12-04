@@ -100,4 +100,4 @@ const admin = createServer((req, res) => {
 admin.on('error', err => console.error(`admin page not started on 127.0.0.1:${ADMIN_PORT}: ${(err as Error).message}`));
 if (ADMIN_PORT) admin.listen(ADMIN_PORT, '127.0.0.1', () => console.log(`admin page on http://127.0.0.1:${ADMIN_PORT}/admin/`));
 
-for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { hub.saveSeen(); server.close(); admin.close(); process.exit(0); });
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { server.close(); admin.close(); process.exit(0); });
