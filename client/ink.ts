@@ -47,6 +47,9 @@ function makePath(p: ArrayLike<number>) {
 export function createInk(host: InkHost, state: NoteState) {
   const c = document.createElement('canvas'), ov = document.createElement('canvas');
   c.className = 'ink'; ov.className = 'ink ink-ov';
+  // The blending overlay is shown only while a highlighter stroke is drawn: a full-screen
+  // blended layer over the ink canvas slows every frame and costs Chromium the low-latency path.
+  ov.style.display = 'none';
   document.body.prepend(c, ov);
   const ctx = c.getContext('2d', { alpha: false, desynchronized: true })!;
   const octx = ov.getContext('2d', { desynchronized: true })!;
@@ -192,7 +195,7 @@ export function createInk(host: InkHost, state: NoteState) {
     for (const r of remote.values()) if (r.tool === 'hl') drawPts(ctx, r, 0);
     for (const r of remote.values()) if (r.tool === 'pen') drawPts(ctx, r, 0);
     if (cur) drawLive(0);
-    else if (clearOverlay) { clearOverlay = false; octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height); }
+    else if (clearOverlay) { clearOverlay = false; octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height); ov.style.display = 'none'; }
     if (viewDirty) { viewDirty = false; sendView(); }
     frameMax = Math.max(frameMax, performance.now() - t0);
     if (missing || moving) request();
@@ -226,7 +229,7 @@ export function createInk(host: InkHost, state: NoteState) {
   function drawLive(from: number) {
     const r = { p: cur!, tool: curTool, color: curColor, w: curTool === 'hl' ? HL_WIDTH : PEN_WIDTH };
     if (curTool === 'pen') { drawPts(ctx, r, from); return; }
-    if (from === 0) { octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height); }
+    if (from === 0) { ov.style.display = ''; octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height); }
     drawPts(octx, r, from); octx.globalAlpha = 1;
   }
   function isPen(e: PointerEvent) { return e.pointerType === 'pen' || (e.pointerType === 'mouse' && (e.buttons & 1) !== 0); }
