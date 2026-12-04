@@ -14,7 +14,7 @@ import { nextId, raiseCounter, type Sync } from './sync.ts';
 import { alertBox, ask, h, icon, menuClosedBy, popMenu, setDot, statusDot } from './ui.ts';
 import type { MenuCtx } from './note-menu.ts';
 import type { Pins } from './pins.ts';
-import type { Palette, PaletteItem, PaletteSettings } from './palette.ts';
+import type { PaletteHost, PaletteItem, PaletteSettings } from './palette.ts';
 
 /** Whether a note has pinned areas on this device (pins.ts is loaded only then). */
 function hasPins(note: string) {
@@ -471,7 +471,9 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   }
 
   // ---------- floating palette (palette.ts, loaded only while it is on) ----------
-  let palette: Palette | null = null, paletteP: Promise<void> | null = null;
+  /** The floating palette or the side bar (they share these calls; only the palette moves on a double tap). */
+  let palette: { refresh(): void; strokeEnd(): void; destroy(): void; debug(): object; openAt?(x: number, y: number): void } | null = null;
+  let paletteP: Promise<void> | null = null, paletteStyle = '';
   let palSet = dev.paletteSettings();
   /** Tools and actions the palette can hold; each calls the function of its toolbar or More-menu twin. */
   function paletteChoices(): PaletteItem[] {
@@ -523,18 +525,23 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     applyPalette();
   }
   function applyPalette() {
-    if (!palSet.on) { palette?.destroy(); palette = null; paletteP = null; return; }
+    if (!palSet.on || (palette && paletteStyle !== palSet.style)) { palette?.destroy(); palette = null; paletteP = null; }
+    if (!palSet.on) return;
     if (palette) { palette.refresh(); return; }
-    paletteP ??= import('./palette.ts').then(m => {
-      if (destroyed || !palSet.on || palette) return;
-      palette = m.initPalette({
+    const style = palSet.style;
+    paletteP ??= (style === 'side' ? import('./sidebar.ts').then(m => m.initSideBar) : import('./palette.ts').then(m => m.initPalette)).then(init => {
+      if (destroyed || palette) return;
+      if (!palSet.on || palSet.style !== style) { paletteP = null; applyPalette(); return; }
+      paletteStyle = style;
+      const host: PaletteHost = {
         settings: () => ({ ...palSet, tools: paletteIds() }),
         items: () => { const ids = paletteIds(); return paletteChoices().filter(c => ids.includes(c.id)); },
         current: currentIcon,
         color: { get: () => preset().color, set: setColor, more: moreColors },
-        topInset: bar.getBoundingClientRect().bottom,
+        get topInset() { return bar.getBoundingClientRect().bottom; },
         longPressed: press.pressed,
-      });
+      };
+      palette = init(host);
     });
   }
 
@@ -723,7 +730,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     topInset: bar.getBoundingClientRect().bottom,   // includes the iPad status bar area
     ended: () => palette?.strokeEnd(),
     // a double tap (or double click) brings the palette there (a finger that draws never gets here)
-    onDoubleTap: (x, y) => { if (!palSet.on || !palette) return false; palette.openAt(x, y); return true; },
+    onDoubleTap: (x, y) => { if (!palSet.on || palSet.style !== 'float' || !palette?.openAt) return false; palette.openAt(x, y); return true; },
     fingerDraws, penSeen: sawPen,
   }, state);
   sync.open(noteId, () => state.have());
