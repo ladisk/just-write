@@ -29,6 +29,7 @@ Environment: `PORT` (8791), `HOST` (127.0.0.1), `DATA_DIR` (./data), `BASE_PATH`
 A device key works only on the origin where the setup link is opened, so make the
 dev key with the Vite address as `PUBLIC_URL`.
 
-Data: `data/keys.json` (device names and key hashes), `data/notes/<note>/note.json`
+Data: `data/keys.json` (device names and key hashes), `data/folders.json` (folders),
+`data/notes/<note>/note.json`
 and `data/notes/<note>/ops/<device>.jsonl` (one op per line, append only). The op
 format is in ARCHITECTURE.md, "Protocol".

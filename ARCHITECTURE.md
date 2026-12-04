@@ -111,10 +111,13 @@ In: notes list (create, rename, delete), A4 pages that grow, pen (black, blue, r
 highlighter, stroke eraser, undo/redo, finger gestures, offline storage, sync, live
 Present/Follow, installable on the iPad home screen.
 
-Later: lasso, shapes, laser, copy between notes, folders, infinite canvas, lined/grid pages,
-Saber import, PDF export, PDF and image backgrounds.
+Second round: lasso (select, move, delete, recolour, copy), copy and paste between notes (an
+app clipboard in localStorage), shapes (line, arrow, rectangle, circle/ellipse, saved as
+ordinary strokes), laser pointer, nested folders, blank/lined/grid/dot pages, infinite canvas.
 
-## Protocol (first version)
+Later: Saber import, PDF export, PDF and image backgrounds.
+
+## Protocol
 
 One WebSocket per device: `wss://<host>/api/ws`. Messages are JSON objects with a `t` field.
 The first message must be `{t: "auth", key}`; the server closes the connection on a bad key.
@@ -123,18 +126,68 @@ Operation (saved):
 
 ```
 { id: "<device>:<n>", t: "add",  stroke: { tool: "pen"|"hl", color: "#rrggbb", w: 1.6, p: [x, y, ...] } }
-{ id: "<device>:<n>", t: "del",  ids: ["<stroke op id>", ...] }
+{ id: "<device>:<n>", t: "del",  ids: ["<item op id>", ...] }
 { id: "<device>:<n>", t: "undel", ids: [...] }     // undo of a delete
+{ id: "<device>:<n>", t: "move", ids: [...], dx, dy }        // lasso move; undo = move by -dx, -dy
+{ id: "<device>:<n>", t: "recolor", ids: [...], color: "#rrggbb" }   // undo = recolor to the old colours
+{ id: "<device>:<n>", t: "img",  img: { asset: "<sha256>", x, y, w, h } }   // an image item
+{ id: "<device>:<n>", t: "page", page: i, h?: number|null, bg?: { asset: "<sha256>", n }|null }
 ```
 
-Coordinates are in pt (A4 page = 595 x 842), rounded to 0.01. Page i starts at
-y = 24 + i * (842 + 24).
+An item is a stroke (`add`) or an image (`img`); `del`, `undel`, `move` and `recolor` refer to
+items by the id of the op that added them.
+
+The result does not depend on the order in which ops arrive:
+
+- An item is visible when its del count minus its undel count is not positive.
+- Moves add up. Offsets are summed in whole 0.01 pt, so the sum is exact in any order.
+- For `recolor` and for each field of `page`, the op that is last in id order wins: higher
+  counter `n` first, then the device name. A device raises its counter above every op it
+  receives, so a later change gets a higher counter.
+- An op of an unknown type is recorded as seen and otherwise ignored, so an older app keeps
+  working when a newer one writes new kinds of ops. (The first-version reducer does not do
+  this: it reads an unknown op with `ids` as `undel` and fails on one without `ids`. Update
+  all devices together.)
+
+Coordinates are in pt, rounded to 0.01. On a note with A4 pages, all pages are 595 pt wide;
+page i is 842 pt high unless a `page` op sets `h`. Page i starts at
+y = 24 + sum over j < i of (h_j + 24), so with no `page` ops page i starts at
+y = 24 + i * (842 + 24). There is always one empty page after the last page with ink, and at
+least as many pages as `page` ops name. On an infinite canvas the same coordinates are used
+without pages.
+
+`img` and the `bg` field of `page` (page `n`, 0-based, of a PDF) are defined, but the app does
+not load assets yet: it shows an image as a grey area and a PDF page as a blank page.
+Assets will live at `data/notes/<note>/assets/<sha256>` (raw bytes, file name = lowercase hex
+sha256 of the content).
+
+Note meta (`note.json`):
+
+```
+{ id, title, created, changed, deleted?, folder?, pages?, bg? }
+```
+
+- `folder`: "/"-separated path such as `"VD/vaja 1"`; `""` or missing = top level.
+- `pages`: `"a4"` (default) or `"infinite"`.
+- `bg`: `"blank"` (default), `"lined"` (lines every 24 pt, from 48 pt below the page top),
+  `"grid"` (20 pt cells) or `"dots"` (dots at the grid points). Lines, grid and dots are
+  aligned to the page's top left corner, on an infinite canvas to (0, 0).
+
+Live message `m` (not saved), in addition to the ones below: `{t: "l", id, p: [x, y, ...]}`,
+points of a laser pointer trail. A screen draws them and fades them out in about 1 s.
 
 Client to server:
 
-- `{t: "list"}`: server answers `{t: "notes", notes: [meta, ...]}`.
-- `{t: "meta", note, title?, deleted?}`: create or change a note; the server sends the new
-  meta to all devices.
+- `{t: "list"}`: server answers `{t: "folders", folders: [path, ...]}` and
+  `{t: "notes", notes: [meta, ...]}`.
+- `{t: "meta", note, title?, deleted?, folder?, pages?, bg?}`: create or change a note; the
+  server sends the new meta to all devices (and the folder list if it changed).
+- `{t: "folder", act: "add"|"del"|"rename", path, to?}`: make a folder, delete an empty folder
+  (no notes that are not deleted, no subfolders), or rename a folder (`to` is the full new
+  path; the notes and subfolders inside move along). The server answers
+  `{t: "folderAck", ok, act, path}` and sends `{t: "folders", ...}` (and the moved notes) to all
+  devices. The folder list is every folder in `folders.json`, every folder of a note that is not
+  deleted, and their parents.
 - `{t: "open", note, have: {device: n}}`: the server answers `{t: "ops", note, ops: [...]}` with
   every op whose counter is above `have` for its device, and the device joins the live room
   of that note.
@@ -145,4 +198,4 @@ Client to server:
 - `{t: "ping", at}`: answered with `{t: "pong", at}`.
 
 Server files: `data/notes/<note>/note.json`, `data/notes/<note>/ops/<device>.jsonl`,
-`data/keys.json`.
+`data/folders.json` (folders made explicitly, so empty ones are kept), `data/keys.json`.
