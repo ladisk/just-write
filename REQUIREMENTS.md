@@ -53,6 +53,12 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   startup bundle, and on what live sharing sends. Heavy parts load only when first
   used. A feature that makes these noticeably worse is left out or changed.
 
+## Obvious controls
+
+- It must be obvious what every control does. Each icon button shows its name on a long
+  press, and each new control gets a line on the Help page. Prefer a short word to an
+  unclear symbol.
+
 ## Floating palette (done)
 
 - Option, off by default (More > "Palette..."). A round button with the current tool; the
