@@ -1,0 +1,64 @@
+// Pen presets: the user's own pens and highlighters, kept per device in localStorage.
+// Also the recently used colours. The editor for them is in style-editor.ts (loaded when opened).
+
+import { DASHES, HL_COLOR, HL_WIDTH, PEN_COLORS, PEN_WIDTH, dashPattern, type Dash, type Tool } from '../shared/ops.ts';
+
+export interface Preset { id: string; tool: Tool; color: string; w: number; dash?: Dash }
+
+const KEY = 'jw-pens', ACTIVE = 'jw-pen', RECENT = 'jw-recent-colors', RECENT_N = 8;
+export const W_MIN = 0.5, W_MAX = 12;
+
+const COLOR_NAMES: Record<string, string> = {
+  '#111111': 'Black', '#1a56db': 'Blue', '#d92d20': 'Red', '#16a34a': 'Green', '#facc15': 'Yellow',
+};
+const DASH_NAMES: Record<Dash, string> = { dash: 'dashed', dot: 'dotted', dashdot: 'centerline' };
+
+const newId = () => Math.random().toString(36).slice(2, 10);
+
+export function defaults(): Preset[] {
+  return [...PEN_COLORS.map(color => ({ id: newId(), tool: 'pen' as Tool, color, w: PEN_WIDTH })),
+    { id: newId(), tool: 'hl', color: HL_COLOR, w: HL_WIDTH }];
+}
+
+const valid = (p: any): p is Preset => p && typeof p.id === 'string' && (p.tool === 'pen' || p.tool === 'hl')
+  && typeof p.color === 'string' && /^#[0-9a-f]{6}$/i.test(p.color) && typeof p.w === 'number' && p.w > 0 && p.w < 100
+  && (p.dash === undefined || (DASHES as unknown[]).includes(p.dash));
+
+export function load(): Preset[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    if (Array.isArray(list) && list.length && list.every(valid)) return list;
+  } catch { /* fall back to the defaults */ }
+  return defaults();
+}
+export function save(list: Preset[]) { localStorage.setItem(KEY, JSON.stringify(list)); }
+export const loadActive = () => localStorage.getItem(ACTIVE);
+export const saveActive = (id: string) => localStorage.setItem(ACTIVE, id);
+export const copyOf = (p: Preset): Preset => ({ ...p, id: newId() });
+
+export function recent(): string[] {
+  try {
+    const l = JSON.parse(localStorage.getItem(RECENT) ?? '[]');
+    return Array.isArray(l) ? l.filter(c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)).slice(0, RECENT_N) : [];
+  } catch { return []; }
+}
+export function addRecent(color: string) {
+  localStorage.setItem(RECENT, JSON.stringify([color, ...recent().filter(c => c !== color)].slice(0, RECENT_N)));
+}
+
+export const colorName = (c: string) => COLOR_NAMES[c.toLowerCase()] ?? c;
+export function label(p: Preset) {
+  return `${colorName(p.color)} ${p.tool === 'hl' ? 'highlighter' : 'pen'}${p.dash ? ', ' + DASH_NAMES[p.dash] : ''}`;
+}
+
+/** A short line in the preset's colour, width and line type, for its button (SVG, no layout cost). */
+export function sample(p: { tool: Tool; color: string; w: number; dash?: Dash }, len = 26) {
+  const sw = Math.min(12, Math.max(1.5, p.w * 1.3)), pad = sw / 2 + 2;
+  const da = dashPattern(p.dash, Math.max(sw, 2)).join(' ');
+  const el = document.createElement('span');
+  el.className = 'sample';
+  el.innerHTML = `<svg width="${len}" height="22" viewBox="0 0 ${len} 22" aria-hidden="true"><path d="M${pad} 11H${len - pad}" `
+    + `stroke="${p.color}" stroke-width="${sw}" stroke-linecap="round"${da ? ` stroke-dasharray="${da}"` : ''}`
+    + `${p.tool === 'hl' ? ' opacity=".6"' : ''}/></svg>`;
+  return el;
+}

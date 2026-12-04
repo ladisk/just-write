@@ -49,17 +49,31 @@ export function alertBox(text: string): Promise<void> {
     h('button', { class: 'primary', onclick: () => close(null) }, 'OK'))]).then(() => {});
 }
 
-/** A small menu under a button; closes on the next tap outside. Items are buttons, so a Pencil tap works. */
-export function popMenu(anchor: Element, items: (HTMLElement | null)[]) {
+let closedBy: { anchor: Element; t: number } | null = null;
+/** True if the last menu was closed just now by a tap on `anchor` (so that tap does not open it again). */
+export function menuClosedBy(anchor: Element) { return !!closedBy && closedBy.anchor === anchor && performance.now() - closedBy.t < 800; }
+
+/**
+ * A small menu under a button; closes on the next tap outside. Items are buttons, so a Pencil tap
+ * works. A tap on a button inside closes it too, unless `stay` (a popover with controls).
+ */
+export function popMenu(anchor: Element, items: (HTMLElement | null)[], opts: { stay?: boolean; cls?: string } = {}) {
   document.querySelector('.menu')?.remove();
   const r = anchor.getBoundingClientRect();
-  const m = h('div', { class: 'menu bar' }, ...items.filter((x): x is HTMLElement => !!x));
+  const m = h('div', { class: 'menu bar' + (opts.cls ? ' ' + opts.cls : '') }, ...items.filter((x): x is HTMLElement => !!x));
   m.style.top = r.bottom + 6 + 'px';
-  m.style.left = Math.max(6, Math.min(r.left, innerWidth - 260)) + 'px';
-  const off = (e: Event) => { if (!m.contains(e.target as Node)) { m.remove(); document.removeEventListener('pointerdown', off, true); } };
-  m.addEventListener('click', e => { if ((e.target as Element).closest('button')) { m.remove(); document.removeEventListener('pointerdown', off, true); } });
+  const close = () => { m.remove(); document.removeEventListener('pointerdown', off, true); };
+  const off = (e: Event) => {
+    if (!m.isConnected) { document.removeEventListener('pointerdown', off, true); return; }
+    if (m.contains(e.target as Node)) return;
+    closedBy = anchor.contains(e.target as Node) ? { anchor, t: performance.now() } : null;
+    close();
+  };
+  if (!opts.stay) m.addEventListener('click', e => { if ((e.target as Element).closest('button')) close(); });
   setTimeout(() => document.addEventListener('pointerdown', off, true));
   document.body.append(m);
+  m.style.left = Math.max(6, Math.min(r.left, innerWidth - m.offsetWidth - 6)) + 'px';
+  m.style.maxHeight = Math.max(160, innerHeight - r.bottom - 16) + 'px';
   return m;
 }
 
@@ -118,6 +132,12 @@ const ICONS: Record<string, string> = {
   folder: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',
   move: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M10 13h6M13 10l3 3-3 3"/>',
   up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  cut: '<circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="18" r="2.6"/><path d="M8 16.3L17 4M16 16.3L7 4"/>',
+  dup: '<rect x="9" y="9" width="11" height="11" rx="2"/><rect x="4" y="4" width="11" height="11" rx="2"/><path d="M14.5 12v5M12 14.5h5"/>',
+  mirrorh: '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M9 7L3 17h6zM15 7l6 10h-6z"/>',
+  mirrorv: '<path d="M3 12h18" stroke-dasharray="2 2"/><path d="M7 9L17 3v6zM7 15l10 6v-6z"/>',
+  style: '<circle cx="12" cy="12" r="8.5"/><circle cx="8.5" cy="10" r="1.3" fill="currentColor"/><circle cx="12" cy="7.5" r="1.3" fill="currentColor"/><circle cx="15.5" cy="10" r="1.3" fill="currentColor"/><path d="M12 20.5a2.5 2.5 0 010-5h2"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   pdf: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14.5l3 3 3-3"/>',
 };
 export function icon(name: string) {

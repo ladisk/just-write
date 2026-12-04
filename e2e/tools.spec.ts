@@ -97,8 +97,8 @@ test('lasso selects, moves, recolours and deletes; the other device follows', as
   await A.page.mouse.move(450, 360, { steps: 4 }); await A.page.mouse.up();
   await expect.poll(() => darkAt(410, 345, 80, 30)).toBeGreaterThan(20);
 
-  // recolour with a colour button
-  await A.page.getByRole('button', { name: 'Red pen' }).click();
+  // recolour with a colour button of the selection bar
+  await A.page.getByRole('button', { name: 'Recolour Red' }).click();
   await expect.poll(async () => (await strokes(B.page)).map((x: any) => x.color).sort()).toEqual(['#111111', '#d92d20']);
   expect(await jw(A.page, 'window.__jw.ink().selected')).toBe(1);   // still the lasso
 

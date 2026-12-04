@@ -10,8 +10,8 @@
 // drawn onto the screen canvas in the frame, without blending and without an extra layer.
 
 import {
-  GRID_GAP, HL_ALPHA, HL_WIDTH, LINE_GAP, Layout, PAGE_H, PAGE_W, PEN_WIDTH, round2, roundPts,
-  type BgKind, type Img, type LiveMsg, type PageBg, type PageKind, type Stroke, type Tool,
+  GRID_GAP, HL_ALPHA, LINE_GAP, Layout, PAGE_H, PAGE_W, PEN_WIDTH, applyM, dashPattern, mulM, round2, roundPts,
+  type BgKind, type Dash, type Img, type LiveMsg, type Matrix, type PageBg, type PageKind, type Stroke, type Tool,
 } from '../shared/ops.ts';
 import { pageLayout, type Change, type NoteState } from '../shared/state.ts';
 
@@ -23,14 +23,19 @@ export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse';
 export const SHAPES: ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse'];
 export type ToolKind = Tool | 'eraser' | 'lasso' | 'laser' | ShapeKind;
 
+/** The current tool; `ink`, `color`, `w` and `dash` are the stroke a pen, highlighter or shape makes. */
+export interface ToolState { kind: ToolKind; ink: Tool; color: string; w: number; dash?: Dash }
+
 export interface InkHost {
-  tool(): { kind: ToolKind; color: string };
+  tool(): ToolState;
   /** Op id for a new stroke, or null if this device cannot write yet. */
   newId(): string | null;
   commit(id: string, stroke: Stroke): void;
   erase(ids: string[]): void;
   /** Makes a move op for the selection; false if it could not. */
   move(ids: string[], dx: number, dy: number): boolean;
+  /** Makes an xform op for the selection (resize, rotate). */
+  xform(ids: string[], m: Matrix): void;
   /** The lasso selection changed. */
   selection(ids: string[]): void;
   live(m: LiveMsg): void;
@@ -49,13 +54,21 @@ export interface InkHost {
 type Box = { x0: number; y0: number; x1: number; y1: number };
 
 interface RStroke extends Box {
-  id: string; seq: number; tool: Tool; color: string; w: number;
+  id: string; seq: number; tool: Tool; color: string; w: number; dash?: Dash;
   path: Path2D; pts: number[]; img?: Img;
   /** Lowest point of the ink itself (without the line width). */
   inkY1: number;
 }
 
-interface Remote { p: number[]; tool: Tool; color: string; w: number; ended: number }
+interface Remote { p: number[]; tool: Tool; color: string; w: number; dash?: Dash; ended: number; len: number }
+type Line = { p: number[]; tool: Tool; color: string; w: number; dash?: Dash };
+
+/** Length of the polyline p from point index `from` (an x index) to the end. */
+function polyLen(p: number[], from: number) {
+  let l = 0;
+  for (let i = from + 2; i < p.length; i += 2) l += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]);
+  return l;
+}
 
 function makePath(p: ArrayLike<number>) {
   const path = new Path2D();
@@ -163,7 +176,7 @@ export function createInk(host: InkHost, state: NoteState) {
       for (let i = 0; i < p.length; i += 2) {
         x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]);
       }
-      st = { id, seq: e.seq, tool: sk.tool, color: sk.color, w: sk.w,
+      st = { id, seq: e.seq, tool: sk.tool, color: sk.color, w: sk.w, dash: sk.dash,
         path: makePath(p), pts: p, x0: x0 - h, y0: y0 - h, x1: x1 + h, y1: y1 + h, inkY1: y1 };
     }
     strokes.set(id, st);
@@ -261,15 +274,17 @@ export function createInk(host: InkHost, state: NoteState) {
   const pdfScale = () => Math.min(4, Math.max(1, 2 ** Math.ceil(Math.log2(base * dpr))));
 
   // ---------- tiles ----------
-  function styleInk(g: CanvasRenderingContext2D, tool: Tool, color: string, w: number) {
+  function styleInk(g: CanvasRenderingContext2D, tool: Tool, color: string, w: number, dash?: Dash, phase = 0) {
     g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = color;
     g.globalAlpha = tool === 'hl' ? HL_ALPHA : 1;
+    g.setLineDash(dashPattern(dash, w)); g.lineDashOffset = phase;
   }
   function drawItems(g: CanvasRenderingContext2D, list: RStroke[]) {
     for (const st of list) if (st.img) drawImg(g, st);
     // highlighter beneath pen strokes
     for (const pass of ['hl', 'pen'] as const)
-      for (const st of list) if (!st.img && st.tool === pass) { styleInk(g, st.tool, st.color, st.w); g.stroke(st.path); }
+      for (const st of list) if (!st.img && st.tool === pass) { styleInk(g, st.tool, st.color, st.w, st.dash); g.stroke(st.path); }
+    g.setLineDash([]);
   }
   function renderTile(ix: number, iy: number, into?: HTMLCanvasElement) {
     const t = into || pool.pop() || document.createElement('canvas');
@@ -350,7 +365,7 @@ export function createInk(host: InkHost, state: NoteState) {
     for (const r of remote.values()) if (r.tool === 'hl') drawPts(ctx, r, 0);
     for (const r of remote.values()) if (r.tool === 'pen') drawPts(ctx, r, 0);
     drawSelection();
-    if (shape) drawPts(ctx, { p: shape.p, tool: 'pen', color: shape.color, w: PEN_WIDTH }, 0);
+    if (shape) drawPts(ctx, shape, 0);
     const laserOn = drawLaser(now);
     if (cur) drawLive(0);
     else if (clearOverlay) { clearOverlay = false; octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height); ov.style.display = 'none'; }
@@ -370,49 +385,61 @@ export function createInk(host: InkHost, state: NoteState) {
 
   // ---------- pen ----------
   let penId: number | null = null, penUpAt = 0;
-  let cur: number[] | null = null, curId: string | null = null, curTool: Tool = 'pen', curColor = '#111111';
+  let cur: number[] | null = null, curId: string | null = null, curInk: Omit<Line, 'p'> = { tool: 'pen', color: '#111111', w: PEN_WIDTH };
+  let curLen = 0;   // length of the live stroke so far: the dash phase of its next segments
   let erasing: number[] | null = null, erased: string[] = [];
   function viewTransform(g: CanvasRenderingContext2D) { g.setTransform(s * dpr, 0, 0, s * dpr, ox * dpr, oy * dpr); }
-  function drawPts(g: CanvasRenderingContext2D, r: { p: number[]; tool: Tool; color: string; w: number }, from: number) {
+  /** Draws the points of r from point index `from`; `phase` is the dash phase there (the length before it). */
+  function drawPts(g: CanvasRenderingContext2D, r: Line, from: number, phase = 0) {
     const p = r.p;
-    viewTransform(g); styleInk(g, r.tool, r.color, r.w);
+    viewTransform(g); styleInk(g, r.tool, r.color, r.w, r.dash, phase);
     g.beginPath();
     g.moveTo(p[from], p[from + 1]);
     if (p.length - from === 2) g.lineTo(p[from] + 0.01, p[from + 1]);
     for (let i = from + 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]);
     g.stroke();
+    if (r.dash) g.setLineDash([]);
   }
   // The live highlighter goes on the overlay, opaque: the overlay's CSS opacity and multiply blend
   // make it look like it lies beneath the ink, and segment joints do not darken.
+  // Only the new segments are drawn; a dashed stroke keeps its dash phase from the length so far.
   function drawLive(from: number) {
-    const r = { p: cur!, tool: curTool, color: curColor, w: curTool === 'hl' ? HL_WIDTH : PEN_WIDTH };
-    if (curTool === 'pen') { drawPts(ctx, r, from); return; }
-    if (from === 0) { ov.style.display = ''; octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height); }
-    drawPts(octx, r, from); octx.globalAlpha = 1;
+    const r = { p: cur!, ...curInk }, phase = from === 0 ? 0 : curLen;
+    if (curInk.tool === 'pen') drawPts(ctx, r, from, phase);
+    else {
+      if (from === 0) { ov.style.display = ''; octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height); }
+      drawPts(octx, r, from, phase); octx.globalAlpha = 1;
+    }
+    curLen = phase + polyLen(cur!, from);
   }
+  function capture(id: number) { try { c.setPointerCapture(id); } catch { /* a pointer that is already gone */ } }
   function isPen(e: PointerEvent) { return e.pointerType === 'pen' || (e.pointerType === 'mouse' && (e.buttons & 1) !== 0); }
+  /** The eraser end of a pen, or its barrel button held: erases while used. */
+  function isEraserEnd(e: PointerEvent) { return e.pointerType === 'pen' && ((e.buttons & 32) !== 0 || e.button === 5 || (e.buttons & 2) !== 0); }
   function coalesced(e: PointerEvent) {
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     return evs.length ? evs : [e];
   }
   function penDown(e: PointerEvent) {
     const tool = host.tool();
-    penId = e.pointerId; c.setPointerCapture(e.pointerId);
+    penId = e.pointerId; capture(e.pointerId);
     momentum = null; touches.clear(); gesture = null;
     const q = toDoc(e.clientX, e.clientY);
-    if (tool.kind === 'eraser') { erasing = q; erased = []; eraseAt(erasing); return; }
+    // the tool stays as it is: the next stroke with the tip uses it again
+    if (tool.kind === 'eraser' || isEraserEnd(e)) { erasing = q; erased = []; eraseAt(erasing); return; }
     if (tool.kind === 'lasso') { lassoDown(q); return; }
     if (tool.kind === 'laser') { laserId = Math.random().toString(36).slice(2, 10); laserAdd(q, true); return; }
     curId = host.newId();
     if (!curId) { penId = null; return; }
+    const ink = { tool: tool.ink, color: tool.color, w: tool.w, ...(tool.dash && { dash: tool.dash }) };
     if (tool.kind === 'pen' || tool.kind === 'hl') {
-      curTool = tool.kind; curColor = tool.color;
+      curInk = ink;
       cur = q;
-      host.live({ t: 'b', id: curId, p: roundPts(cur), tool: curTool, color: curColor, w: curTool === 'hl' ? HL_WIDTH : PEN_WIDTH });
+      host.live({ t: 'b', id: curId, p: roundPts(cur), ...curInk });
       drawLive(0);
       return;
     }
-    shape = { id: curId, kind: tool.kind, color: tool.color, a: q, p: [q[0], q[1]] };
+    shape = { id: curId, kind: tool.kind, a: q, p: [q[0], q[1]], ...ink };
     request();
   }
   function penMove(e: PointerEvent) {
@@ -420,12 +447,13 @@ export function createInk(host: InkHost, state: NoteState) {
       for (const ce of coalesced(e)) { const q = toDoc(ce.clientX, ce.clientY); eraseLine(erasing, q); erasing = q; }
       return;
     }
-    if (lasso || drag) { lassoMove(coalesced(e).map(ce => toDoc(ce.clientX, ce.clientY))); return; }
+    if (lasso || drag || grab) { lassoMove(coalesced(e).map(ce => toDoc(ce.clientX, ce.clientY))); return; }
     if (laserId) { for (const ce of coalesced(e)) laserAdd(toDoc(ce.clientX, ce.clientY), false); return; }
     if (shape) {
       const [x, y] = toDoc(e.clientX, e.clientY);
       shape.p = shapePoints(shape.kind, shape.a[0], shape.a[1], x, y);
-      host.live({ t: 'b', id: shape.id, p: roundPts(shape.p), tool: 'pen', color: shape.color, w: PEN_WIDTH });
+      const { id, kind: _k, a: _a, p, ...ink } = shape;
+      host.live({ t: 'b', id, p: roundPts(p), ...ink });
       request();
       return;
     }
@@ -443,24 +471,24 @@ export function createInk(host: InkHost, state: NoteState) {
       erased = [];
       return;
     }
-    if (lasso || drag) { lassoUp(); return; }
+    if (lasso || drag || grab) { lassoUp(); return; }
     if (laserId) { laserId = null; return; }
     if (shape) {
       const sh = shape; shape = null; request();
       host.live({ t: 'e', id: sh.id });
-      if (sh.p.length > 2) host.commit(sh.id, { tool: 'pen', color: sh.color, w: PEN_WIDTH, p: roundPts(sh.p) });
+      if (sh.p.length > 2) host.commit(sh.id, { tool: sh.tool, color: sh.color, w: sh.w, p: roundPts(sh.p), ...(sh.dash && { dash: sh.dash }) });
       return;
     }
     if (!cur) return;
-    const id = curId!, stroke: Stroke = { tool: curTool, color: curColor, w: curTool === 'hl' ? HL_WIDTH : PEN_WIDTH, p: roundPts(cur) };
+    const id = curId!, stroke: Stroke = { ...curInk, p: roundPts(cur) };
     host.live({ t: 'e', id });
-    if (curTool === 'hl') { clearOverlay = true; request(); }
+    if (curInk.tool === 'hl') { clearOverlay = true; request(); }
     cur = null; curId = null;
     host.commit(id, stroke);   // comes back through apply(), which adds it to the tiles
   }
 
   // ---------- shapes ----------
-  let shape: { id: string; kind: ShapeKind; color: string; a: number[]; p: number[] } | null = null;
+  let shape: (Line & { id: string; kind: ShapeKind; a: number[] }) | null = null;
 
   // ---------- eraser ----------
   function distSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
@@ -488,10 +516,15 @@ export function createInk(host: InkHost, state: NoteState) {
   }
 
   // ---------- lasso ----------
+  // A loop selects the items mostly inside it; a tap on an item adds it to the selection or takes
+  // it out; a tap on nothing clears. The selection moves by dragging inside its box, resizes with
+  // the corner handles (aspect ratio kept, line width kept), rotates with the round handle above.
   let selected: string[] = [];
   const lifted = new Set<string>();   // selected items being dragged: drawn in the frame, not in tiles
   let lasso: number[] | null = null;
-  let drag: { x: number; y: number; dx: number; dy: number } | null = null;
+  let drag: { x: number; y: number; dx: number; dy: number; moved: boolean } | null = null;
+  let grab: { kind: 'scale' | 'rotate'; box: Box; corner: number; a: number[]; m: Matrix; preview: RStroke[] } | null = null;
+  const HANDLE_R = 22, ROT_GAP = 30;   // hit radius and distance of the rotate handle above the box, CSS px
   function selBox(): Box | null {
     let b: Box | null = null;
     for (const id of selected) {
@@ -505,34 +538,128 @@ export function createInk(host: InkHost, state: NoteState) {
     host.selection(selected);
     request();
   }
+  /** Handle positions in doc coordinates: 4 corners (clockwise from top left), then the rotate handle. */
+  function handles(b: Box): number[][] {
+    const m = 6 / s;
+    return [[b.x0 - m, b.y0 - m], [b.x1 + m, b.y0 - m], [b.x1 + m, b.y1 + m], [b.x0 - m, b.y1 + m],
+      [(b.x0 + b.x1) / 2, b.y0 - m - ROT_GAP / s]];
+  }
+  function handleAt(b: Box, q: number[]) {
+    // inside the box a drag moves the selection, so there the handles are smaller targets
+    const inBox = q[0] > b.x0 && q[0] < b.x1 && q[1] > b.y0 && q[1] < b.y1;
+    let best = -1, bd = (inBox ? 10 : HANDLE_R) / s;
+    handles(b).forEach((h, i) => { const d = Math.hypot(h[0] - q[0], h[1] - q[1]); if (d < bd) { bd = d; best = i; } });
+    return best;
+  }
+  function lift() { for (const id of selected) { lifted.add(id); const st = strokes.get(id); if (st) refresh(st); } request(); }
+  function putDown() {
+    const down = [...lifted]; lifted.clear();
+    for (const id of down) { const st = strokes.get(id); if (st) refresh(st); }
+    request();
+  }
+  /** Starts dragging a handle at q, if there is one; true if it did. */
+  function grabAt(q: number[]) {
+    const b = selBox(); if (!b) return false;
+    const i = handleAt(b, q); if (i < 0) return false;
+    grab = { kind: i === 4 ? 'rotate' : 'scale', box: b, corner: i, a: q, m: [1, 0, 0, 1, 0, 0], preview: [] };
+    lift();
+    return true;
+  }
   function lassoDown(q: number[]) {
+    if (grabAt(q)) return;
     const b = selBox(), m = 12 / s;
     if (b && q[0] > b.x0 - m && q[0] < b.x1 + m && q[1] > b.y0 - m && q[1] < b.y1 + m) {
-      drag = { x: q[0], y: q[1], dx: 0, dy: 0 };
-      for (const id of selected) { lifted.add(id); const st = strokes.get(id); if (st) refresh(st); }
-      request();
+      drag = { x: q[0], y: q[1], dx: 0, dy: 0, moved: false };
+      lift();
       return;
     }
-    if (selected.length) setSelection([]);
     lasso = [q[0], q[1]];
     request();
   }
+  /** The matrix of a handle dragged to q. */
+  function grabMatrix(g: NonNullable<typeof grab>, q: number[]): Matrix {
+    const b = g.box, cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+    if (g.kind === 'rotate') {
+      let t = Math.atan2(q[1] - cy, q[0] - cx) - Math.atan2(g.a[1] - cy, g.a[0] - cx);
+      const right = Math.round(t / (Math.PI / 2)) * (Math.PI / 2);
+      if (Math.abs(t - right) < 0.06) t = right;   // snaps to quarter turns
+      const co = Math.cos(t), si = Math.sin(t);
+      return [co, si, -si, co, cx - co * cx + si * cy, cy - si * cx - co * cy];
+    }
+    const cs = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]];
+    const corner = cs[g.corner], an = cs[(g.corner + 2) % 4];
+    const vx = corner[0] - an[0], vy = corner[1] - an[1], l2 = vx * vx + vy * vy || 1;
+    const k = Math.max(4 / Math.max(b.x1 - b.x0, b.y1 - b.y0, 1), ((q[0] - an[0]) * vx + (q[1] - an[1]) * vy) / l2);
+    return [k, 0, 0, k, an[0] * (1 - k), an[1] * (1 - k)];
+  }
+  /** The selected items with matrix m applied (points only; the line width stays). */
+  function transformed(m: Matrix): RStroke[] {
+    const out: RStroke[] = [];
+    for (const id of lifted) {
+      const st = strokes.get(id); if (!st) continue;
+      if (st.img) {
+        const g = st.img, cs = [applyM(m, g.x, g.y), applyM(m, g.x + g.w, g.y), applyM(m, g.x, g.y + g.h), applyM(m, g.x + g.w, g.y + g.h)];
+        const x0 = Math.min(...cs.map(c => c[0])), x1 = Math.max(...cs.map(c => c[0]));
+        const y0 = Math.min(...cs.map(c => c[1])), y1 = Math.max(...cs.map(c => c[1]));
+        out.push({ ...st, img: { ...g, x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, x0, y0, x1, y1 });
+        continue;
+      }
+      const p = new Array<number>(st.pts.length), h = st.w / 2;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < p.length; i += 2) {
+        const [x, y] = applyM(m, st.pts[i], st.pts[i + 1]);
+        p[i] = x; p[i + 1] = y;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+      out.push({ ...st, pts: p, path: makePath(p), x0: x0 - h, y0: y0 - h, x1: x1 + h, y1: y1 + h });
+    }
+    return out.sort((a, b) => a.seq - b.seq);
+  }
   function lassoMove(qs: number[][]) {
     const last = qs[qs.length - 1];
-    if (drag) { drag.dx = last[0] - drag.x; drag.dy = last[1] - drag.y; }
-    else for (const q of qs) lasso!.push(q[0], q[1]);
+    if (grab) { grab.m = grabMatrix(grab, last); grab.preview = transformed(grab.m); }
+    else if (drag) {
+      drag.dx = last[0] - drag.x; drag.dy = last[1] - drag.y;
+      if (Math.hypot(drag.dx, drag.dy) * s > 6) drag.moved = true;
+    } else for (const q of qs) lasso!.push(q[0], q[1]);
     request();
   }
+  /** Rounds a matrix for the op; the point `pivot` keeps its place exactly. */
+  function roundM(m: Matrix, pivot: number[]): Matrix {
+    const r6 = (v: number) => Math.round(v * 1e6) / 1e6, r4 = (v: number) => Math.round(v * 1e4) / 1e4;
+    const [px, py] = applyM(m, pivot[0], pivot[1]), a = r6(m[0]), b = r6(m[1]), c = r6(m[2]), d = r6(m[3]);
+    return [a, b, c, d, r4(px - a * pivot[0] - c * pivot[1]), r4(py - b * pivot[0] - d * pivot[1])];
+  }
+  function commitXform(m: Matrix, b: Box) {
+    const ids = selected.filter(id => strokes.has(id));
+    const mr = roundM(m, [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]);
+    if (ids.length && mr.join() !== '1,0,0,1,0,0') host.xform(ids, mr);
+  }
+  /** Item under a tap at (x, y), or undefined. */
+  function itemAt(x: number, y: number) {
+    const r = 8 / s;
+    return query({ x0: x - r, y0: y - r, x1: x + r, y1: y + r }).filter(st => hits(st, x, y, r)).pop();
+  }
+  function tapAt(x: number, y: number) {
+    const hit = itemAt(x, y);
+    if (!hit) { if (selected.length) setSelection([]); return; }
+    setSelection(selected.includes(hit.id) ? selected.filter(id => id !== hit.id) : [...selected, hit.id]);
+  }
   function lassoUp() {
+    if (grab) {
+      const g = grab; grab = null;
+      commitXform(g.m, g.box);   // redraws the tiles while the items are still lifted
+      putDown();
+      return;
+    }
     if (drag) {
       const d = drag; drag = null;
+      if (!d.moved) { putDown(); tapAt(d.x, d.y); return; }
       const dx = round2(d.dx), dy = round2(d.dy), ids = selected.filter(id => strokes.has(id));
       if ((dx || dy) && ids.length) host.move(ids, dx, dy);
       // The move redraws the tiles while the items are still lifted (left out of the tiles),
       // so draw them into the tiles again, at their new place, once they are put down.
-      const down = [...lifted]; lifted.clear();
-      for (const id of down) { const st = strokes.get(id); if (st) refresh(st); }
-      request();
+      putDown();
       return;
     }
     const poly = lasso!; lasso = null;
@@ -540,21 +667,22 @@ export function createInk(host: InkHost, state: NoteState) {
     for (let i = 0; i < poly.length; i += 2) {
       x0 = Math.min(x0, poly[i]); x1 = Math.max(x1, poly[i]); y0 = Math.min(y0, poly[i + 1]); y1 = Math.max(y1, poly[i + 1]);
     }
+    if ((x1 - x0) * s < 8 && (y1 - y0) * s < 8) { tapAt(poly[0], poly[1]); request(); return; }
     const out: string[] = [];
-    if ((x1 - x0) * s < 8 && (y1 - y0) * s < 8) {
-      // a tap selects the item under the pen
-      const r = 8 / s, hit = query({ x0: x0 - r, y0: y0 - r, x1: x0 + r, y1: y0 + r }).filter(st => hits(st, x0, y0, r)).pop();
-      if (hit) out.push(hit.id);
-    } else {
-      for (const st of query({ x0, y0, x1, y1 })) {
-        if (st.img) { if (inside(poly, (st.x0 + st.x1) / 2, (st.y0 + st.y1) / 2)) out.push(st.id); continue; }
-        // points mostly inside the loop
-        let n = 0;
-        for (let i = 0; i < st.pts.length; i += 2) if (inside(poly, st.pts[i], st.pts[i + 1])) n++;
-        if (n * 2 > st.pts.length / 2) out.push(st.id);
-      }
+    for (const st of query({ x0, y0, x1, y1 })) {
+      if (st.img) { if (inside(poly, (st.x0 + st.x1) / 2, (st.y0 + st.y1) / 2)) out.push(st.id); continue; }
+      // points mostly inside the loop
+      let n = 0;
+      for (let i = 0; i < st.pts.length; i += 2) if (inside(poly, st.pts[i], st.pts[i + 1])) n++;
+      if (n * 2 > st.pts.length / 2) out.push(st.id);
     }
     setSelection(out);
+  }
+  /** Mirrors the selection about the middle of its box ('h': left-right, 'v': upside down). */
+  function mirror(axis: 'h' | 'v') {
+    const b = selBox(); if (!b) return;
+    const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+    commitXform(axis === 'h' ? [-1, 0, 0, 1, 2 * cx, 0] : [1, 0, 0, -1, 0, 2 * cy], b);
   }
   function drawSelection() {
     if (lasso && lasso.length >= 4) {
@@ -564,19 +692,33 @@ export function createInk(host: InkHost, state: NoteState) {
       for (let i = 2; i < lasso.length; i += 2) ctx.lineTo(lasso[i], lasso[i + 1]);
       ctx.stroke(); ctx.setLineDash([]);
     }
+    let b = selBox();
     if (drag && lifted.size) {
       const list = [...lifted].map(id => strokes.get(id)).filter((st): st is RStroke => !!st).sort((a, b) => a.seq - b.seq);
       ctx.setTransform(s * dpr, 0, 0, s * dpr, (ox + drag.dx * s) * dpr, (oy + drag.dy * s) * dpr);
       drawItems(ctx, list);
+      if (b) b = { x0: b.x0 + drag.dx, y0: b.y0 + drag.dy, x1: b.x1 + drag.dx, y1: b.y1 + drag.dy };
     }
-    const b = selBox();
-    if (b) {
-      const dx = drag?.dx ?? 0, dy = drag?.dy ?? 0, m = 6 / s;
+    if (grab) {
+      const list = grab.preview.length ? grab.preview : transformed(grab.m);
       viewTransform(ctx);
-      ctx.globalAlpha = 1; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = SEL_COLOR; ctx.setLineDash([5 / s, 4 / s]);
-      ctx.strokeRect(b.x0 + dx - m, b.y0 + dy - m, b.x1 - b.x0 + 2 * m, b.y1 - b.y0 + 2 * m);
-      ctx.setLineDash([]);
+      drawItems(ctx, list);
+      b = null;
+      for (const st of list) b = b ? { x0: Math.min(b.x0, st.x0), y0: Math.min(b.y0, st.y0), x1: Math.max(b.x1, st.x1), y1: Math.max(b.y1, st.y1) } : { ...st };
     }
+    if (!b) return;
+    const m = 6 / s;
+    viewTransform(ctx);
+    ctx.globalAlpha = 1; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = SEL_COLOR; ctx.setLineDash([5 / s, 4 / s]);
+    ctx.strokeRect(b.x0 - m, b.y0 - m, b.x1 - b.x0 + 2 * m, b.y1 - b.y0 + 2 * m);
+    ctx.setLineDash([]);
+    if (drag || grab) return;
+    // handles: corner squares and the rotate circle on a stem
+    const hs = handles(b), r = 7 / s;
+    ctx.beginPath(); ctx.moveTo(hs[4][0], hs[0][1]); ctx.lineTo(hs[4][0], hs[4][1] + r); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.lineWidth = 2 / s;
+    for (let i = 0; i < 4; i++) { ctx.fillRect(hs[i][0] - r, hs[i][1] - r, 2 * r, 2 * r); ctx.strokeRect(hs[i][0] - r, hs[i][1] - r, 2 * r, 2 * r); }
+    ctx.beginPath(); ctx.arc(hs[4][0], hs[4][1], r + 1 / s, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
   }
 
   // ---------- laser pointer (never saved) ----------
@@ -677,7 +819,12 @@ export function createInk(host: InkHost, state: NoteState) {
     if (isPen(e)) { penDown(e); return; }
     if (e.pointerType !== 'touch') return;
     if (penId !== null || performance.now() - penUpAt < 300) return;   // palm while writing
-    c.setPointerCapture(e.pointerId);
+    capture(e.pointerId);
+    // a finger can take a handle of the selection too (it never draws)
+    if (!touches.size && selected.length && host.tool().kind === 'lasso' && grabAt(toDoc(e.clientX, e.clientY))) {
+      penId = e.pointerId; momentum = null; tap = null;
+      return;
+    }
     momentum = null;
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (!tap) tap = { max: 0, t0: performance.now(), moved: false };
@@ -735,15 +882,18 @@ export function createInk(host: InkHost, state: NoteState) {
         if (state.has(m.id)) break;
         // a shape being dragged sends all its points again each time
         const again = remote.has(m.id);
-        const r: Remote = { p: m.p, tool: m.tool === 'hl' ? 'hl' : 'pen', color: m.color ?? '#111111', w: m.w ?? PEN_WIDTH, ended: 0 };
+        const r: Remote = { p: m.p, tool: m.tool === 'hl' ? 'hl' : 'pen', color: m.color ?? '#111111', w: m.w ?? PEN_WIDTH,
+          ...(m.dash && { dash: m.dash }), ended: 0, len: 0 };
+        r.len = polyLen(r.p, 0);
         remote.set(m.id, r);
         if (r.tool === 'pen' && !again) drawPts(ctx, r, 0); else request();
         break;
       }
       case 'p': {
         const r = remote.get(m.id); if (!r) break;
-        const from = r.p.length - 2; r.p.push(...m.p);
-        if (r.tool === 'pen') drawPts(ctx, r, from); else request();
+        const from = r.p.length - 2, phase = r.len; r.p.push(...m.p);
+        r.len += polyLen(r.p, from);
+        if (r.tool === 'pen') drawPts(ctx, r, from, phase); else request();
         break;
       }
       // kept on screen until the finished stroke arrives as an op
@@ -795,6 +945,7 @@ export function createInk(host: InkHost, state: NoteState) {
     stopFollowing() { follow = null; request(); },
     /** Selects items (for example pasted ones). */
     select: (ids: string[]) => setSelection(ids),
+    mirror,
     selection: () => selected.filter(id => strokes.has(id)),
     /** Doc point at the middle of the visible area. */
     center: (): [number, number] => toDoc(W / 2, (H + host.topInset) / 2),
@@ -804,7 +955,9 @@ export function createInk(host: InkHost, state: NoteState) {
     /** For tests; reading resets the slowest frame time. */
     debug: () => ({ frameMax: (() => { const f = frameMax; frameMax = 0; return f; })(), strokes: strokes.size, remote: remote.size,
       pages: layout?.count ?? 0, tiles: tiles.size, s, ox, oy, W, H, selected: selected.length, laser: laser.length,
-      toScreen: (x: number, y: number) => [x * s + ox, y * s + oy] }),
+      toScreen: (x: number, y: number) => [x * s + ox, y * s + oy],
+      /** Selection handles in screen px: 4 corners, then the rotate handle. */
+      handles: () => { const b = selBox(); return b ? handles(b).map(([x, y]) => [x * s + ox, y * s + oy]) : null; } }),
   };
 }
 

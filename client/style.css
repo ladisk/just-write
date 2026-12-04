@@ -92,3 +92,39 @@ ul.notes li.crumbs { background: none; box-shadow: none; flex-wrap: wrap; gap: 0
 .crumb-sep { color: var(--muted); }
 ul.notes li.folder .title { display: inline-flex; align-items: center; gap: 4px; }
 ul.notes li.folder .title .ico { color: var(--muted); }
+
+/* pen presets: a strip that scrolls sideways when the toolbar is short of room */
+.toolbar .title { flex-shrink: 6; min-width: 48px; }
+.pens { display: flex; gap: 2px; min-width: 96px; overflow-x: auto; flex: 0 1 auto; scrollbar-width: none;
+  overscroll-behavior-x: contain; border-radius: 10px; }
+.pens::-webkit-scrollbar { display: none; }
+.pens .tool { flex: none; min-width: 40px; padding: 0 4px; }
+.sample { display: inline-flex; }
+
+/* lasso selection bar: colour buttons and icon buttons; scrolls sideways if it must */
+.selbar { max-width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: none; box-sizing: border-box; }
+.selbar button { flex: none; padding: 0 8px; }
+.selbar .quick { display: inline-flex; gap: 2px; }
+.sw { width: 36px; height: 36px; min-height: 36px !important; padding: 0 !important; border-radius: 50% !important; flex: none;
+  border: 0; background: var(--c) !important; box-shadow: inset 0 0 0 1px #0003; }
+.selbar .sw { width: 32px; height: 32px; min-height: 32px !important; margin: 0 2px; }
+.sw.on { box-shadow: inset 0 0 0 1px #0003, 0 0 0 2px #fff, 0 0 0 4px var(--accent); }
+
+/* pen and selection style editor (a popover) */
+.menu.editor { width: 324px; min-width: 0; overflow-y: auto; gap: 4px; padding: 10px 12px; box-sizing: border-box; }
+.editor .ed-head { display: flex; align-items: center; gap: 4px; }
+.editor .ed-head b { flex: 1; }
+.editor .ed-head .kind { min-height: 36px; padding: 0 10px; font-size: 14px; }
+.editor .kind.on, .editor .line.on { background: #dfe7fb; color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.editor .preview { height: 30px; display: flex; align-items: center; justify-content: center; }
+.editor .ed-label { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.editor .swatches { display: grid; grid-template-columns: repeat(8, 36px); gap: 2px; justify-content: space-between; }
+.editor input[type=range] { width: 100%; height: 36px; margin: 0; }
+.editor .hue { accent-color: #888; background: linear-gradient(90deg, red, #ff0, lime, cyan, blue, #f0f, red); border-radius: 18px; height: 16px; margin: 8px 0; -webkit-appearance: none; appearance: none; }
+.editor .light { background: linear-gradient(90deg, #222, #888, #eee); border-radius: 18px; height: 16px; margin: 8px 0; -webkit-appearance: none; appearance: none; }
+.editor .hue::-webkit-slider-thumb, .editor .light::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px #0006; }
+.editor .lines { display: flex; gap: 2px; }
+.editor .lines .line { flex: 1; justify-content: center; padding: 0; }
+.editor .ed-del { color: #d92d20; justify-content: center !important; margin-top: 6px; }
+.toolbar .tool.add { min-width: 34px; padding: 0 2px; color: var(--muted); }
+.selbar .count { white-space: nowrap; }
