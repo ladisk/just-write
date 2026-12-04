@@ -1,4 +1,4 @@
-// The help page (More > Help): every toolbar button with its name and what it does, and the
+// The help page (More > Help in a note, Settings > Help in the list): every toolbar button with its name and what it does, and the
 // gestures, in plain words. A solid page over the note, loaded on first use.
 
 import { h, icon } from './ui.ts';
@@ -16,6 +16,11 @@ const TOOLS: [string, string, string][] = [
   ['hand', 'Draw with finger', 'On phones: when pressed, one finger draws and two fingers move the page. On every screen it is also in the More menu.'],
   ['more', 'More', 'Paste, images, pages, background, view, palette, PDF export, this help.'],
   ['follow', 'Follow', 'Shows what the screen that moved last shows, for example the iPad on a projector.'],
+];
+
+const LIST: [string, string, string][] = [
+  ['gear', 'Settings', 'On the list of notes. Settings of this device: pens, "Draw with finger", the floating palette, dimming, this help and the version with "Check for update". The note\'s More menu has the same switches.'],
+  ['more', 'Note actions', 'The \u22ef button on a note in the list: rename, move to a folder, delete, A4 pages or infinite canvas, background, and PDF export. Export first fetches the latest changes from the server.'],
 ];
 
 const GESTURES: [string, string][] = [
@@ -39,6 +44,8 @@ export function openHelp() {
       h('h3', {}, 'Buttons'),
       h('dl', {}, ...TOOLS.flatMap(([ic, name, text]) => [
         h('dt', {}, icon(ic), name), h('dd', {}, text)])),
+      h('h3', {}, 'Notes list'),
+      h('dl', {}, ...LIST.flatMap(([ic, name, text]) => [h('dt', {}, icon(ic), name), h('dd', {}, text)])),
       h('h3', {}, 'Gestures'),
       h('dl', {}, ...GESTURES.flatMap(([name, text]) => [h('dt', {}, name), h('dd', {}, text)])),
       h('p', { class: 'help-foot' }, 'Selected items get their own bar: colours, width and line, copy, cut, duplicate, pin, mirror and delete. Hold any of its buttons to see its name.')));

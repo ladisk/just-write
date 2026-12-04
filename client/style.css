@@ -227,3 +227,10 @@ ul.notes li.footer .version-row { flex: 1; }
   .toolbar .dot { margin: 0 4px; }
   .pens-wrap { min-width: 64px; }
 }
+
+/* settings menu and note menu of the notes list */
+.menu { max-width: calc(100vw - 12px); box-sizing: border-box; }
+.menu.settings { width: 320px; }
+.menu.pensmenu { width: 300px; }
+.menu .menu-head.nt { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.menu.pensmenu button .sample { flex: none; }

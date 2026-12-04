@@ -2,13 +2,14 @@
 // the recently edited notes, the trash, select mode (move or delete several notes), and the
 // whiteboard. The open folder or view is in the URL (#f=VD/vaja 1, #v=recent, #v=trash), so the
 // back button goes up again. The trash, select mode, the sort menu and the move and delete dialogs
-// are in list-more.ts, loaded on first use.
+// are in list-more.ts, the Settings menu in list-settings.ts and the menu of a note row in
+// list-note.ts, each loaded on first use.
 
 import { WHITEBOARD, fold, type NoteMeta } from '../shared/ops.ts';
 import * as db from './db.ts';
 import { knownFolders, type Sync } from './sync.ts';
 import { versionRow } from './update.ts';
-import { alertBox, ask, h, icon, statusDot } from './ui.ts';
+import { alertBox, ask, h, icon, menuClosedBy, statusDot } from './ui.ts';
 import type * as More from './list-more.ts';
 
 export const fmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -97,6 +98,9 @@ export function renderList(root: HTMLElement, sync: Sync, loc: ListLoc, openNote
   const search = h('input', { type: 'search', class: 'search', placeholder: 'Search all notes', 'aria-label': 'Search notes',
     enterkeyhint: 'search', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' }) as HTMLInputElement;
   search.addEventListener('input', () => { query = search.value; draw(); });
+  const gearBtn: HTMLElement = h('button', { class: 'tbtn', 'aria-label': 'Settings', title: 'Settings',
+    onclick: () => { if (!menuClosedBy(gearBtn)) import('./list-settings.ts').then(m => m.openSettings(gearBtn)); } },
+    icon('gear'), h('span', { class: 'label' }, 'Settings'));
   const sortBtn: HTMLElement = h('button', { class: 'tbtn', 'aria-label': 'Sort', title: 'Sort', onclick: withMore(m => m.sortMenu(sortBtn, ctx)) },
     icon('sort'), h('span', { class: 'label' }, 'Sort'));
   const viewBtn = (v: 'recent' | 'trash', label: string, ic: string) =>
@@ -119,7 +123,7 @@ export function renderList(root: HTMLElement, sync: Sync, loc: ListLoc, openNote
       h('button', { class: 'secondary', onclick: createFolder }, '+ Folder'),
       h('button', { class: 'primary', onclick: create }, '+ New note')),
     h('div', { class: 'bar listtools' }, h('span', { class: 'search-wrap' }, icon('search'), search),
-      sortBtn, viewBtn('recent', 'Recent', 'clock'), viewBtn('trash', 'Trash', 'trash'), selectBtn),
+      sortBtn, viewBtn('recent', 'Recent', 'clock'), viewBtn('trash', 'Trash', 'trash'), selectBtn, gearBtn),
     list);
 
   // ---------- rows ----------
@@ -191,20 +195,13 @@ export function renderList(root: HTMLElement, sync: Sync, loc: ListLoc, openNote
     const info = h('span', { class: 'date' }, (where ? showFolder(n.folder) + ' · ' : '') + fmt.format(n.changed));
     const title = h('span', { class: 'title' }, n.title);
     if (selecting && sel) return sel.row(n, title, info);
-    const rename = async () => {
-      const t = await ask('Rename note', n.title);
-      if (t && t !== n.title) {
-        await db.putNotes([{ ...n, title: t }]);
-        await sync.saveMeta({ note: n.id, title: t });
-        draw();
-      }
-    };
-    return h('li', {},
-      h('button', { class: 'open', onclick: () => openNote(n.id) }, title, info),
-      h('button', { class: 'icon', title: 'Move to folder', 'aria-label': 'Move to folder', onclick: withMore(m => m.moveNote(ctx, n, folders)) }, icon('move')),
-      h('button', { class: 'icon', title: 'Rename', 'aria-label': 'Rename', onclick: rename }, icon('pencil')),
-      h('button', { class: 'icon', title: 'Delete', 'aria-label': 'Delete', onclick: withMore(m => m.deleteNote(ctx, n)) }, icon('trash')));
+    const actions: HTMLElement = h('button', { class: 'icon', title: 'Note actions', 'aria-label': 'Note actions',
+      onclick: () => { if (!menuClosedBy(actions)) import('./list-note.ts').then(m => m.noteMenu(actions, ctx, n, folders)); } }, icon('more'));
+    return h('li', {}, h('button', { class: 'open', onclick: () => openNote(n.id) }, title, info), actions);
   }
   draw();
-  return { refresh: draw };
+  // names of the icon buttons on long press (press-name.ts), once the list is on screen
+  let press: { destroy(): void } | undefined, left = false;
+  requestAnimationFrame(() => import('./press-name.ts').then(m => { if (!left) press = m.initPressNames(); }));
+  return { refresh: draw, destroy() { left = true; press?.destroy(); } };
 }
