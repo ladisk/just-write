@@ -129,3 +129,48 @@ test('toolbar fits 8 pens at iPad portrait; title, paste and Follow in the More 
   await A.page.locator('.toolbar').screenshot({ path: `${SHOTS}/toolbar-1366.png` });
   expect(errors).toEqual([]);
 });
+
+test('shape button: a tap picks the last shape, a long press or a second tap opens the menu', async () => {
+  const p = A.page, btn = p.getByRole('button', { name: 'Shapes' });
+  const tool = () => p.evaluate(() => document.querySelector('.toolbar .tool.on')?.getAttribute('data-tool'));
+  const shapeIcon = () => btn.locator('svg').innerHTML();
+  await p.getByRole('button', { name: 'Lasso' }).click();
+  await btn.click();                                    // one tap: the shape tool, no menu
+  await expect(p.locator('.menu')).toHaveCount(0);
+  expect(await tool()).toBe('shape');
+  await btn.click();                                    // tap on the active button: the menu
+  await expect(p.locator('.menu').getByRole('button', { name: 'Rectangle' })).toBeVisible();
+  await p.locator('.menu').getByRole('button', { name: 'Rectangle' }).click();
+  const rectIcon = await shapeIcon();
+  expect(rectIcon).toContain('<rect');
+  // another tool, then one tap: the rectangle again
+  await p.getByRole('button', { name: 'Lasso' }).click();
+  await btn.click();
+  await expect(p.locator('.menu')).toHaveCount(0);
+  await p.mouse.move(500, 400); await p.mouse.down(); await p.mouse.move(650, 500, { steps: 4 }); await p.mouse.up();
+  await expect.poll(() => jw(p, 'window.__jw.state.visible().length')).toBe(1);
+  expect((await jw(p, 'window.__jw.state.visible()[0].stroke.p')).length).toBe(10);   // a rectangle
+  // long press with a finger (touch) while another tool is on: the menu, and the release is no tap
+  await p.getByRole('button', { name: 'Lasso' }).click();
+  const r = (await btn.boundingBox())!;
+  const cdp = await p.context().newCDPSession(p);
+  const pt = [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt });
+  await p.waitForTimeout(550);
+  await expect(p.locator('.menu').getByRole('button', { name: 'Arrow' })).toBeVisible();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await p.waitForTimeout(100);
+  await expect(p.locator('.menu')).toBeVisible();       // still open: the release did not tap
+  expect(await tool()).toBe('lasso');
+  await p.locator('.menu').getByRole('button', { name: 'Arrow' }).click();
+  expect(await tool()).toBe('shape');
+  expect(await shapeIcon()).not.toBe(rectIcon);
+  // remembered per device, after a reload
+  await p.reload();
+  expect(await p.evaluate(() => localStorage.getItem('jw-shape'))).toBe('arrow');
+  await btn.click();
+  expect(await tool()).toBe('shape');
+  await p.mouse.move(500, 600); await p.mouse.down(); await p.mouse.move(650, 650, { steps: 4 }); await p.mouse.up();
+  await expect.poll(() => jw(p, 'window.__jw.state.visible().length')).toBe(2);
+  expect(errors).toEqual([]);
+});

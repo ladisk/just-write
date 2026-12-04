@@ -118,7 +118,8 @@ test('lasso selects, moves, recolours and deletes; the other device follows', as
 });
 
 test('shapes are saved as strokes', async () => {
-  await A.page.getByRole('button', { name: 'Shapes' }).click();
+  await A.page.getByRole('button', { name: 'Shapes' }).click();   // picks the last shape
+  await A.page.getByRole('button', { name: 'Shapes' }).click();   // a second tap opens the menu
   await A.page.getByRole('button', { name: 'Rectangle' }).click();
   await A.page.mouse.move(600, 300); await A.page.mouse.down();
   await A.page.mouse.move(800, 420, { steps: 5 }); await A.page.mouse.up();

@@ -32,7 +32,9 @@ const LOCKS = { zoom: 'jw-zoom-lock', pan: 'jw-pan-lock' } as const;
 
 
 let toolKind: ToolKind = 'pen';
-let shapeKind: ShapeKind = 'line';
+/** The last used shape, per device: one tap on the shape button picks it again. */
+let shapeKind: ShapeKind = (SHAPES as string[]).includes(localStorage.getItem('jw-shape') ?? '') ? localStorage.getItem('jw-shape') as ShapeKind : 'line';
+const LONG_PRESS = 400;
 const SHAPE_NAMES: Record<ShapeKind, string> = { line: 'Line', arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Circle or ellipse' };
 
 export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, back: () => void) {
@@ -344,13 +346,27 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       b.classList.toggle('on', b.dataset.preset === activeId && b.dataset.tool === toolKind);
     shapeBtn.replaceChildren(icon(shapeKind));
   };
+  // Shapes: a tap picks the last used shape; a long press, or a tap while a shape is the tool,
+  // opens the menu of shapes. A long press does not also count as a tap.
+  const shapeMenu = (b: HTMLElement) => popMenu(b, SHAPES.map(k => {
+    const it = h('button', { 'aria-label': SHAPE_NAMES[k], class: k === shapeKind ? 'on' : '' }, icon(k), SHAPE_NAMES[k]);
+    it.addEventListener('click', () => { shapeKind = k; localStorage.setItem('jw-shape', k); setTool(k); });
+    return it;
+  }));
+  let pressTimer = 0, pressed = false;
   const shapeBtn = toolBtn('shape', 'Shapes', icon(shapeKind), b => {
-    popMenu(b, SHAPES.map(k => {
-      const it = h('button', { 'aria-label': SHAPE_NAMES[k], class: k === shapeKind ? 'on' : '' }, icon(k), SHAPE_NAMES[k]);
-      it.addEventListener('click', () => { shapeKind = k; setTool(k); });
-      return it;
-    }));
+    if (pressed) { pressed = false; return; }
+    if (menuClosedBy(b)) return;   // this tap closed the open menu
+    if ((SHAPES as string[]).includes(toolKind)) shapeMenu(b);
+    else setTool(shapeKind);
   });
+  shapeBtn.addEventListener('pointerdown', () => {
+    pressed = false; clearTimeout(pressTimer);
+    pressTimer = window.setTimeout(() => { pressed = true; shapeMenu(shapeBtn); }, LONG_PRESS);
+  });
+  for (const t of ['pointerup', 'pointercancel', 'pointerleave'])
+    shapeBtn.addEventListener(t, () => clearTimeout(pressTimer));
+  shapeBtn.addEventListener('contextmenu', e => e.preventDefault());
   const moreBtn = h('button', { class: 'tool', title: 'Pages, view and export', 'aria-label': 'More' }, icon('more'));
   moreBtn.addEventListener('click', async () => {
     if (menuClosedBy(moreBtn)) return;
