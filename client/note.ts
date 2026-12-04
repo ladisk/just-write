@@ -597,17 +597,17 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   const laserBtn = toolBtn('laser', 'Laser pointer', icon('laser'));
   const undoBtn = h('button', { class: 'tool', title: 'Undo', 'aria-label': 'Undo', onclick: undo }, icon('undo'));
   const redoBtn = h('button', { class: 'tool', title: 'Redo', 'aria-label': 'Redo', onclick: redo }, icon('redo'));
-  const sep1 = h('span', { class: 'sep' }), sep2 = h('span', { class: 'sep' });
+  const sep0 = h('span', { class: 'sep' }), sep1 = h('span', { class: 'sep' }), sep2 = h('span', { class: 'sep' });
   const bar = h('header', { class: 'bar toolbar' },
     h('button', { class: 'tool', title: 'Notes', 'aria-label': 'Back to notes', onclick: back }, icon('back')),
-    h('span', { class: 'pens-wrap' }, strip), addBtn, h('span', { class: 'grow' }),
+    h('span', { class: 'grow' }), h('span', { class: 'pens-wrap' }, strip), addBtn, sep0,   // the pens on the right, by the tools
     eraserBtn, lassoBtn, shapeBtn, laserBtn, sep1, undoBtn, redoBtn,
     ...(phone ? [fingerBtn] : []),
     moreBtn, sep2, followBtn, dot);
   bar.style.height = TOOLBAR_H + 'px';
   // A narrow screen: the buttons that do not fit are hidden, least needed first, and shown as a
   // row at the top of the More menu. Back, the pens, More and Follow always stay.
-  const FOLD: HTMLElement[] = [laserBtn, redoBtn, shapeBtn, lassoBtn, eraserBtn, undoBtn, sep1, addBtn, sep2];
+  const FOLD: HTMLElement[] = [laserBtn, redoBtn, shapeBtn, lassoBtn, eraserBtn, undoBtn, sep1, addBtn, sep0, sep2];
   let folded: HTMLElement[] = [];
   function fitBar() {
     for (const b of FOLD) b.hidden = false;
