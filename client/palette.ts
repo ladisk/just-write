@@ -184,42 +184,47 @@ export function initPalette(host: PaletteHost) {
     /** The tool or the settings changed. */
     refresh() { build(); place(); },
     /**
-     * A stroke ended at screen point (sx, sy): with "follow my writing", the palette keeps its
-     * column and glides to the stroke's height when the stroke ends more than `dist` px above or
-     * below it.
+     * A stroke ended at screen point (sx, sy). With "follow my hand", distances count from the
+     * palette's edge (its open ring), not its centre. It moves when the stroke ends more than
+     * `radius` from the edge, on or right next to the palette, or on the far side of it (the palette
+     * would then be on the writing hand's side). It lands `dist` from the stroke end, edge to hand,
+     * in the direction it was, but never on the writing hand's side.
      */
     strokeEnd(sx: number, sy: number) {
       const st = host.settings();
       if (!st.on) return;
       if (open && !st.keep) { open = false; build(); }
-      if (!st.follow || Math.hypot(sx - x, sy - y) <= st.radius) return;
-      // to `dist` from the stroke end, in the direction the palette was (straight up if it was on the end)
+      if (!st.follow) return;
+      const E = extent(host.items().length), d = Math.hypot(sx - x, sy - y);
+      const handSide = st.hand === 'right' ? x > sx : x < sx;
+      if (d - E <= st.radius && d >= E + 20 && !handSide) return;
       let ux = x - sx, uy = y - sy;
       const n = Math.hypot(ux, uy);
       if (n) { ux /= n; uy /= n; } else { ux = 0; uy = -1; }
       // never on the writing hand's side: left of a right hand, right of a left hand
       if (st.hand === 'right' ? ux > 0 : ux < 0) ux = -ux;
-      x = sx + ux * st.dist; y = sy + uy * st.dist;
+      x = sx + ux * (st.dist + E); y = sy + uy * (st.dist + E);
       el.classList.add('glide');
       place(); savePos(); moves++;
       clearTimeout(glideTimer);
       glideTimer = window.setTimeout(() => el.classList.remove('glide'), GLIDE_MS + 50);
     },
     /**
-     * Shows the two follow circles around the button while a slider moves, and for 1.2 s after:
-     * the circle of influence and the distance from the hand (dashed outlines with their values).
+     * Shows the two follow circles around the palette while a slider moves, and for 1.2 s after:
+     * the circle of influence and the distance from the hand, both counted from the palette's edge.
      */
     preview() {
       const st = host.settings();
       if (!st.on) return;
-      const R = Math.max(st.radius, st.dist);
+      const E = extent(host.items().length), R = E + Math.max(st.radius, st.dist);
       const l = Math.max(0, x - R), t = Math.max(0, y - R), r = Math.min(innerWidth, x + R), b = Math.min(innerHeight, y + R);
       if (!pv) { pv = h('div', { class: 'pal-preview', 'data-testid': 'pal-preview' }); document.body.append(pv); }
       const ring = (cls: string, v: number, a: number) => {
         const c = h('div', { class: 'ring ' + cls, 'data-testid': 'pal-preview-' + (cls === 'r' ? 'radius' : 'dist') }, h('span', {}, v + ' px'));
-        c.style.cssText = `width:${2 * v}px;height:${2 * v}px;left:${x - v - l}px;top:${y - v - t}px`;
+        const w = E + v;   // counted from the palette's edge
+        c.style.cssText = `width:${2 * w}px;height:${2 * w}px;left:${x - w - l}px;top:${y - w - t}px`;
         const s = c.firstElementChild as HTMLElement, rad = a * Math.PI / 180;
-        s.style.left = v + v * Math.cos(rad) + 'px'; s.style.top = v + v * Math.sin(rad) + 'px';
+        s.style.left = w + w * Math.cos(rad) + 'px'; s.style.top = w + w * Math.sin(rad) + 'px';
         return c;
       };
       pv.style.cssText = `left:${l}px;top:${t}px;width:${r - l}px;height:${b - t}px`;
@@ -229,7 +234,7 @@ export function initPalette(host: PaletteHost) {
     },
     destroy() { removeEventListener('resize', onResize); clearTimeout(glideTimer); clearTimeout(pvTimer); pv?.remove(); el.remove(); },
     /** For tests. */
-    debug: () => ({ open, x, y, moves }),
+    debug: () => ({ open, x, y, moves, edge: extent(host.items().length) }),
   };
 }
 

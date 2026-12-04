@@ -254,7 +254,7 @@ test('insert an image: shown, moved with the lasso, kept after reload, on the ot
   expect(errors).toEqual([]);
 });
 
-const pal = (p: Page) => jw(p, 'window.__jw.palette()') as Promise<{ open: boolean; x: number; y: number; moves: number } | null>;
+const pal = (p: Page) => jw(p, 'window.__jw.palette()') as Promise<{ open: boolean; x: number; y: number; moves: number; edge: number } | null>;
 
 test('floating palette: off by default, loaded when on, picks tools, follows the writing up and down', async ({ browser }) => {
   A = await device(browser, 'ipad');
@@ -279,10 +279,12 @@ test('floating palette: off by default, loaded when on, picks tools, follows the
   // the preview while a slider moves: dashed circles of the right size, gone after about 1.5 s
   await p.getByRole('slider', { name: 'Circle of influence' }).fill('300');
   await expect(p.getByTestId('pal-radius')).toHaveText('300 px');
-  expect((await p.getByTestId('pal-preview-radius').boundingBox())!.width).toBe(600);
-  expect((await p.getByTestId('pal-preview-dist').boundingBox())!.width).toBe(360);
+  // both circles count from the palette's edge (its open ring), not its centre
+  const E0 = (await pal(p))!.edge;
+  expect((await p.getByTestId('pal-preview-radius').boundingBox())!.width).toBeCloseTo(2 * (E0 + 300), 0);
+  expect((await p.getByTestId('pal-preview-dist').boundingBox())!.width).toBeCloseTo(2 * (E0 + 180), 0);
   await p.getByRole('slider', { name: 'Distance from hand' }).fill('100');
-  expect((await p.getByTestId('pal-preview-dist').boundingBox())!.width).toBe(200);
+  expect((await p.getByTestId('pal-preview-dist').boundingBox())!.width).toBeCloseTo(2 * (E0 + 100), 0);
   await expect(p.getByTestId('pal-preview')).toHaveCount(0, { timeout: 2500 });
   await p.getByRole('slider', { name: 'Circle of influence' }).fill('250');
   await p.getByRole('slider', { name: 'Distance from hand' }).fill('180');
@@ -313,20 +315,21 @@ test('floating palette: off by default, loaded when on, picks tools, follows the
   expect(await visible(p)).toBe(n0);
   expect(JSON.parse(await p.evaluate(() => localStorage.getItem('jw-palette-pos')!)).landscape).toEqual({ x: Math.round(at.x), y: Math.round(at.y) });
 
-  // a stroke ending inside the circle of influence (250 px): the palette stays
-  await draw(p, at.x - 60, at.y + 100);
+  // a stroke ending right of the palette, within 250 px of its edge: the palette stays
+  await draw(p, at.x + 104, at.y + 50);
   await expect.poll(() => visible(p)).toBe(n0 + 1);
   expect((await pal(p))!.moves).toBe(0);
-  // outside it: it lands 180 px from the stroke end, on the side it was
+  // outside it: it lands 180 px (edge to hand) from the stroke end, on the side it was
   const sx = at.x + 100, sy = at.y - 450, e = [sx + 96, sy + Math.sin(12) * 10];
   await draw(p, sx, sy);
   await expect.poll(() => visible(p)).toBe(n0 + 2);
   const after = (await pal(p))!;
   expect(after.moves).toBe(1);
   const want = [at.x - e[0], at.y - e[1]], len = Math.hypot(want[0], want[1]);
-  expect(Math.abs(Math.hypot(after.x - e[0], after.y - e[1]) - 180)).toBeLessThan(4);
-  expect(Math.abs((after.x - e[0]) / 180 - want[0] / len)).toBeLessThan(0.03);
-  expect(Math.abs((after.y - e[1]) / 180 - want[1] / len)).toBeLessThan(0.03);
+  const D = 180 + after.edge;
+  expect(Math.abs(Math.hypot(after.x - e[0], after.y - e[1]) - D)).toBeLessThan(4);
+  expect(Math.abs((after.x - e[0]) / D - want[0] / len)).toBeLessThan(0.03);
+  expect(Math.abs((after.y - e[1]) / D - want[1] / len)).toBeLessThan(0.03);
   await p.waitForTimeout(500);   // the glide
   const end = (await hub.boundingBox())!;
   expect(Math.abs(end.x + 26 - after.x)).toBeLessThan(2);
@@ -336,6 +339,17 @@ test('floating palette: off by default, loaded when on, picks tools, follows the
   const after2 = (await pal(p))!;
   expect(after2.moves).toBe(2);
   expect(after2.x).toBeLessThan(196);
+  await p.waitForTimeout(500);
+  // writing close to the palette but left of it: it moves to the left of the hand
+  const b1 = (await hub.boundingBox())!;
+  await p.mouse.move(b1.x + 26, b1.y + 26); await p.mouse.down();
+  await p.mouse.move(800, 500, { steps: 6 }); await p.mouse.up();
+  const at3 = (await pal(p))!;
+  await draw(p, at3.x - at3.edge - 150, at3.y);   // ends about 54 px left of the edge
+  await expect.poll(() => visible(p)).toBe(n0 + 4);
+  const after3 = (await pal(p))!;
+  expect(after3.moves).toBe(3);
+  expect(after3.x).toBeLessThan(at3.x - at3.edge - 54 - after3.edge);
   await p.waitForTimeout(500);
 
   // switched off: gone

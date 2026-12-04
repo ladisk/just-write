@@ -76,12 +76,14 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   the current pen, or of the selection. Saved palettes keep their items. It stays open after a pick unless "Keep open" is switched off. The top bar
   keeps all tools. Drag the button to move it; the place is kept per device and per
   screen orientation.
-- "Follow my hand" (off by default): when a stroke ends outside the "circle of influence"
-  around the button (100 to 600 px, default 250), the palette glides (0.3 s) to "distance from
-  hand" (80 to 400 px, default 180) from the stroke end, on the side of the hand where it was.
-  Two sliders set the sizes; while one moves, two dashed circles show them around the button.
-  It never lands on the writing hand's side: left of the hand for a right-handed writer, right
-  of it for a left-handed one (a Left-handed / Right-handed choice, default right).
+- "Follow my hand" (off by default). Distances count from the palette's edge (its open ring),
+  not its centre. The palette moves when a stroke ends more than the "circle of influence"
+  (100 to 600 px, default 250) from its edge, on or right next to it, or on its far side (so it
+  would be on the writing hand's side). It glides (0.3 s) to "distance from hand" (80 to 400 px,
+  default 180, edge to hand) from the stroke end, in the direction it was, but never on the
+  writing hand's side: left of the hand for a right-handed writer, right of it for a left-handed
+  one (a Left-handed / Right-handed choice, default right). Two sliders set the sizes; while one
+  moves, two dashed circles show them around the palette.
 - Taps on the palette never draw.
 
 ## Later
