@@ -245,14 +245,16 @@ test('page kinds: lined, grid, dots, infinite canvas; stored in the meta', async
   await expect.poll(() => visible(p)).toBe(4);
   for (const bg of ['Lined', 'Grid', 'Dots']) {
     await p.getByRole('button', { name: 'More' }).click();
-    await p.getByRole('button', { name: 'Background…' }).click();
+    await p.getByRole('button', { name: 'Page style…' }).click();
     await p.locator('.menu button', { hasText: bg }).click();
     await p.getByTestId('status').click();   // closes the menu
     await p.waitForTimeout(150);
     await p.screenshot({ path: `${SHOTS}/page-${bg.toLowerCase()}.png` });
   }
   await p.getByRole('button', { name: 'More' }).click();
+  await p.getByRole('button', { name: 'Page style…' }).click();
   await p.locator('.menu button', { hasText: 'Infinite canvas' }).click();
+  await p.getByTestId('status').click();   // closes the menu
   await expect.poll(() => jw(p, 'window.__jw.ink().pages')).toBe(0);
   await p.mouse.move(600, 600);
   for (let i = 0; i < 10; i++) await p.mouse.wheel(-200, 0);   // sideways works on an infinite canvas
@@ -264,11 +266,13 @@ test('page kinds: lined, grid, dots, infinite canvas; stored in the meta', async
   await p.reload();
   await expect.poll(() => jw(p, 'window.__jw.ink().pages')).toBe(0);
   await p.getByRole('button', { name: 'More' }).click();
-  await p.getByRole('button', { name: 'Background…' }).click();
+  await p.getByRole('button', { name: 'Page style…' }).click();
   await expect(p.locator('.menu button', { hasText: 'Dots' })).toHaveAttribute('aria-pressed', 'true');
   await p.getByTestId('status').click();
   await p.getByRole('button', { name: 'More' }).click();
+  await p.getByRole('button', { name: 'Page style…' }).click();
   await p.locator('.menu button', { hasText: 'A4 pages' }).click();
+  await p.getByTestId('status').click();   // closes the menu
   await expect.poll(() => jw(B.page, 'window.__jw.ink().pages')).toBe(2);
   expect(errors).toEqual([]);
 });

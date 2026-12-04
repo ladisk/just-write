@@ -113,14 +113,14 @@ test('toolbar fits 8 pens at iPad portrait; title, paste and Follow in the More 
   // the More menu: title (tap to rename), paste, follow
   await P.page.getByRole('button', { name: 'More' }).click();
   await expect(P.page.locator('.menu').getByRole('button', { name: 'Paste' })).toBeDisabled();
-  await expect(P.page.locator('.menu').getByRole('switch', { name: 'Follow', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(P.page.locator('.menu').getByRole('switch', { name: 'Follow (others see my view)' })).toHaveAttribute('aria-checked', 'true');
   await P.page.screenshot({ path: `${SHOTS}/more-menu-820.png` });
   await P.page.getByTestId('title').click();
   await P.page.getByRole('textbox').fill('Toolbar test');
   await P.page.getByRole('button', { name: 'OK', exact: true }).click();
   await P.page.getByRole('button', { name: 'More' }).click();
   await expect(P.page.getByTestId('title')).toHaveText('Toolbar test');
-  await P.page.locator('.menu').getByRole('switch', { name: 'Follow', exact: true }).click();
+  await P.page.locator('.menu').getByRole('switch', { name: 'Follow (others see my view)' }).click();
   await expect(P.page.getByTestId('follow')).toHaveAttribute('aria-pressed', 'false');
   await P.page.getByTestId('follow').click();
   await expect(P.page.getByTestId('follow')).toHaveAttribute('aria-pressed', 'true');
@@ -195,6 +195,7 @@ test('follower: the dimmed area outside the followed view can be switched off', 
   await B.page.waitForTimeout(300);
   const dimmed = await px();
   await B.page.getByRole('button', { name: 'More' }).click();
+  await B.page.getByTestId('settings-menu').click();
   const sw = B.page.getByRole('switch', { name: 'Dim outside the followed view' });
   await expect(sw).toHaveAttribute('aria-checked', 'true');   // on by default
   await B.page.screenshot({ path: `${SHOTS}/follower-dim-on.png` });
@@ -238,7 +239,9 @@ test('reset view: fit width with the page top in view, also with zoom locked; in
   await p.getByRole('switch', { name: 'Lock zoom' }).click();
 
   // infinite canvas: back to the opening zoom, centred, at the same height (the menu is still open)
+  await p.getByRole('button', { name: 'Page style…' }).click();
   await p.getByRole('button', { name: 'Infinite canvas' }).click();
+  await p.getByTestId('status').click();   // closes the menu
   await p.keyboard.down('Control'); await p.mouse.wheel(0, -150); await p.keyboard.up('Control');
   await p.waitForTimeout(250);
   await p.mouse.wheel(150, 0);
@@ -252,7 +255,9 @@ test('reset view: fit width with the page top in view, also with zoom locked; in
   expect(v2.ox).toBeCloseTo((v2.W - 595 * s0) / 2, 0);
   expect((57 - v2.oy) / v2.s).toBeCloseTo(yTop, 0);
   await p.getByRole('button', { name: 'More' }).click();
+  await p.getByRole('button', { name: 'Page style…' }).click();
   await p.getByRole('button', { name: 'A4 pages' }).click();
+  await p.getByTestId('status').click();   // closes the menu
   expect(errors).toEqual([]);
 });
 
@@ -295,6 +300,54 @@ test('Fit width fits unless the view is fit already; only then back', async ({ b
   expect(errors).toEqual([]);
 });
 
+for (const [w, h] of [[412, 915], [820, 1180], [1366, 1024], [360, 740]])
+  test(`More has four groups; Settings opens the device settings; row buttons fit at ${w}x${h}`, async ({ browser }) => {
+  {
+    const P = await device(browser, 'ipad', { width: w, height: h });
+    const p = P.page;
+    await p.goto(BASE + noteHash);
+    await p.getByRole('button', { name: 'More' }).click();
+    const menu = p.locator('.menu');
+    await expect(menu.getByTestId('group-add')).toHaveText('Add');
+    await expect(menu.getByTestId('group-view')).toHaveText('View');
+    for (const n of ['Paste', 'Insert image', 'Pin area', 'Fit width', 'Reset view']) await expect(menu.getByRole('button', { name: n })).toBeVisible();
+    for (const n of ['Lock zoom', 'Scroll up and down only']) await expect(menu.getByRole('switch', { name: n })).toBeVisible();
+    for (const n of ['Page…', 'Page style…', 'Export PDF', 'Settings…']) await expect(menu.getByRole('button', { name: n })).toBeVisible();
+    for (const n of ['Draw with finger', 'Dim outside the followed view', 'Palette…', 'Help']) await expect(menu.getByRole('button', { name: n })).toHaveCount(0);
+    // every row button fits inside the menu
+    const box = await menu.boundingBox();
+    for (const b of await menu.locator('.row.grid .rb').all()) {
+      const r = (await b.boundingBox())!;
+      expect(r.x).toBeGreaterThanOrEqual(box!.x); expect(r.x + r.width).toBeLessThanOrEqual(box!.x + box!.width + 1);
+    }
+    expect(box!.x + box!.width).toBeLessThanOrEqual(w);
+    if (w !== 360) await p.screenshot({ path: `${SHOTS}/more-${w}x${h}.png` });
+    if (w === 820) {
+      // a long press on a row button shows its name and does not press it
+      const rb = (await menu.getByRole('switch', { name: 'Lock zoom' }).boundingBox())!;
+      await p.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2); await p.mouse.down(); await p.waitForTimeout(700);
+      await expect(p.getByTestId('press-name')).toHaveText('Lock zoom');
+      await p.mouse.up();
+      await expect(menu.getByRole('switch', { name: 'Lock zoom' })).toHaveAttribute('aria-checked', 'false');
+      await menu.getByTestId('pagestyle-menu').click();
+      await expect(p.getByRole('button', { name: 'A4 pages' })).toBeVisible();
+      await expect(p.getByRole('button', { name: 'Lined' })).toBeVisible();
+      await p.screenshot({ path: `${SHOTS}/more-pagestyle-820x1180.png` });
+      await p.getByTestId('status').click();
+      await p.getByRole('button', { name: 'More' }).click();
+      await p.getByTestId('settings-menu').click();
+      await expect(p.getByRole('switch', { name: 'Draw with finger' })).toBeVisible();
+      await p.screenshot({ path: `${SHOTS}/more-settings-820x1180.png` });
+      // pens edited here show in the toolbar at once
+      const n0 = await p.getByTestId('pens').locator('.pen').count();
+      await p.getByTestId('pens-menu').click();
+      await p.getByRole('button', { name: 'Add pen' }).first().click();
+      await expect(p.getByTestId('pens').locator('.pen')).toHaveCount(n0 + 1);
+    }
+    await P.ctx.close();
+  }
+});
+
 test('app version, check for update, reload; the new version chip waits for the pen', async ({ browser }) => {
   const U = await device(browser, 'ipad'), p = U.page;
   await expect.poll(() => p.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
@@ -304,6 +357,7 @@ test('app version, check for update, reload; the new version chip waits for the 
   await p.goto(BASE + noteHash);
   await expect(p.getByTestId('status')).toHaveClass(/synced/);
   await p.getByRole('button', { name: 'More' }).click();
+  await p.getByTestId('settings-menu').click();
   const check = p.locator('.menu .check-update');
   await expect(p.locator('.menu').getByTestId('version')).toHaveText(/^Version /);
   await check.click();

@@ -190,7 +190,7 @@ test('a switch in the More menu keeps the menu open and shows its new state', as
 test('line spacing and width of the background, on both devices', async () => {
   const p = A.page;
   await p.getByRole('button', { name: 'More' }).click();
-  await p.getByRole('button', { name: 'Background…' }).click();
+  await p.getByRole('button', { name: 'Page style…' }).click();
   await p.locator('.bgmenu').getByRole('button', { name: 'Lined' }).click();
   await expect(p.getByTestId('bg-gap')).toHaveText('24 pt');
   await expect(p.getByTestId('bg-w')).toHaveText('thin');
@@ -213,10 +213,14 @@ test('line spacing and width of the background, on both devices', async () => {
 test('infinite canvas hides the page actions; menus fit on an iPad in portrait', async ({ browser }) => {
   const p = A.page;
   await p.getByRole('button', { name: 'More' }).click();
+  await p.getByRole('button', { name: 'Page style…' }).click();
   await p.getByRole('button', { name: 'Infinite canvas' }).click();
+  await p.getByTestId('status').click();   // closes the menu
   await p.getByRole('button', { name: 'More' }).click();
   await expect(p.getByTestId('page-menu')).toHaveCount(0);
+  await p.getByRole('button', { name: 'Page style…' }).click();
   await p.getByRole('button', { name: 'A4 pages' }).click();
+  await p.getByTestId('status').click();   // closes the menu
 
   const P = await device(browser, 'laptop', { width: 820, height: 1180 });
   await P.page.locator('ul.notes li .open').first().click();
@@ -230,7 +234,7 @@ test('infinite canvas hides the page actions; menus fit on an iPad in portrait',
   await P.page.screenshot({ path: `${SHOTS}/note-page-menu-820x1180.png` });
   await P.page.getByTestId('status').click();
   await P.page.getByRole('button', { name: 'More' }).click();
-  await P.page.getByRole('button', { name: 'Background…' }).click();
+  await P.page.getByRole('button', { name: 'Page style…' }).click();
   const bb = await P.page.locator('.bgmenu').boundingBox();
   expect(bb!.x + bb!.width).toBeLessThanOrEqual(820);
   await P.page.screenshot({ path: `${SHOTS}/note-background-820x1180.png` });

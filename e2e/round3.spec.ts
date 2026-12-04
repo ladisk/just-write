@@ -269,6 +269,7 @@ test('floating palette: off by default, loaded when on, picks tools, moves by dr
   expect(scripts.some(u => /\/palette-[\w-]+\.js$/.test(u))).toBe(false);
 
   await p.getByRole('button', { name: 'More' }).click();
+  await p.getByTestId('settings-menu').click();
   await p.getByTestId('palette-menu').click();
   await p.getByRole('switch', { name: 'Floating palette' }).click();
   await expect(p.getByTestId('palette')).toHaveCount(1);
@@ -307,6 +308,7 @@ test('floating palette: off by default, loaded when on, picks tools, moves by dr
 
   // switched off: gone
   await p.getByRole('button', { name: 'More' }).click();
+  await p.getByTestId('settings-menu').click();
   await p.getByTestId('palette-menu').click();
   await p.getByRole('switch', { name: 'Floating palette' }).click();
   await expect(p.getByTestId('palette')).toHaveCount(0);
@@ -332,6 +334,7 @@ test('palette: more items (undo, redo, line, colour, follow), existing choices s
   await p.getByTestId('palette-hub').click();
   await expect(p.locator('.palette .it')).toHaveCount(2);
   await p.getByRole('button', { name: 'More' }).click();
+  await p.getByTestId('settings-menu').click();
   await p.getByTestId('palette-menu').click();
   // every choice has a visible name; the new ones are off
   await expect(p.getByRole('button', { name: 'In palette: Undo' })).toHaveText('Undo');
@@ -399,6 +402,7 @@ for (const [w, hh] of [[820, 1180], [1366, 1024], [412, 915]]) {
     const p = P.page;
     await newNote(p);
     await p.getByRole('button', { name: 'More' }).click();
+    await p.getByTestId('settings-menu').click();
     await p.getByTestId('palette-menu').click();
     await p.getByRole('switch', { name: 'Floating palette' }).click();
     await tickAll(p);
@@ -438,6 +442,7 @@ test('screens at 820x1180: pin, image selected, palette open, palette settings',
   await expect(p.getByTestId('pin')).toHaveCount(1);
   await p.screenshot({ path: `${SHOTS}/pin-820x1180.png` });
   await p.getByRole('button', { name: 'More' }).click();
+  await p.getByTestId('settings-menu').click();
   await p.getByTestId('palette-menu').click();
   await p.getByRole('switch', { name: 'Floating palette' }).click();
   const menu = (await p.locator('.palmenu').boundingBox())!;

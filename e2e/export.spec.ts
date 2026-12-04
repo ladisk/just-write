@@ -57,7 +57,7 @@ test('exports a note as a PDF download', async ({ browser }) => {
   await p.getByRole('textbox').fill('Export: test');
   await p.getByRole('button', { name: 'OK', exact: true }).click();
   await p.getByRole('button', { name: 'More' }).click();
-  await p.getByRole('button', { name: 'Background…' }).click();
+  await p.getByRole('button', { name: 'Page style…' }).click();
   await p.getByRole('button', { name: 'Lined' }).click();
   await p.getByTestId('status').click();   // closes the menu
 

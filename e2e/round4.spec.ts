@@ -56,7 +56,7 @@ test('no grey patches on the page during a fast fling on a slow phone', async ({
   const { ctx, page: p } = await device(browser, 'phone', { width: 820, height: 1180 }, { touch: true, dpr: 2, init: { 'jw-finger': 'off' } });
   await newNote(p);
   await p.getByRole('button', { name: 'More' }).click();
-  await p.getByRole('button', { name: 'Background…' }).click();
+  await p.getByRole('button', { name: 'Page style…' }).click();
   await p.locator('.menu button', { hasText: 'Lined' }).click();
   await p.getByTestId('status').click();   // closes the menu
   // ink all over the first page, then copies of it: tiles that take time to render
@@ -186,10 +186,11 @@ test('draw with a finger: on by default without a pen; a second finger cancels t
   expect(errors).toEqual([]);
 });
 
-test('the "Draw with finger" switch in the More menu', async ({ browser }) => {
+test('the "Draw with finger" switch in More > Settings', async ({ browser }) => {
   const { ctx, page: p } = await device(browser, 'ipad', { width: 820, height: 1180 }, { touch: true, init: { 'jw-pen-seen': '1' } });
   await newNote(p);
   await p.getByRole('button', { name: 'More' }).click();
+  await p.getByTestId('settings-menu').click();
   const sw = p.getByRole('switch', { name: 'Draw with finger' });
   await expect(sw).toHaveAttribute('aria-checked', 'false');
   await sw.click();
@@ -262,6 +263,7 @@ test('button names on long press, the help page and the first-open tip', async (
     expect((await jw(p, 'window.__jw.palette()')).open).toBe(false);
     // the help page
     await p.getByRole('button', { name: 'More' }).click();
+    await p.getByTestId('settings-menu').click();
     await p.getByTestId('help-menu').click();
     const help = p.getByTestId('help');
     await expect(help).toBeVisible();

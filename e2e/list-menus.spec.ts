@@ -109,6 +109,7 @@ test('Settings: finger switch, dim, palette and pens are the same settings as in
   await expect.poll(() => p.evaluate('window.__jw ? 1 : 0')).toBe(1);
   await expect(p.locator('.pens .pen')).toHaveCount(pensNow.length);
   await p.getByRole('button', { name: 'More' }).click();
+  await menu(p).getByTestId('settings-menu').click();
   await expect(menu(p).getByRole('switch', { name: 'Draw with finger' })).toHaveAttribute('aria-checked', 'true');
   await expect(menu(p).getByRole('switch', { name: 'Dim outside the followed view' })).toHaveAttribute('aria-checked', 'false');
   await menu(p).getByRole('button', { name: 'Palette…' }).click();
@@ -187,7 +188,7 @@ test('row menu: rename, page kind and background reach a second device live', as
   await expect.poll(async () => { const m = await stateOf(B.page, 'n2'); return [m.bg, m.bgGap, m.pages]; }).toEqual(['grid', 22, 'infinite']);
   // B's note view shows it: its Background menu has Grid on
   await B.page.getByRole('button', { name: 'More' }).click();
-  await menu(B.page).getByRole('button', { name: 'Background…' }).click();
+  await menu(B.page).getByRole('button', { name: 'Page style…' }).click();
   await expect(menu(B.page).getByRole('button', { name: 'Grid' })).toHaveAttribute('aria-pressed', 'true');
   await expect(menu(B.page).getByTestId('bg-gap')).toHaveText('22 pt');
   await B.page.getByTestId('status').click();
