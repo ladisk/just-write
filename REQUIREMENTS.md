@@ -109,6 +109,24 @@ Two styles, chosen in More > Settings > Palette > Style (kept per device): Float
   never draw. The double tap does nothing in this style and the floating button is not shown. The code
   is its own lazy chunk, loaded only while the palette is on in this style.
 
+## Devices, users and sharing (done)
+
+- Admin page, reachable only inside the Tailscale network: its own listener on 127.0.0.1
+  (ADMIN_PORT), exposed with `tailscale serve`. Devices (name, user, last seen, created; rename,
+  revoke at once), pairing codes, users and shares. It shows the Tailscale login when known.
+- Pairing instead of setup links: a one-time code (XXXX-XXXX, 8 symbols without look-alikes, valid
+  10 minutes) with a QR code of the app URL. The app without a key shows "Pair this device" (code and
+  a device name from the browser); `#pair=` in the URL fills in the code. At most 10 attempts per IP
+  per 10 minutes, and failures slow everyone down. Setup links keep working.
+- Optional users: one user stays the default with no visible change. Every device belongs to one
+  user; a user sees only their own notes and those shared with them. Existing data belongs to the
+  first user. Settings shows "Signed in as …" when there is more than one user.
+- Sharing a note or a folder (and everything below it, also later notes) with another user, Read or
+  Write, from the notes list. Shared notes are in "Shared with me", grouped by owner. Read-only notes
+  open read-only with a "Read only" chip. The server checks every access. Follow works between the
+  devices of one user, on any note the user may read.
+- None of this costs a single user anything: the pairing screen and the sharing dialogs are lazy chunks.
+
 ## Later
 
 - Android, handwriting search, typed text boxes, ruler, partial eraser, pressure.

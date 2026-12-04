@@ -1,15 +1,15 @@
 # Deploy
 
-The server is one Node process. It serves the built app and the WebSocket.
+The server is one Node process. It serves the built app and the WebSocket on the public port, and
+the admin page on a second port that only listens on 127.0.0.1.
 
 1. On the server, as the service user: clone the repo, then
    `npm ci && npm run build`.
-2. Make a key per device: `DATA_DIR=/var/lib/just-write PUBLIC_URL=https://<host>/write npm run key -- ipad`.
-   Open the printed link once on that device.
-3. Install the unit below as `/etc/systemd/system/just-write.service`, then
+2. Install the unit below as `/etc/systemd/system/just-write.service`, then
    `systemctl daemon-reload && systemctl enable --now just-write`.
-4. Point the reverse proxy for `https://<host>/write/` at `http://127.0.0.1:8791`
+3. Point the reverse proxy for `https://<host>/write/` at `http://127.0.0.1:8791`
    (with WebSocket upgrade). It may keep or strip the `/write` prefix.
+4. Expose the admin page inside the tailnet only (see "Admin page" below), then pair each device.
 
 ```ini
 [Unit]
@@ -25,6 +25,8 @@ Environment=PORT=8791
 Environment=HOST=127.0.0.1
 Environment=DATA_DIR=/var/lib/just-write
 Environment=BASE_PATH=/write
+Environment=PUBLIC_URL=https://<host>/write/
+Environment=ADMIN_PORT=8792
 Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict
@@ -35,6 +37,37 @@ PrivateTmp=true
 [Install]
 WantedBy=multi-user.target
 ```
+
+## Admin page
+
+The admin page lists devices (rename, revoke), users and shares, and makes pairing codes. The server
+serves it only on `127.0.0.1:ADMIN_PORT` (default 8792; `ADMIN_PORT=0` turns it off), never on the
+public port. Serve it to the tailnet with `tailscale serve`, never with `tailscale funnel`:
+
+```sh
+tailscale serve --bg --https=9443 http://127.0.0.1:8792
+tailscale serve status        # 9443 must show "tailnet only"
+tailscale funnel status       # only /write may be public
+```
+
+Then open `https://<host>:9443/admin/` from a device in the tailnet. The page shows the Tailscale
+login that `tailscale serve` passes on (not for tagged devices); that is information only, the
+separate listener is the guard. `PUBLIC_URL` is the app address in the QR code of a pairing code.
+
+## Pair a device
+
+1. On the admin page, "New pairing code" (with more than one user, pick the user first). The page
+   shows a code such as `TP47-2ECD`, a QR code and a 10-minute countdown. A code works once.
+2. On the device, scan the QR code, or open `https://<host>/write/` and type the code. The device
+   name is filled in from the browser ("iPad Safari"); change it if you like, then tap Pair.
+3. On the iPad, the app on the home screen has its own storage: pair it there too (a second code).
+
+From a shell on the server: `DATA_DIR=/var/lib/just-write PUBLIC_URL=https://<host>/write/ npm run pair -- [user id]`
+prints a code and its link. The old setup links still work:
+`DATA_DIR=/var/lib/just-write PUBLIC_URL=https://<host>/write npm run key -- ipad` (open the link once on the device).
+
+To lock a device out, "Revoke" on the admin page: its key stops working at once and its open
+connection closes.
 
 To update: `git pull && npm ci && npm run build && systemctl restart just-write`. A copy without the git folder sets `APP_COMMIT=<short commit>` for `npm run build`, so the app shows its version.
 Devices pick up the new app on their next start (the service worker updates in the background).

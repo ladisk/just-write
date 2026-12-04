@@ -80,17 +80,25 @@ drive sync, live sharing and undo. The server stores them as plain JSON lines, o
 folder per note.
 
 Access: the app files are public, and every note request needs a device key
-(256 random bits). The server makes a key and prints a setup link. You open the
-link once on the device, and the device keeps the key.
+(256 random bits). A device gets its key by pairing: the admin page shows a one-time
+code and a QR code, and the device sends the code once. Setup links from `npm run key`
+still work too.
+
+Users (optional): one user is the default and shows nothing new. On the admin page you
+can add users; each device belongs to one user, and a user sees only their own notes
+and the notes shared with them. With more than one user, a note's ⋯ menu has "Share…"
+and folder rows have a Share button: pick a user and Read or Write. Shared notes are in
+"Shared with me"; a read-only note opens with a "Read only" chip.
 
 ## Install on a device
 
-1. Make a key on the server: `npm run key -- ipad`. This prints a setup link.
-2. **iPad:** open the link in Safari. Then tap Share, then **Add to Home Screen**.
-   The home-screen app has its own storage, separate from Safari's, so paste the
-   setup link into its "not set up" screen once.
-   **Laptop:** open the link in Chrome or Brave, then install the app from the
-   address bar.
+1. On the admin page (DEPLOY.md, "Admin page"), tap "New pairing code".
+2. **iPad:** scan the QR code with the camera, or open the app address in Safari and
+   type the code, then tap Pair. Then tap Share, then **Add to Home Screen**. The
+   home-screen app has its own storage, separate from Safari's, so pair it once more
+   there with a new code.
+   **Laptop:** open the app address in Chrome or Brave, type the code, then install the
+   app from the address bar.
 3. To update the app after a deploy, tap "Check for update" (More > Settings or the end
    of the notes list), then "Update ready: Reload". The app also looks for a new
    version when it comes to the front and then shows a reload chip.
@@ -103,6 +111,8 @@ Needs Node 22.18 or newer (the server runs the TypeScript files directly).
 npm install
 npm run dev                       # server on :8791 plus Vite on :5173 with hot reload
 PUBLIC_URL=http://localhost:5173/ npm run key -- laptop   # prints a setup link; open it once
+PUBLIC_URL=http://localhost:5173/ npm run pair             # or: a pairing code and its link
+                                  # admin page: http://127.0.0.1:8792/admin/
 npm test                          # unit tests (vitest)
 npm run e2e                       # build, then end-to-end tests with /usr/bin/chromium
 npm run build                     # web app into dist/
@@ -114,7 +124,8 @@ development, make the key with the Vite address as `PUBLIC_URL`.
 
 Environment: `PORT` (8791), `HOST` (127.0.0.1), `DATA_DIR` (./data), `BASE_PATH`
 (for example `/write`; requests with and without the prefix both work),
-`PUBLIC_URL` (used only by `npm run key` for the printed link).
+`PUBLIC_URL` (the app address in printed links and in the QR code of a pairing code),
+`ADMIN_PORT` (8792; the admin page, always on 127.0.0.1; 0 turns it off).
 
 ## Import Saber notes
 
@@ -143,9 +154,11 @@ DEPLOY.md has the systemd unit and the update steps.
 
 ## Data
 
-- `data/keys.json`: device names and key hashes.
-- `data/folders.json`: empty folders.
-- `data/notes/<note>/note.json`: title, folder, page kind, background.
+- `data/keys.json`: devices (id, name, user) and key hashes.
+- `data/users.json`, `data/shares.json`: users and shares (only once a user is added).
+- `data/pairing.json`, `data/seen.json`: open pairing codes (hashes) and when devices were last seen.
+- `data/folders.json`: empty folders, per user.
+- `data/notes/<note>/note.json`: title, folder, page kind, background, owner.
 - `data/notes/<note>/ops/<device>.jsonl`: one change per line, append only.
 - `data/notes/<note>/assets/<sha256>`: image files, named by their content.
 

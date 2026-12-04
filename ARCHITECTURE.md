@@ -105,8 +105,9 @@ structure. Run it once, then check a few notes side by side.
 
 - **Access**: public HTTPS address (Tailscale Funnel on the VPS), no Tailscale on the iPad.
   The app's own files are public; every note and live message needs a device key. A key is
-  256 random bits, made on the server (`npm run key -- <device name>`), which prints a setup
-  link `https://…/#key=…`. The device opens the link once and keeps the key.
+  256 random bits, made on the server. A device gets it by pairing (a one-time code from the
+  admin page, see "Users, sharing and the admin page"), or from a setup link
+  `https://…/#key=…` printed by `npm run key -- <device name>`. The device keeps the key.
 - **Server**: TypeScript on Node (not Python), so the app and the server share the format code.
 - **Backup**: later.
 
@@ -227,9 +228,11 @@ sends only the `img` op:
   body. `Content-Type` must be `image/jpeg`, `image/png`, `image/webp`, `image/gif` or
   `application/pdf` and match the file's first bytes; at most 10 MB; the sha256 of the body must
   be the name. Answers 201 (stored), 204 (already there), 400 (sha256 wrong), 401 (key), 404 (no
-  such note yet: the device tries again later), 413 (too large), 415 (type).
-- `GET` (or `HEAD`) `api/assets/<note>/<sha256>` with the same header: the file, or 404. A file
-  pasted from another note is also found in that note's folder.
+  such note yet, or a note the device's user may not read: the device tries again later), 403
+  (the note is shared read-only), 413 (too large), 415 (type).
+- `GET` (or `HEAD`) `api/assets/<note>/<sha256>` with the same header: the file, or 404 (also for a
+  note the user may not read). A file pasted from another note is also found in that note's
+  folder, if the user may read that note.
 
 The app scales an image down before it stores it (longest side 2000 px, JPEG quality 0.85, PNG
 only with transparency), keeps the files in IndexedDB (`assets`, and the upload queue
@@ -239,8 +242,12 @@ only with transparency), keeps the files in IndexedDB (`assets`, and the upload 
 Note meta (`note.json`):
 
 ```
-{ id, title, created, changed, deleted?, folder?, pages?, bg?, bgGap?, bgW? }
+{ id, title, created, changed, deleted?, folder?, pages?, bg?, bgGap?, bgW?, owner? }
 ```
+
+- `owner`: the user id of the note's owner; absent = `"owner"`, the first user. A note gets the
+  user of the device that makes it. To a user who does not own it, the server adds `access`
+  (`"read"` or `"write"`) and `ownerName`; these are never stored in `note.json`.
 
 - `deleted`: the note is in the trash since this time (ms). A device sends `deleted: true` and
   the server sets the time (a second delete keeps the first time); `deleted: false` restores
@@ -312,10 +319,16 @@ Help was shown).
 
 Client to server:
 
-- `{t: "list"}`: server answers `{t: "folders", folders: [path, ...]}` and
-  `{t: "notes", notes: [meta, ...]}`.
+- `{t: "auth", key}`: answered with `{t: "auth", ok: true, device, next, user: {id, name}, users}`
+  (`users` = the number of users; the app shows names and sharing only when it is above 1) or
+  `{t: "auth", ok: false}` and the socket closes.
+- `{t: "list"}`: server answers `{t: "folders", folders: [path, ...]}` (the user's folders) and
+  `{t: "notes", notes: [meta, ...], full: true}`: the user's notes and those shared with the user.
+  With `full`, a device drops the shared notes (those with `access`) that are not in the list.
 - `{t: "meta", note, title?, deleted?, folder?, pages?, bg?, bgGap?, bgW?}` (`null` for `bgGap` or `bgW` removes it): create or change a note; the
-  server sends the new meta to all devices (and the folder list if it changed).
+  server sends the new meta to all devices that may read the note (and the folder list if it
+  changed). Only the owner may change a note's meta: to anyone else the server answers
+  `{t: "metaDenied", note}`, and the device drops its change and asks for the list again.
 - `{t: "folder", act: "add"|"del"|"rename", path, to?, all?}`: make a folder, delete an empty
   folder (no notes that are not deleted, no subfolders), delete a folder with everything in it
   (`all: true`: its subfolders go, its notes go to the trash and keep their folder), or rename
@@ -331,11 +344,89 @@ Client to server:
   every op whose counter is above `have` for its device, and the device joins the live room
   of that note.
 - `{t: "ops", note, ops: [...]}`: new ops; the server appends them, answers `{t: "ack", note, ids}`
-  and passes them to the other devices in the room.
+  and passes them to the other devices in the room. Ops for a note the user may not write in are
+  not stored: the answer is `{t: "ack", note, ids: [], denied: [id, ...]}`, and the device drops
+  them from its outbox.
 - `{t: "live", note, m}`: not saved; passed to the others in the room. `m` is
   `{t: "b"|"p"|"e", id, p}` (stroke being drawn; `b` also has `tool`, `color`, `w`, `dash?` and `gap?`) or
-  `{t: "v", x0, y0, w, h}` (view).
+  `{t: "v", x0, y0, w, h}` (view). Strokes and the laser go to every device in the room that may read
+  the note, and only from a device that may write in it. Views and pins (`v`, `n`) go only to the
+  sender's own user's devices: Follow is between the devices of one user.
+- `{t: "shares", kind: "note"|"folder", target}`: the owner asks who a note or folder is shared with.
+  Answer: `{t: "shares", kind, target, users: [{id, name}], shares: [{user, mode}]}` (the other
+  users, and the shares), or `ok: false` if the asker does not own it or there is one user.
+- `{t: "share", act: "set"|"del", kind, target, user, mode?}`: add or change (`mode`: `"read"` or
+  `"write"`) or remove a share; answered like `shares`. Devices of the user who gains notes get them
+  as `notes`, devices of a user who loses them get `gone`.
 - `{t: "ping", at}`: answered with `{t: "pong", at}`.
 
 Server files: `data/notes/<note>/note.json`, `data/notes/<note>/ops/<device>.jsonl`,
-`data/folders.json` (folders made explicitly, so empty ones are kept), `data/keys.json`.
+`data/folders.json` (folders made explicitly, so empty ones are kept: `{folders: [...], users?:
+{<user>: [...]}}`, `folders` are the first user's), `data/keys.json`, and for users and pairing
+`data/users.json`, `data/shares.json`, `data/pairing.json`, `data/seen.json` (below).
+
+## Users, sharing and the admin page
+
+One user is the default and needs nothing: without `users.json` there is one user, `owner`, every
+device and every note belongs to it, and the app shows no user names and no sharing. Existing data
+needs no change.
+
+Files (all in `DATA_DIR`, plain JSON, written to a `.tmp` file and renamed):
+
+- `keys.json`: `{keys: [{name, sha256, created, user?, label?}]}`. `name` is the device id (it is in
+  op ids and file names, letters, digits, `-` and `_`); `label` is the name shown on the admin page;
+  `user` absent = `owner`. Only the sha256 of a key is stored.
+- `users.json`: `{users: [{id, name, created}]}`. `owner` is always there (added in memory when the
+  file has none); new users get an id `u` + 10 hex digits.
+- `shares.json`: `{shares: [{owner, kind: "note"|"folder", target, user, mode: "read"|"write", created}]}`.
+  `target` is a note id or a folder path of the owner.
+- `pairing.json`: `{codes: [{sha256, user, expires}]}`: open pairing codes, only their sha256.
+- `seen.json`: `{<device>: <ms>}`: when each device was last connected, written at most once a minute.
+
+Access rule (`server/users.ts`, `access()`): the owner of a note owns it. Anyone else needs a share
+from the owner: a note share names the note; a folder share covers every note of the owner whose
+folder is that path or below it (`A` covers `A` and `A/B`, not `AB`), also notes added later. Write
+beats read. A note in the trash is not shared. When the owner renames a folder, its shares follow.
+
+The server checks the rule on every message and request: `list` and every `notes` broadcast (a
+user gets only what it may read), `open`, `ops` (write needed), `meta`, `folder` and `purge` (owner
+only, on the user's own notes and folders), `live`, `shares` and `share` (owner only), and the asset
+`GET`, `HEAD` and `PUT`. Export from the list fetches ops with `open`, so it is checked too. A device
+of a user who loses access (share removed, note moved out of a shared folder or into the trash)
+gets `gone`, and drops its copy.
+
+In the app, shared notes are in "Shared with me" (top of the notes list, grouped by owner). A note
+shared read-only opens with a "Read only" chip; the app makes no ops for it (`setReadOnly` in
+`sync.ts`), and the server refuses them anyway. Each user has a whiteboard: id `whiteboard` for
+`owner`, `whiteboard-<user id>` for the others. The pairing screen (`pair.ts`) and the sharing
+dialogs (`list-share.ts`) are lazy chunks; a single user loads neither.
+
+Pairing: the admin page (or `npm run pair`) makes a code of 8 symbols from a 30-symbol alphabet
+without look-alikes (`23456789ABCDEFGHJKMNPQRSTVWXYZ`), shown as `XXXX-XXXX`, valid 10 minutes,
+single use, for one user. The QR code holds `PUBLIC_URL#pair=XXXX-XXXX`. The device sends
+`POST api/pair {code, name}` and gets `{deviceKey, device, user: {id, name}}`; 400 for a wrong,
+used or expired code, 429 when rate limited. The device id is made from the name (`ipad-safari-k3f9`).
+Codes and keys are never logged.
+
+Rate limits on `api/pair`: at most 10 attempts per IP in 10 minutes (behind Tailscale Funnel the
+IP is the last `X-Forwarded-For` entry, the one the proxy adds). Once more than 20 attempts failed
+in 10 minutes (from all IPs), attempts run one at a time, each after a wait of 0.5 s per failure
+above 20 (at most 10 s), and at most 20 may wait; more get 429. So about 100 guesses fit in the 10
+minutes a code lives (20 free, 20 with growing waits, then one per 10 s), against
+30^8 = 6.6 x 10^11 codes: the chance to hit an open code is about 2 x 10^-10 per code. Guessing is
+hopeless. The cost: a flood of wrong codes slows
+real pairing for up to 10 minutes; `npm run key` still works then.
+
+Admin page (`server/admin.ts`): its own HTTP listener on `127.0.0.1:ADMIN_PORT`, every route under
+`/admin/`. The public listener answers 404 for `/admin` and everything under it, and for every
+`/api/` path except `api/assets/`, `api/pair` and the WebSocket (`tests/users-server.test.ts`
+checks every admin route). Expose it with `tailscale serve` on a tailnet-only port. The
+`Tailscale-User-Login` header is shown, never trusted. Changes need the `X-JW-Admin: 1` header and
+a JSON body, so a page on another site cannot make them (the browser would ask first, and the
+server never allows it); the page has a strict Content-Security-Policy with a nonce.
+
+Security notes: keys are compared as sha256 hashes with `timingSafeEqual`, against every entry, so
+the time does not tell which one matched. Note ids, device names and user ids must match
+`[A-Za-z0-9_-]{1,64}` before they reach a path; asset names must be 64 hex digits; folder paths
+refuse `.` and `..` parts and control characters. Revoke removes the key from `keys.json` (read on
+every auth) and closes the device's open sockets.
