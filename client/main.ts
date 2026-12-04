@@ -2,7 +2,6 @@
 
 import './style.css';
 import { renderList } from './list.ts';
-import { renderNote } from './note.ts';
 import { getNote } from './db.ts';
 import { getKey, setKey, Sync, type Status } from './sync.ts';
 import { h, setDot } from './ui.ts';
@@ -19,6 +18,16 @@ for (const t of ['gesturestart', 'gesturechange', 'dblclick'])
 document.addEventListener('touchmove', e => {
   if (!(e.target as Element).closest?.('.scroll, .bar, .menu, button, input, select, .modal-back')) e.preventDefault();
 }, { passive: false });
+
+// The note view (ink, note state, toolbar) is its own chunk: loaded at once when the app opens
+// on a note, otherwise prefetched once the list is idle, so opening a note does not wait for it.
+let noteView: Promise<typeof import('./note.ts')> | null = null;
+const loadNote = () => noteView ??= import('./note.ts');
+if (new URLSearchParams(location.hash.slice(1)).get('n')) loadNote();
+function prefetchNote() {
+  const go = () => { loadNote().catch(() => { noteView = null; }); };
+  if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 1500);
+}
 
 const hash = new URLSearchParams(location.hash.slice(1));
 if (hash.get('key')) {
@@ -83,6 +92,8 @@ function start() {
     const toFolder = (f: string) => { location.hash = f ? new URLSearchParams({ f }).toString() : ''; };
     if (note) {
       document.body.classList.add('in-note');
+      const { renderNote } = await loadNote();
+      if (seq !== renderSeq) return;
       const v = await renderNote(root, sync, note, async () => toFolder((await getNote(note))?.folder ?? ''));
       if (seq !== renderSeq) { v.destroy(); return; }
       view = v;
@@ -91,6 +102,7 @@ function start() {
       view = renderList(root, sync, { folder: params.get('f') ?? '', view: v === 'recent' || v === 'trash' ? v : 'folder' },
         id => { location.hash = 'n=' + id; }, toFolder, to => { location.hash = to ? 'v=' + to : ''; });
       setDot(document.querySelector('.bar .dot'), sync.currentStatus);
+      requestAnimationFrame(prefetchNote);   // after the first paint of the list
     }
   }
   addEventListener('hashchange', route);
