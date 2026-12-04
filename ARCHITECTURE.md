@@ -125,23 +125,39 @@ The first message must be `{t: "auth", key}`; the server closes the connection o
 Operation (saved):
 
 ```
-{ id: "<device>:<n>", t: "add",  stroke: { tool: "pen"|"hl", color: "#rrggbb", w: 1.6, p: [x, y, ...] } }
+{ id: "<device>:<n>", t: "add",  stroke: { tool: "pen"|"hl", color: "#rrggbb", w: 1.6, p: [x, y, ...], dash?: "dash"|"dot"|"dashdot" } }
 { id: "<device>:<n>", t: "del",  ids: ["<item op id>", ...] }
 { id: "<device>:<n>", t: "undel", ids: [...] }     // undo of a delete
 { id: "<device>:<n>", t: "move", ids: [...], dx, dy }        // lasso move; undo = move by -dx, -dy
 { id: "<device>:<n>", t: "recolor", ids: [...], color: "#rrggbb" }   // undo = recolor to the old colours
+{ id: "<device>:<n>", t: "xform", ids: [...], m: [a, b, c, d, e, f] }  // resize, rotate, mirror; undo = the inverse matrix
+{ id: "<device>:<n>", t: "style", ids: [...], w?: 2.5, dash?: "dash"|"dot"|"dashdot"|null }   // undo = style to the old values
 { id: "<device>:<n>", t: "img",  img: { asset: "<sha256>", x, y, w, h } }   // an image item
 { id: "<device>:<n>", t: "page", page: i, h?: number|null, bg?: { asset: "<sha256>", n }|null }
 ```
 
-An item is a stroke (`add`) or an image (`img`); `del`, `undel`, `move` and `recolor` refer to
-items by the id of the op that added them.
+An item is a stroke (`add`) or an image (`img`); `del`, `undel`, `move`, `recolor`, `xform` and
+`style` refer to items by the id of the op that added them.
+
+Stroke `dash` is the line type: `"dash"` (dashed), `"dot"` (dotted), `"dashdot"` (centerline);
+absent means solid, and an unknown value is drawn solid. The pattern depends on the width w, with
+u = max(w, 1), in pt: dash [4u, 3u], dot [0.01, 2.5u], dashdot [4u, 2.5u, 0.01, 2.5u] (dash, gap,
+...; round caps, so a dash looks w longer). The same pattern is used on screen and in the PDF.
+
+`xform` maps the points of each stroke with the affine matrix m: x' = a x + c y + e,
+y' = b x + d y + f (the order of the canvas `setTransform`). The line width does not change. An
+image keeps its sides upright: it takes the bounds of its mapped corners. The matrix must not be
+flat (|a d - b c| > 1e-9). `style` sets the width and the line type of strokes (`dash: null` =
+solid); fields that are absent stay as they are.
 
 The result does not depend on the order in which ops arrive:
 
 - An item is visible when its del count minus its undel count is not positive.
 - Moves add up. Offsets are summed in whole 0.01 pt, so the sum is exact in any order.
-- For `recolor` and for each field of `page`, the op that is last in id order wins: higher
+- An item with an `xform`: its moves and xforms are applied in id order (below), whatever order
+  they arrive in, and the points are rounded to 0.01 pt at the end. Moves between two xforms are
+  summed first. An item with moves only gives the same points as before `xform` existed.
+- For `recolor`, for each field of `style` and for each field of `page`, the op that is last in id order wins: higher
   counter `n` first, then the device name. A device raises its counter above every op it
   receives, so a later change gets a higher counter.
 - An op of an unknown type is recorded as seen and otherwise ignored, so an older app keeps
@@ -176,6 +192,10 @@ Note meta (`note.json`):
 Live message `m` (not saved), in addition to the ones below: `{t: "l", id, p: [x, y, ...]}`,
 points of a laser pointer trail. A screen draws them and fades them out in about 1 s.
 
+Pen presets are kept per device, not synced: localStorage `jw-pens` holds
+`[{id, tool: "pen"|"hl", color, w, dash?}, ...]`, `jw-pen` the id of the active one and
+`jw-recent-colors` up to 8 recently used colours.
+
 Client to server:
 
 - `{t: "list"}`: server answers `{t: "folders", folders: [path, ...]}` and
@@ -194,7 +214,8 @@ Client to server:
 - `{t: "ops", note, ops: [...]}`: new ops; the server appends them, answers `{t: "ack", note, ids}`
   and passes them to the other devices in the room.
 - `{t: "live", note, m}`: not saved; passed to the others in the room. `m` is
-  `{t: "b"|"p"|"e", id, p}` (stroke being drawn) or `{t: "v", x0, y0, w, h}` (view).
+  `{t: "b"|"p"|"e", id, p}` (stroke being drawn; `b` also has `tool`, `color`, `w` and `dash?`) or
+  `{t: "v", x0, y0, w, h}` (view).
 - `{t: "ping", at}`: answered with `{t: "pong", at}`.
 
 Server files: `data/notes/<note>/note.json`, `data/notes/<note>/ops/<device>.jsonl`,

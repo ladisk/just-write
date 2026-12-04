@@ -4,9 +4,9 @@
 import {
   LineCapStyle, LineJoinStyle, PDFDocument, PDFName, PDFPage, concatTransformationMatrix, fill, lineTo,
   moveTo, popGraphicsState, pushGraphicsState, rectangle, setFillingRgbColor, setGraphicsState,
-  setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, stroke, type PDFOperator, type PDFRef,
+  setDashPattern, setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, stroke, type PDFOperator, type PDFRef,
 } from 'pdf-lib';
-import { GRID_GAP, HL_ALPHA, LINE_GAP, PAGE_H, PAGE_W, type BgKind, type NoteMeta, type Stroke } from '../shared/ops.ts';
+import { GRID_GAP, HL_ALPHA, LINE_GAP, PAGE_H, PAGE_W, dashPattern, type BgKind, type NoteMeta, type Stroke } from '../shared/ops.ts';
 import { pageLayout, type NoteState } from '../shared/state.ts';
 import { DOT_COLOR, LINE_COLOR } from './ink.ts';
 
@@ -52,7 +52,9 @@ function strokeOps(s: Stroke, hlState: PDFName): PDFOperator[] {
   const p = s.p, out: PDFOperator[] = [pushGraphicsState()];
   if (s.tool === 'hl') out.push(setGraphicsState(hlState));
   out.push(setStrokingRgbColor(...rgb(s.color)), setLineWidth(s.w),
-    setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round), moveTo(p[0], p[1]));
+    setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round));
+  if (s.dash) out.push(setDashPattern(dashPattern(s.dash, s.w), 0));
+  out.push(moveTo(p[0], p[1]));
   if (p.length === 2) out.push(lineTo(p[0] + 0.01, p[1]));
   for (let i = 2; i < p.length; i += 2) out.push(lineTo(p[i], p[i + 1]));
   out.push(stroke(), popGraphicsState());

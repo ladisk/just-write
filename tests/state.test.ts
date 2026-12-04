@@ -178,3 +178,91 @@ describe('move, recolor, img, page', () => {
     expect(L.pageAt(5000)).toBe(5);
   });
 });
+
+const xform = (id: string, ids: string[], m: number[]): Op => ({ id, t: 'xform', ids, m: m as any });
+const style = (id: string, ids: string[], f: { w?: number; dash?: any }): Op => ({ id, t: 'style', ids, ...f });
+const full = (s: NoteState) => s.visible().map(e => [e.id, e.stroke?.w, e.stroke?.dash ?? '', e.stroke?.p.join(','), e.img && JSON.stringify(e.img)]).sort();
+const rot90 = [0, 1, -1, 0, 0, 0];
+
+describe('xform, style, dash', () => {
+  it('xform maps the points; width stays; undo is the inverse matrix', async () => {
+    const { invM } = await import('../shared/ops.ts');
+    const s = new NoteState();
+    s.apply(add('a:1'));   // [10, 20, 15, 25], w 1.6
+    expect(s.apply(xform('a:2', ['a:1'], [2, 0, 0, 2, -10, -20]))).toEqual([{ id: 'a:1', visible: true }]);
+    expect(s.get('a:1')!.stroke).toMatchObject({ w: 1.6, p: [10, 20, 20, 30] });
+    const m = [0.8660254, 0.5, -0.5, 0.8660254, 3.21, -7.5];
+    s.apply(xform('a:3', ['a:1'], m));
+    s.apply(xform('a:4', ['a:1'], invM(m as any)));
+    expect(s.get('a:1')!.stroke!.p).toEqual([10, 20, 20, 30]);
+  });
+
+  it('moves and xforms apply in id order, whatever the arrival order', () => {
+    const sha = 'd'.repeat(64);
+    const ops: Op[] = [
+      add('a:1'), add('b:1', 40), { id: 'b:2', t: 'img', img: { asset: sha, x: 0, y: 0, w: 10, h: 20 } },
+      move('a:2', ['a:1', 'b:1'], 1.11, 2.22), xform('b:3', ['a:1', 'b:2'], rot90), move('a:5', ['a:1'], 0.1, 0.2),
+      xform('a:6', ['a:1', 'b:1'], [-1, 0, 0, 1, 50, 0]), move('b:7', ['b:1', 'b:2'], -3, 4),
+      style('a:3', ['a:1'], { w: 4 }), style('b:4', ['a:1', 'b:1'], { dash: 'dot' }), style('a:8', ['b:1'], { dash: null, w: 2.5 }),
+    ];
+    const ref = new NoteState(); ref.applyAll(ops);
+    const want = full(ref);
+    // a:1: move (1.11, 2.22), rot90, move (0.1, 0.2), mirror x -> 50 - x
+    const p0 = [10 + 1.11, 20 + 2.22], r = [-p0[1] + 0.1, p0[0] + 0.2];
+    expect(ref.get('a:1')!.stroke!.p.slice(0, 2)).toEqual([Math.round((50 - r[0]) * 100) / 100, Math.round(r[1] * 100) / 100]);
+    expect(ref.get('a:1')!.stroke).toMatchObject({ w: 4, dash: 'dot' });
+    expect(ref.get('b:1')!.stroke).toMatchObject({ w: 2.5 });
+    expect(ref.get('b:1')!.stroke!.dash).toBeUndefined();
+    expect(ref.get('b:2')!.img).toEqual({ asset: sha, x: -23, y: 4, w: 20, h: 10 });   // rotated bounds, then moved
+    for (let k = 1; k < 200; k++) {
+      const s = new NoteState(); s.applyAll(shuffle(ops, k));
+      expect(full(s)).toEqual(want);
+    }
+  });
+
+  it('notes with moves only give the same points as before xform existed', () => {
+    const s = new NoteState();
+    s.applyAll([add('a:1'), move('a:2', ['a:1'], 0.07, 0.01), move('b:1', ['a:1'], 0.1, 0.2), move('a:3', ['a:1'], 0.13, -0.11)]);
+    expect(s.get('a:1')!.stroke!.p).toEqual([10.3, 20.1, 15.3, 25.1]);
+  });
+
+  it('style: last op in id order wins per field; undo restores old values', () => {
+    const s = new NoteState();
+    s.applyAll([add('a:1'), style('a:2', ['a:1'], { w: 5, dash: 'dash' })]);
+    expect(s.get('a:1')!.stroke).toMatchObject({ w: 5, dash: 'dash' });
+    expect(s.apply(style('b:1', ['a:1'], { w: 9 }))).toEqual([]);   // older
+    s.apply(style('a:3', ['a:1'], { w: 1.6, dash: null }));          // undo
+    expect(s.get('a:1')!.stroke!.w).toBe(1.6);
+    expect('dash' in s.get('a:1')!.stroke!).toBe(false);
+  });
+
+  it('keeps the dash of a stroke; old strokes have none', () => {
+    const s = new NoteState();
+    s.apply({ id: 'a:1', t: 'add', stroke: { tool: 'pen', color: '#111111', w: 1, p: [0, 0, 5, 5], dash: 'dashdot' } });
+    s.apply(add('a:2'));
+    expect(s.get('a:1')!.stroke!.dash).toBe('dashdot');
+    expect('dash' in s.get('a:2')!.stroke!).toBe(false);
+  });
+
+  it('validates the new fields and ops', () => {
+    const st = { tool: 'pen', color: '#111111', w: 1, p: [1, 2] };
+    expect(validOp({ id: 'a:1', t: 'add', stroke: { ...st, dash: 'dot' } })).toMatchObject({ stroke: { dash: 'dot' } });
+    expect('dash' in (validOp({ id: 'a:1', t: 'add', stroke: { ...st, dash: 'wavy' } }) as any).stroke).toBe(false);
+    expect(validOp({ id: 'a:1', t: 'xform', ids: ['b:1'], m: [1, 0, 0, 1, 5, 5] })).toEqual({ id: 'a:1', t: 'xform', ids: ['b:1'], m: [1, 0, 0, 1, 5, 5] });
+    expect(validOp({ id: 'a:1', t: 'xform', ids: ['b:1'], m: [1, 0, 0, 0, 5, 5] })).toBeNull();   // flat
+    expect(validOp({ id: 'a:1', t: 'xform', ids: ['b:1'], m: [1, 0, 0, 1, 5] })).toBeNull();
+    expect(validOp({ id: 'a:1', t: 'xform', ids: ['b:1'], m: [1, 0, 0, 1, NaN, 0] })).toBeNull();
+    expect(validOp({ id: 'a:1', t: 'style', ids: ['b:1'], w: 3 })).toEqual({ id: 'a:1', t: 'style', ids: ['b:1'], w: 3 });
+    expect(validOp({ id: 'a:1', t: 'style', ids: ['b:1'], dash: null })).toEqual({ id: 'a:1', t: 'style', ids: ['b:1'], dash: null });
+    expect(validOp({ id: 'a:1', t: 'style', ids: ['b:1'] })).toBeNull();
+    expect(validOp({ id: 'a:1', t: 'style', ids: ['b:1'], w: 0 })).toBeNull();
+    expect(validOp({ id: 'a:1', t: 'style', ids: ['b:1'], dash: 'x' })).toBeNull();
+  });
+
+  it('xform and style before the stroke arrives still apply', () => {
+    const s = new NoteState();
+    s.applyAll([xform('b:1', ['a:1'], [1, 0, 0, 1, 10, 0]), style('b:2', ['a:1'], { dash: 'dash' })]);
+    s.apply(add('a:1'));
+    expect(s.get('a:1')!.stroke).toMatchObject({ dash: 'dash', p: [20, 20, 25, 25] });
+  });
+});

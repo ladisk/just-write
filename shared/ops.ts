@@ -45,12 +45,45 @@ export const HL_ALPHA = 0.35;
 export const HL_COLOR = '#facc15';
 export const PEN_COLORS = ['#111111', '#1a56db', '#d92d20', '#16a34a'];
 
+/** Line type of a stroke; absent = solid. */
+export type Dash = 'dash' | 'dot' | 'dashdot';
+export const DASHES: Dash[] = ['dash', 'dot', 'dashdot'];
+const isDash = (v: unknown): v is Dash => v === 'dash' || v === 'dot' || v === 'dashdot';
+
+/**
+ * Dash pattern of a line type, in pt, for a line of width `w` with round caps (a round cap adds
+ * w/2 at each end of a dash, so a dash looks w longer and a gap w shorter). The same on screen
+ * and in the PDF export. A dot is a dash of length 0.01.
+ */
+export function dashPattern(dash: Dash | undefined, w: number): number[] {
+  if (!dash) return [];
+  const u = Math.max(w, 1);
+  if (dash === 'dot') return [0.01, 2.5 * u];
+  if (dash === 'dash') return [4 * u, 3 * u];
+  return [4 * u, 2.5 * u, 0.01, 2.5 * u];
+}
+
 export interface Stroke {
   tool: Tool;
   color: string;
   w: number;
   /** Flat [x, y, x, y, ...] in pt, rounded to 0.01. */
   p: number[];
+  /** Line type; absent = solid. */
+  dash?: Dash;
+}
+
+/** Affine matrix [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f (as in canvas). */
+export type Matrix = [number, number, number, number, number, number];
+export const applyM = (m: Matrix, x: number, y: number): [number, number] => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+/** m2 after m1. */
+export const mulM = (m2: Matrix, m1: Matrix): Matrix => [
+  m2[0] * m1[0] + m2[2] * m1[1], m2[1] * m1[0] + m2[3] * m1[1],
+  m2[0] * m1[2] + m2[2] * m1[3], m2[1] * m1[2] + m2[3] * m1[3],
+  m2[0] * m1[4] + m2[2] * m1[5] + m2[4], m2[1] * m1[4] + m2[3] * m1[5] + m2[5]];
+export function invM(m: Matrix): Matrix {
+  const [a, b, c, d, e, f] = m, det = a * d - b * c;
+  return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
 }
 
 /** An image placed on the canvas; `asset` is the sha256 (hex) of the file. */
@@ -66,6 +99,8 @@ export type Op =
   | { id: string; t: 'undel'; ids: string[] }
   | { id: string; t: 'move'; ids: string[]; dx: number; dy: number }
   | { id: string; t: 'recolor'; ids: string[]; color: string }
+  | { id: string; t: 'xform'; ids: string[]; m: Matrix }
+  | { id: string; t: 'style'; ids: string[]; w?: number; dash?: Dash | null }
   | { id: string; t: 'page'; page: number; h?: number | null; bg?: PageBg | null };
 
 export type PageKind = 'a4' | 'infinite';
@@ -98,7 +133,7 @@ export function cleanFolder(v: unknown): string | null {
 
 /** A stroke being drawn (not saved) or a view rectangle, passed through the live room. */
 export type LiveMsg =
-  | { t: 'b'; id: string; p: number[]; tool?: Tool; color?: string; w?: number }
+  | { t: 'b'; id: string; p: number[]; tool?: Tool; color?: string; w?: number; dash?: Dash }
   | { t: 'p'; id: string; p: number[] }
   | { t: 'e'; id: string }
   | { t: 'v'; x0: number; y0: number; w: number; h: number }
@@ -138,12 +173,27 @@ export function validOp(o: any): Op | null {
     if (typeof s.w !== 'number' || !(s.w > 0 && s.w < 100)) return null;
     if (!Array.isArray(s.p) || s.p.length < 2 || s.p.length % 2 || s.p.length > 200_000) return null;
     if (!s.p.every((v: unknown) => typeof v === 'number' && Number.isFinite(v))) return null;
-    return { id: o.id, t: 'add', stroke: { tool: s.tool, color: s.color, w: s.w, p: s.p } };
+    const stroke: Stroke = { tool: s.tool, color: s.color, w: s.w, p: s.p };
+    if (isDash(s.dash)) stroke.dash = s.dash;   // an unknown line type is drawn solid
+    return { id: o.id, t: 'add', stroke };
   }
   if ((o.t === 'del' || o.t === 'undel') && isIdList(o.ids)) return { id: o.id, t: o.t, ids: o.ids };
   if (o.t === 'move' && isIdList(o.ids) && isNum(o.dx) && isNum(o.dy))
     return { id: o.id, t: 'move', ids: o.ids, dx: o.dx, dy: o.dy };
   if (o.t === 'recolor' && isIdList(o.ids) && isColor(o.color)) return { id: o.id, t: 'recolor', ids: o.ids, color: o.color };
+  if (o.t === 'xform' && isIdList(o.ids) && Array.isArray(o.m) && o.m.length === 6 && o.m.every(isNum)) {
+    const m = o.m as Matrix;
+    if (!(Math.abs(m[0] * m[3] - m[1] * m[2]) > 1e-9)) return null;   // must not flatten the strokes
+    return { id: o.id, t: 'xform', ids: o.ids, m: [...m] };
+  }
+  if (o.t === 'style' && isIdList(o.ids)) {
+    const op: Op = { id: o.id, t: 'style', ids: o.ids };
+    if (typeof o.w === 'number' && o.w > 0 && o.w < 100) op.w = o.w;
+    else if (o.w !== undefined) return null;
+    if (o.dash === null || isDash(o.dash)) op.dash = o.dash;
+    else if (o.dash !== undefined) return null;
+    return op.w === undefined && op.dash === undefined ? null : op;
+  }
   if (o.t === 'img') {
     const g = o.img;
     if (!g || typeof g.asset !== 'string' || !SHA_RE.test(g.asset)) return null;

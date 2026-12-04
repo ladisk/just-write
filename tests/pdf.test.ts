@@ -76,6 +76,16 @@ describe('buildPdf', () => {
     expect(empty.getPages().map(size)).toEqual([[PAGE_W, PAGE_H]]);
   });
 
+  it('draws dashed, dotted and dash-dot strokes with a dash pattern; solid ones without', async () => {
+    const st = (id: string, y: number, dash?: any): Op => ({ id, t: 'add', stroke: { tool: 'pen', color: '#111111', w: 2, p: [50, y, 300, y], ...(dash && { dash }) } });
+    const s = note([st('a:1', 100), st('a:2', 200, 'dash'), st('a:3', 300, 'dot'), st('a:4', 400, 'dashdot'),
+      { id: 'a:5', t: 'xform', ids: ['a:2'], m: [1, 0, 0, 1, 0, 10] }]);
+    const c = content((await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4' }))).getPage(0));
+    const dashes = c.split('\n').filter(l => / d$/.test(l));
+    expect(dashes).toEqual(['[8 6] 0 d', '[0.01 5] 0 d', '[8 5 0.01 5] 0 d']);
+    expect(c).toMatch(/50 210 m/);   // the xform is in the points
+  });
+
   it('makes a file name from the title', () => {
     expect(pdfName('VD: vaja 1/2')).toBe('VD- vaja 1-2.pdf');
     expect(pdfName('  ')).toBe('note.pdf');
