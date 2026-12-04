@@ -5,12 +5,15 @@
 // A solid panel: no opacity or blending over the ink. Taps on it never draw (it lies above the
 // ink canvas and takes its own pointer events).
 
-import * as pens from './pens.ts';
-import { h, menuClosedBy, popMenu } from './ui.ts';
+import { h, menuClosedBy } from './ui.ts';
 
 export interface PaletteSettings {
   on: boolean;
   keep: boolean;
+  /** "float": the round button and its ring; "side": the side bar (sidebar.ts). */
+  style: 'float' | 'side';
+  /** Where the side bar stands: "left" for a right-handed writer. */
+  side: 'left' | 'right';
   /** Tools and actions in the palette: "pen:<preset id>", "shape", "lasso", "eraser", and the optional ones (see device.ts). */
   tools: string[];
 }
@@ -20,7 +23,7 @@ export interface PaletteHost {
   items(): PaletteItem[];
   /** Icon of the current tool. */
   current(): Node;
-  topInset: number;
+  readonly topInset: number;
   /** The colour item: the colour of the current pen (or of the selection), and how to change it. */
   color?: { get(): string; set(c: string): void; more(anchor: Element): void };
   /** Whether a long press just showed the button's name (then the release does not open the ring). */
@@ -112,31 +115,19 @@ export function initPalette(host: PaletteHost) {
     });
   }
 
-  /** The colour chooser, next to the palette: recent colours, the pen editor's swatches, the full sliders. */
+  /** The colour chooser, next to the palette: beside the ring (right, left), else below or above it, kept on the screen. */
   async function colors(anchor: HTMLElement) {
     const c = host.color;
     if (!c) return;
-    const { PALETTE } = await import('./style-editor.ts');
-    const cur = c.get().toLowerCase();
-    const sw = (col: string) => {
-      const b = h('button', { class: 'sw' + (col.toLowerCase() === cur ? ' on' : ''), style: `--c:${col}`, 'aria-label': 'Colour ' + pens.colorName(col), 'data-color': col });
-      b.addEventListener('click', () => { m.remove(); c.set(col); });
-      return b;
-    };
-    const recent = pens.recent();
-    const m = popMenu(anchor, [
-      ...(recent.length ? [h('div', { class: 'ed-label' }, 'Recent'), h('div', { class: 'swatches' }, ...recent.map(sw))] : []),
-      h('div', { class: 'ed-label' }, 'Colours'), h('div', { class: 'swatches' }, ...PALETTE.map(sw)),
-      h('button', { class: 'ed-more', 'aria-label': 'More colours', onclick: () => { m.remove(); c.more(anchor); } }, 'More colours…'),
-    ], { stay: true, cls: 'editor palcolors' });
-    // beside the ring (right, left), else below or above it, kept on the screen
-    const w = m.offsetWidth, ht = m.offsetHeight, R = extent(host.settings().tools.length), top = host.topInset;
-    const fit = (l: number, t: number) => l >= 6 && t >= top && l + w <= innerWidth - 6 && t + ht <= innerHeight - 6;
-    const cl = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
-    const side = (l: number) => [l, cl(y - ht / 2, top, innerHeight - 6 - ht)];
-    const vert = (t: number) => [cl(x - w / 2, 6, innerWidth - 6 - w), t];
-    const [l, t] = [side(x + R + 4), side(x - R - 4 - w), vert(y + R + 4), vert(y - R - 4 - ht)].find(p => fit(p[0], p[1])) ?? side(x + R + 4);
-    m.style.left = l + 'px'; m.style.top = Math.max(top, t) + 'px'; m.style.bottom = 'auto'; m.style.maxHeight = innerHeight - 12 + 'px';
+    const { colorMenu } = await import('./palette-colors.ts');
+    colorMenu(c, anchor, host.topInset, (w, ht) => {
+      const R = extent(host.settings().tools.length), top = host.topInset;
+      const fit = (l: number, t: number) => l >= 6 && t >= top && l + w <= innerWidth - 6 && t + ht <= innerHeight - 6;
+      const cl = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
+      const side = (l: number): [number, number] => [l, cl(y - ht / 2, top, innerHeight - 6 - ht)];
+      const vert = (t: number): [number, number] => [cl(x - w / 2, 6, innerWidth - 6 - w), t];
+      return [side(x + R + 4), side(x - R - 4 - w), vert(y + R + 4), vert(y - R - 4 - ht)].find(p => fit(p[0], p[1])) ?? side(x + R + 4);
+    });
   }
 
   // the button: a tap opens or closes the ring; a drag moves the palette

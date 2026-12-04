@@ -31,7 +31,7 @@ const PALETTE = 'jw-palette';
 export function paletteSettings(): PaletteSettings {
   let v: any = {};
   try { v = JSON.parse(localStorage.getItem(PALETTE) ?? '{}') ?? {}; } catch { /* defaults */ }
-  return { on: v.on === true, keep: v.keep !== false,
+  return { on: v.on === true, keep: v.keep !== false, style: v.style === 'side' ? 'side' : 'float', side: v.side === 'right' ? 'right' : 'left',
     tools: Array.isArray(v.tools) ? v.tools.filter((t: unknown) => typeof t === 'string') : [] };
 }
 export const savePalette = (s: PaletteSettings) => localStorage.setItem(PALETTE, JSON.stringify(s));
