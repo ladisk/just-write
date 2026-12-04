@@ -82,7 +82,7 @@ describe('buildPdf', () => {
       { id: 'a:5', t: 'xform', ids: ['a:2'], m: [1, 0, 0, 1, 0, 10] }]);
     const c = content((await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4' }))).getPage(0));
     const dashes = c.split('\n').filter(l => / d$/.test(l));
-    expect(dashes).toEqual(['[8 6] 0 d', '[0.01 5] 0 d', '[8 5 0.01 5] 0 d']);
+    expect(dashes).toEqual(['[12 9] 0 d', '[0.01 7] 0 d', '[12 7 0.01 7] 0 d']);
     expect(c).toMatch(/50 210 m/);   // the xform is in the points
   });
 

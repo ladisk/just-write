@@ -58,9 +58,9 @@ const isDash = (v: unknown): v is Dash => v === 'dash' || v === 'dot' || v === '
 export function dashPattern(dash: Dash | undefined, w: number): number[] {
   if (!dash) return [];
   const u = Math.max(w, 1);
-  if (dash === 'dot') return [0.01, 2.5 * u];
-  if (dash === 'dash') return [4 * u, 3 * u];
-  return [4 * u, 2.5 * u, 0.01, 2.5 * u];
+  if (dash === 'dot') return [0.01, 3.5 * u];
+  if (dash === 'dash') return [6 * u, 4.5 * u];
+  return [6 * u, 3.5 * u, 0.01, 3.5 * u];
 }
 
 export interface Stroke {
