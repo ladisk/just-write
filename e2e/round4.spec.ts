@@ -274,3 +274,51 @@ test('button names on long press, the help page and the first-open tip', async (
   }
   expect(errors).toEqual([]);
 });
+
+test('narrow phone toolbar: More and Follow always on screen, every action reachable, finger switch', async ({ browser }) => {
+  for (const size of [{ width: 360, height: 780 }, { width: 412, height: 915 }]) {
+    const tag = `${size.width}x${size.height}`;
+    const { ctx, page: p } = await device(browser, 'phone', size, { touch: true });
+    await newNote(p);
+    const onScreen = async (name: string) => {
+      const b = p.locator('.toolbar').getByRole('button', { name, exact: true });
+      if (!(await b.isVisible())) return false;
+      const r = (await b.boundingBox())!;
+      return r.x >= 0 && r.x + r.width <= size.width;
+    };
+    for (const name of ['Back to notes', 'More', 'Follow', 'Draw with finger']) expect(await onScreen(name), `${name} at ${tag}`).toBe(true);
+    expect(await p.evaluate(() => { const b = document.querySelector('.toolbar')!; return b.scrollWidth <= b.clientWidth + 1; })).toBe(true);
+    await expect(p.getByTestId('status')).toBeInViewport();
+    await p.screenshot({ path: `${SHOTS}/phone-toolbar-${tag}.png` });
+    // every other action: in the toolbar, or in the row at the top of the More menu
+    const folded: string[] = [];
+    for (const name of ['Stroke eraser', 'Lasso', 'Shapes', 'Laser pointer', 'Undo', 'Redo', 'Add pen'])
+      if (!(await onScreen(name))) folded.push(name);
+    expect(folded.length).toBeGreaterThan(0);
+    await p.getByRole('button', { name: 'More' }).click();
+    const row = p.getByTestId('menu-tools');
+    for (const name of folded) await expect(row.getByRole('button', { name, exact: true })).toBeVisible();
+    await p.screenshot({ path: `${SHOTS}/phone-more-${tag}.png` });
+    // a tool from the menu row works
+    if (folded.includes('Lasso')) {
+      await row.getByRole('button', { name: 'Lasso', exact: true }).click();
+      await expect(p.locator('.toolbar [aria-label="Lasso"]')).toHaveClass(/\bon\b/);
+      await p.getByRole('button', { name: 'More' }).click();
+      await expect(p.getByTestId('menu-tools').getByRole('button', { name: 'Lasso', exact: true })).toHaveClass(/\bon\b/);
+    }
+    if (folded.includes('Shapes')) {
+      await p.getByTestId('menu-tools').getByRole('button', { name: 'Shapes', exact: true }).click();
+      await expect(p.locator('.menu .menu-head')).toHaveText('Shapes');
+      await p.locator('.menu').getByRole('button', { name: 'Arrow' }).click();
+      await expect(p.locator('.menu')).toHaveCount(0);
+    } else await p.getByTestId('status').click();
+    // the finger switch: pressed by default (no pen seen), a tap turns it off
+    const finger = p.getByTestId('finger');
+    await expect(finger).toHaveAttribute('aria-pressed', 'true');
+    await finger.click();
+    await expect(finger).toHaveAttribute('aria-pressed', 'false');
+    expect(await p.evaluate(() => localStorage.getItem('jw-finger'))).toBe('off');
+    await ctx.close();
+  }
+  expect(errors).toEqual([]);
+});

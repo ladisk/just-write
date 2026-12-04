@@ -6,6 +6,8 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
 
 - Web app, one codebase. iPad (Safari, installed to the home screen), laptop
   (Linux, Chrome/Chromium; later a desktop wrapper), Windows and Mac. Android later.
+- On a narrow screen (a phone) every toolbar action stays reachable: buttons that do not
+  fit move to the More menu; More, Follow and a "Draw with finger" switch are always shown.
 - Writing works offline. Notes are kept on the device and sync when online.
 
 ## Lectures

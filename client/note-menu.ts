@@ -49,6 +49,8 @@ export interface MenuCtx {
   setFinger(on: boolean): void;
   /** Opens the help page. */
   help(): void;
+  /** Toolbar buttons hidden for lack of room (narrow screens): shown as a row in this menu. */
+  foldedTools(): { label: string; icon: Node; on: boolean; run(): void }[];
 }
 
 const BG_NAMES: Record<BgKind, string> = { blank: 'Blank', lined: 'Lined', grid: 'Grid', dots: 'Dots' };
@@ -187,6 +189,11 @@ export function openMore(anchor: Element, c: MenuCtx) {
     h('button', { class: 'note-title', 'data-testid': 'title', title: 'Rename', 'aria-label': 'Rename note', onclick: () => c.rename() },
       h('span', { class: 'tt' }, c.title()), icon('pencil')),
     h('hr'),
+    ...(() => {
+      const tools = c.foldedTools();
+      return tools.length ? [h('div', { class: 'menu-tools', 'data-testid': 'menu-tools' }, ...tools.map(t =>
+        h('button', { class: t.on ? 'on' : '', 'aria-label': t.label, title: t.label, onclick: () => t.run() }, t.icon))), h('hr')] : [];
+    })(),
     h('button', { 'aria-label': 'Paste', onclick: () => c.paste(), disabled: !c.canPaste() }, icon('paste'), 'Paste'),
     btn('Insert image', () => c.pickImage(), {}, 'image'),
     toggle('Follow', c.follow(), () => c.setFollow(!c.follow())),

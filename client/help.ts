@@ -13,6 +13,7 @@ const TOOLS: [string, string, string][] = [
   ['laser', 'Laser pointer', 'Points at things for the people who follow your screen. It fades and is never saved.'],
   ['undo', 'Undo', 'Takes back the last change.'],
   ['redo', 'Redo', 'Puts back what Undo took back.'],
+  ['hand', 'Draw with finger', 'On phones: when pressed, one finger draws and two fingers move the page. On every screen it is also in the More menu.'],
   ['more', 'More', 'Paste, images, pages, background, view, palette, PDF export, this help.'],
   ['follow', 'Follow', 'Shows what the screen that moved last shows, for example the iPad on a projector.'],
 ];

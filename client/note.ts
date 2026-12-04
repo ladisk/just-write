@@ -523,11 +523,11 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   // that has never shown a pen, and off once a pen has been seen (jw-pen-seen).
   let penSeen = localStorage.getItem('jw-pen-seen') === '1';
   const fingerDraws = () => { const c = localStorage.getItem('jw-finger'); return c ? c === 'on' : !penSeen; };
-  function setFinger(on: boolean) { localStorage.setItem('jw-finger', on ? 'on' : 'off'); }
-  function sawPen() { if (!penSeen) { penSeen = true; localStorage.setItem('jw-pen-seen', '1'); } }
+  function setFinger(on: boolean) { localStorage.setItem('jw-finger', on ? 'on' : 'off'); markFinger(); }
+  function sawPen() { if (!penSeen) { penSeen = true; localStorage.setItem('jw-pen-seen', '1'); markFinger(); } }
 
   const menuCtx: MenuCtx = {
-    finger: fingerDraws, setFinger,
+    finger: fingerDraws, setFinger, foldedTools,
     help: () => { import('./help.ts').then(m => m.openHelp()); },
     palette: () => palSet, setPalette, paletteChoices, paletteIds,
     state, ink: () => ink, meta: () => meta, whiteboard: noteId === WHITEBOARD, pinArea, pickImage,
@@ -574,20 +574,45 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   }
   followBtn.addEventListener('click', () => setFollow(!follow));
   const dot = statusDot();
+  // "Draw with finger" as a toolbar switch on phones (touch, small screen): with it off a phone can only read
+  const phone = navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) < 600;
+  const fingerBtn = h('button', { class: 'tool finger', title: 'One finger draws; two fingers move the page',
+    'aria-label': 'Draw with finger', 'data-testid': 'finger' }, icon('hand'));
+  fingerBtn.addEventListener('click', () => setFinger(!fingerDraws()));
+  const markFinger = () => fingerBtn.setAttribute('aria-pressed', String(fingerDraws()));
+  const eraserBtn = toolBtn('eraser', 'Stroke eraser', icon('eraser')), lassoBtn = toolBtn('lasso', 'Lasso', icon('lasso'));
+  const laserBtn = toolBtn('laser', 'Laser pointer', icon('laser'));
+  const undoBtn = h('button', { class: 'tool', title: 'Undo', 'aria-label': 'Undo', onclick: undo }, icon('undo'));
+  const redoBtn = h('button', { class: 'tool', title: 'Redo', 'aria-label': 'Redo', onclick: redo }, icon('redo'));
+  const sep1 = h('span', { class: 'sep' }), sep2 = h('span', { class: 'sep' });
   const bar = h('header', { class: 'bar toolbar' },
     h('button', { class: 'tool', title: 'Notes', 'aria-label': 'Back to notes', onclick: back }, icon('back')),
     h('span', { class: 'pens-wrap' }, strip), addBtn, h('span', { class: 'grow' }),
-    toolBtn('eraser', 'Stroke eraser', icon('eraser')),
-    toolBtn('lasso', 'Lasso', icon('lasso')),
-    shapeBtn,
-    toolBtn('laser', 'Laser pointer', icon('laser')),
-    h('span', { class: 'sep' }),
-    h('button', { class: 'tool', title: 'Undo', 'aria-label': 'Undo', onclick: undo }, icon('undo')),
-    h('button', { class: 'tool', title: 'Redo', 'aria-label': 'Redo', onclick: redo }, icon('redo')),
-    moreBtn,
-    h('span', { class: 'sep' }),
-    followBtn, dot);
+    eraserBtn, lassoBtn, shapeBtn, laserBtn, sep1, undoBtn, redoBtn,
+    ...(phone ? [fingerBtn] : []),
+    moreBtn, sep2, followBtn, dot);
   bar.style.height = TOOLBAR_H + 'px';
+  // A narrow screen: the buttons that do not fit are hidden, least needed first, and shown as a
+  // row at the top of the More menu. Back, the pens, More and Follow always stay.
+  const FOLD: HTMLElement[] = [laserBtn, redoBtn, shapeBtn, lassoBtn, eraserBtn, undoBtn, sep1, addBtn, sep2];
+  let folded: HTMLElement[] = [];
+  function fitBar() {
+    for (const b of FOLD) b.hidden = false;
+    folded = [];
+    for (const b of FOLD) {
+      if (bar.scrollWidth <= bar.clientWidth + 1) break;
+      b.hidden = true; folded.push(b);
+    }
+  }
+  addEventListener('resize', fitBar);
+  /** The hidden buttons, for the row at the top of the More menu. */
+  function foldedTools() {
+    return folded.filter(b => b.tagName === 'BUTTON').map(b => ({
+      label: b.getAttribute('aria-label') ?? '', icon: (b.firstElementChild ?? b).cloneNode(true),
+      on: b.classList.contains('on'),
+      run: b === shapeBtn ? () => shapeMenu(moreBtn) : () => b.click(),
+    }));
+  }
   const count = h('span', { class: 'count' });
   const quick = h('span', { class: 'quick' });
   const selBtn = (label: string, ic: string, fn: () => void) => h('button', { 'aria-label': label, title: label, onclick: fn }, icon(ic));
@@ -629,6 +654,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     });
   }
   root.append(bar, selbar, titleEl);
+  fitBar(); markFinger();
   showTrashed();
   renderPens();
   requestAnimationFrame(fade);   // after the toolbar is laid out
@@ -732,7 +758,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
-    destroy() { destroyed = true; press.destroy(); tip?.remove(); palette?.destroy(); document.removeEventListener('paste', onPaste); pinsApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    destroy() { destroyed = true; press.destroy(); tip?.remove(); palette?.destroy(); document.removeEventListener('paste', onPaste); pinsApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 

@@ -217,3 +217,13 @@ ul.notes li.footer .version-row { flex: 1; }
 .help dt { display: flex; align-items: center; gap: 10px; font-weight: 650; margin-top: 12px; }
 .help dd { margin: 2px 0 0 32px; line-height: 1.4; }
 .help-foot { margin-top: 22px; color: var(--muted); line-height: 1.4; }
+/* narrow screens: toolbar buttons that do not fit are shown as a row at the top of the More menu */
+.toolbar [hidden] { display: none !important; }
+.toolbar .tool.finger[aria-pressed="true"] { background: #dfe7fb; color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.menu .menu-tools { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 4px; }
+.menu .menu-tools button { min-width: 44px; justify-content: center; padding: 0; border-radius: 10px; }
+@media (max-width: 480px) {
+  .toolbar .tool { min-width: 40px; padding: 0 4px; }
+  .toolbar .dot { margin: 0 4px; }
+  .pens-wrap { min-width: 64px; }
+}
