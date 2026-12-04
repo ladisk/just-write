@@ -25,6 +25,8 @@ export interface PaletteHost {
   /** Icon of the current tool. */
   current(): Node;
   topInset: number;
+  /** Whether a long press just showed the button's name (then the release does not open the ring). */
+  longPressed?(): boolean;
 }
 
 const POS = 'jw-palette-pos', HUB = 52, ITEM = 44, GLIDE_MS = 900;
@@ -113,7 +115,7 @@ export function initPalette(host: PaletteHost) {
       if (ev.pointerId !== id) return;
       hub.removeEventListener('pointermove', mv); hub.removeEventListener('pointerup', up); hub.removeEventListener('pointercancel', up);
       if (moved) savePos();
-      else if (ev.type === 'pointerup') { open = !open; build(); place(); }
+      else if (ev.type === 'pointerup' && !host.longPressed?.()) { open = !open; build(); place(); }
     };
     hub.addEventListener('pointermove', mv); hub.addEventListener('pointerup', up); hub.addEventListener('pointercancel', up);
   });

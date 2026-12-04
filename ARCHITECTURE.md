@@ -284,7 +284,8 @@ Other per-device settings in localStorage: `jw-shape` (the last used shape: `lin
 `ellipse`), `jw-follow` and `jw-dim` (`on`/`off`; Follow, and whether a follower dims what lies
 outside the followed view; both on by default), `jw-zoom-lock` and `jw-pan-lock`.
 `jw-finger` (`on`/`off`, "Draw with finger"; absent = on until a pen is seen) and `jw-pen-seen`
-(`1` once a pen touched this device).
+(`1` once a pen touched this device), `jw-tip-seen` (`1` once the tip about long press and
+Help was shown).
 
 Client to server:
 

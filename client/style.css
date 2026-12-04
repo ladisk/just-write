@@ -199,3 +199,21 @@ ul.notes li.footer .version-row { flex: 1; }
 /* a new version took over: a small chip at the bottom, in the page only once that happened */
 .update-chip { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); z-index: 6;
   min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: #2b2f36; color: #fff; font-size: 15px; box-shadow: 0 4px 16px #0003; }
+/* button names on long press, the first-open tip and the help page (solid, no transparency over the ink) */
+.press-name { position: fixed; z-index: 30; background: #1d2026; color: #fff; border-radius: 8px; padding: 6px 10px;
+  font-size: 14px; max-width: 260px; display: flex; flex-direction: column; gap: 2px; pointer-events: none; box-shadow: 0 4px 14px #0004; }
+.press-name span { font-size: 12px; color: #c9ccd2; }
+.tip { position: fixed; z-index: 3; left: 50%; bottom: calc(44px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 6px;
+  background: #1d2026; color: #fff; border-radius: 10px; padding: 4px 4px 4px 12px; font-size: 14px; max-width: calc(100vw - 24px);
+  box-shadow: 0 4px 14px #0004; }
+.tip button { min-width: 36px; height: 36px; border: 0; background: none; color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+.help { position: fixed; inset: 0; z-index: 20; background: #fff; overflow-y: auto; }
+.help-in { max-width: 640px; margin: 0 auto; padding: calc(12px + env(safe-area-inset-top)) 18px 40px; }
+.help-top { display: flex; align-items: center; justify-content: space-between; }
+.help-top .tool { min-width: 44px; height: 44px; border: 0; background: none; }
+.help h2 { margin: 6px 0; font-size: 22px; }
+.help h3 { margin: 20px 0 6px; font-size: 16px; color: var(--muted); }
+.help dl { margin: 0; }
+.help dt { display: flex; align-items: center; gap: 10px; font-weight: 650; margin-top: 12px; }
+.help dd { margin: 2px 0 0 32px; line-height: 1.4; }
+.help-foot { margin-top: 22px; color: var(--muted); line-height: 1.4; }

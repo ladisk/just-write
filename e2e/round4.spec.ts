@@ -205,3 +205,72 @@ test('the "Draw with finger" switch in the More menu', async ({ browser }) => {
   await ctx.close();
   expect(errors).toEqual([]);
 });
+
+test('button names on long press, the help page and the first-open tip', async ({ browser }) => {
+  for (const size of [{ width: 1366, height: 1024 }, { width: 820, height: 1180 }]) {
+    const tag = `${size.width}x${size.height}`;
+    const { ctx, page: p } = await device(browser, 'ipad', size, { touch: true, init: { 'jw-tip-seen': '', 'jw-pen-seen': '1', 'jw-palette': '{"on":true}' } });
+    await p.evaluate(() => localStorage.removeItem('jw-tip-seen'));
+    const hash = await newNote(p);
+    // the tip, once per device
+    await expect(p.getByTestId('tip')).toContainText('Long-press a button to see its name');
+    await p.screenshot({ path: `${SHOTS}/tip-${tag}.png` });
+    await p.getByRole('button', { name: 'Close tip' }).click();
+    await expect(p.getByTestId('tip')).toHaveCount(0);
+    await p.goto(BASE + hash);
+    await expect.poll(() => jw(p, 'window.__jw.ink().pages')).toBeGreaterThan(0);
+    await expect(p.getByTestId('tip')).toHaveCount(0);
+
+    const cdp = await ctx.newCDPSession(p);
+    const hold = async (name: string, ms = 650) => {
+      const r = (await p.getByRole('button', { name, exact: true }).boundingBox())!;
+      const pt = [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt });
+      await p.waitForTimeout(ms);
+    };
+    const release = () => cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const tool = () => p.locator('.toolbar .tool.on').first().getAttribute('aria-label');
+    const before = await tool();
+    // a long press shows the name and does not press the button
+    await hold('Lasso');
+    await expect(p.getByTestId('press-name')).toHaveText('Lasso');
+    await p.screenshot({ path: `${SHOTS}/press-name-${tag}.png` });
+    await release();
+    await p.waitForTimeout(200);
+    expect(await tool()).toBe(before);
+    await expect(p.getByTestId('press-name')).toBeVisible();
+    await expect(p.getByTestId('press-name')).toHaveCount(0, { timeout: 3000 });
+    // a short tap still works
+    await p.getByRole('button', { name: 'Lasso', exact: true }).tap();
+    expect(await tool()).toBe('Lasso');
+    // More shows its tooltip too
+    await hold('More');
+    await expect(p.getByTestId('press-name')).toContainText('Pages, view and export');
+    await release();
+    await expect(p.locator('.menu')).toHaveCount(0);
+    // the shape button's long press opens its menu, with the name as its header
+    await hold('Shapes');
+    await expect(p.locator('.menu .menu-head')).toHaveText('Shapes');
+    await expect(p.getByTestId('press-name')).toHaveCount(0);
+    await release();
+    await p.getByTestId('status').click();
+    // the palette button: the name, and the ring stays closed
+    await hold('Palette');
+    await expect(p.getByTestId('press-name')).toHaveText('Palette');
+    await release();
+    await p.waitForTimeout(100);
+    expect((await jw(p, 'window.__jw.palette()')).open).toBe(false);
+    // the help page
+    await p.getByRole('button', { name: 'More' }).click();
+    await p.getByTestId('help-menu').click();
+    const help = p.getByTestId('help');
+    await expect(help).toBeVisible();
+    for (const t of ['Stroke eraser', 'Lasso', 'Laser pointer', 'Follow', 'Tap with two fingers', 'Double tap with one finger'])
+      await expect(help.getByText(t, { exact: true }).first()).toBeVisible();
+    await p.screenshot({ path: `${SHOTS}/help-${tag}.png` });
+    await p.getByRole('button', { name: 'Close help' }).click();
+    await expect(help).toHaveCount(0);
+    await ctx.close();
+  }
+  expect(errors).toEqual([]);
+});

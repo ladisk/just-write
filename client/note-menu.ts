@@ -47,6 +47,8 @@ export interface MenuCtx {
   /** One finger draws (two fingers pan and zoom). */
   finger(): boolean;
   setFinger(on: boolean): void;
+  /** Opens the help page. */
+  help(): void;
 }
 
 const BG_NAMES: Record<BgKind, string> = { blank: 'Blank', lined: 'Lined', grid: 'Grid', dots: 'Dots' };
@@ -205,6 +207,7 @@ export function openMore(anchor: Element, c: MenuCtx) {
     btn('Palette…', () => paletteMenu(anchor, c), { 'data-testid': 'palette-menu' }, 'palette'),
     h('hr'),
     btn('Export PDF', () => c.exportPdf(), {}, 'pdf'),
+    btn('Help', () => c.help(), { 'data-testid': 'help-menu' }, 'help'),
     h('hr'),
     versionRow(),
   ]);

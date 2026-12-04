@@ -7,6 +7,7 @@ import * as clip from './clipboard.ts';
 import * as db from './db.ts';
 import { createInk, SHAPES, type Ink, type ShapeKind, type ToolKind } from './ink.ts';
 import * as pens from './pens.ts';
+import { initPressNames } from './press-name.ts';
 import { nextId, raiseCounter, type Sync } from './sync.ts';
 import { actionBox, alertBox, ask, h, icon, menuClosedBy, optionBox, popMenu, setDot, statusDot } from './ui.ts';
 import type { MenuCtx } from './note-menu.ts';
@@ -411,11 +412,11 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   };
   // Shapes: a tap picks the last used shape; a long press, or a tap while a shape is the tool,
   // opens the menu of shapes. A long press does not also count as a tap.
-  const shapeMenu = (b: HTMLElement) => popMenu(b, SHAPES.map(k => {
+  const shapeMenu = (b: HTMLElement) => popMenu(b, [h('div', { class: 'menu-head' }, 'Shapes'), ...SHAPES.map(k => {
     const it = h('button', { 'aria-label': SHAPE_NAMES[k], class: k === shapeKind ? 'on' : '' }, icon(k), SHAPE_NAMES[k]);
     it.addEventListener('click', () => { shapeKind = k; localStorage.setItem('jw-shape', k); setTool(k); });
     return it;
-  }));
+  })]);
   let pressTimer = 0, pressed = false;
   const shapeBtn = toolBtn('shape', 'Shapes', icon(shapeKind), b => {
     if (pressed) { pressed = false; return; }
@@ -430,6 +431,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   for (const t of ['pointerup', 'pointercancel', 'pointerleave'])
     shapeBtn.addEventListener(t, () => clearTimeout(pressTimer));
   shapeBtn.addEventListener('contextmenu', e => e.preventDefault());
+  shapeBtn.setAttribute('data-own-press', '');   // its long press opens the menu, which shows the name
   const moreBtn = h('button', { class: 'tool', title: 'Pages, view and export', 'aria-label': 'More' }, icon('more'));
   moreBtn.addEventListener('click', async () => {
     if (menuClosedBy(moreBtn)) return;
@@ -512,6 +514,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
         items: () => { const ids = paletteIds(); return paletteChoices().filter(c => ids.includes(c.id)); },
         current: currentIcon,
         topInset: bar.getBoundingClientRect().bottom,
+        longPressed: press.pressed,
       });
     });
   }
@@ -525,6 +528,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
 
   const menuCtx: MenuCtx = {
     finger: fingerDraws, setFinger,
+    help: () => { import('./help.ts').then(m => m.openHelp()); },
     palette: () => palSet, setPalette, paletteChoices, paletteIds,
     state, ink: () => ink, meta: () => meta, whiteboard: noteId === WHITEBOARD, pinArea, pickImage,
     newOp, addItems, did, didAll, setLook, exportPdf,
@@ -690,7 +694,18 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   }, state);
   sync.open(noteId, () => state.have());
   if (hasPins(noteId)) pins();
+  // button names on long press; once per device, a small tip that says so
+  const press = initPressNames();
   if (palSet.on) applyPalette();
+  let tip: HTMLElement | null = null;
+  if (!localStorage.getItem('jw-tip-seen')) {
+    localStorage.setItem('jw-tip-seen', '1');
+    tip = h('div', { class: 'tip floating', role: 'status', 'data-testid': 'tip' },
+      'Long-press a button to see its name. Help is in the \u22ef menu.',
+      h('button', { 'aria-label': 'Close tip', onclick: () => { tip?.remove(); tip = null; } }, icon('close')));
+    document.body.append(tip);
+    setTimeout(() => { tip?.remove(); tip = null; }, 15_000);
+  }
   console.debug(`note ${noteId}: ${state.visible().length} strokes in ${(performance.now() - t0).toFixed(0)} ms`);
 
   (window as any).__jw = {
@@ -717,7 +732,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
-    destroy() { destroyed = true; palette?.destroy(); document.removeEventListener('paste', onPaste); pinsApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    destroy() { destroyed = true; press.destroy(); tip?.remove(); palette?.destroy(); document.removeEventListener('paste', onPaste); pinsApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 
