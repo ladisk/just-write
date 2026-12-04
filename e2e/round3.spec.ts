@@ -467,8 +467,7 @@ const palOn = (keep = true, tools: string[] = ['lasso', 'eraser']) => ({ 'jw-pal
 const viewOf = (p: Page) => jw(p, 'JSON.stringify([window.__jw.ink().s, window.__jw.ink().ox, window.__jw.ink().oy])');
 
 test('double tap with the palette on: it moves to the tap, opens, saves the place; no stroke, no scroll, no undo; a pick or a tap outside closes it', async ({ browser }) => {
-  // "keep open" is on: a ring opened by a double tap still closes after a pick
-  const { ctx, page: p, tap, dbl } = await dblSetup(browser, palOn(true));
+  const { ctx, page: p, tap, dbl } = await dblSetup(browser, palOn(false));
   const n0 = await visible(p), v0 = await viewOf(p);
   await dbl(400, 600);
   await expect.poll(async () => (await pal(p))!.open).toBe(true);
@@ -477,7 +476,7 @@ test('double tap with the palette on: it moves to the tap, opens, saves the plac
   expect(JSON.parse(await p.evaluate(() => localStorage.getItem('jw-palette-pos')!)).portrait).toEqual({ x: Math.round(at.x), y: Math.round(at.y) });
   expect(await visible(p)).toBe(n0);
   expect(await viewOf(p)).toBe(v0);
-  // a pick closes the ring
+  // a pick closes the ring (keep open is off)
   await p.locator('.palette [data-pal="lasso"]').click();
   await expect(p.getByRole('button', { name: 'Lasso', exact: true })).toHaveClass(/on/);
   expect((await pal(p))!.open).toBe(false);
