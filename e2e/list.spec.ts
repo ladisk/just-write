@@ -56,6 +56,11 @@ async function device(browser: Browser, name: string, viewport = { width: 1366, 
 const noteRows = (p: Page) => p.locator('ul.notes li:not(.folder):not(.crumbs):not(.empty):not(.hint):not(.footer)');
 const titles = (p: Page) => noteRows(p).locator('.title').allTextContents();
 const folderRow = (p: Page, name: string) => p.locator('li.folder', { has: p.locator('.title', { hasText: new RegExp(`^\\s*${name}$`) }) });
+/** Opens the ⋯ menu of a note row and taps an item. */
+const act = async (p: Page, row: ReturnType<typeof noteRows>, item: string) => {
+  await row.getByRole('button', { name: 'Note actions' }).click();
+  await p.locator('.menu').getByRole('button', { name: item, exact: true }).click();
+};
 const pick = (p: Page, label: string) => p.locator('.choices button', { hasText: new RegExp(`^${label}$`) }).click();
 
 let A: Awaited<ReturnType<typeof device>>, B: Awaited<ReturnType<typeof device>>;
@@ -206,7 +211,7 @@ test('a note deleted while open shows the trash bar; Restore, and writing restor
   await expect.poll(() => p.evaluate('window.__jw ? 1 : 0')).toBe(1);
   await expect(p.getByTestId('trashbar')).toHaveCount(0);
   await B.page.goto(BASE + '#f=vaja 1');
-  await noteRows(B.page).getByRole('button', { name: 'Delete' }).click();
+  await act(B.page, noteRows(B.page), 'Delete');
   await B.page.locator('.modal .danger').click();
   await expect(p.getByTestId('trashbar')).toContainText('This note is in the trash');
   await p.screenshot({ path: `${SHOTS}/note-trashbar-1366x1024.png` });
@@ -214,7 +219,7 @@ test('a note deleted while open shows the trash bar; Restore, and writing restor
   await expect(p.getByTestId('trashbar')).toHaveCount(0);
   await expect.poll(() => titles(B.page)).toEqual(['Dinamika vaja 1']);
   // deleted again; a new stroke brings it back, the stroke is kept
-  await noteRows(B.page).getByRole('button', { name: 'Delete' }).click();
+  await act(B.page, noteRows(B.page), 'Delete');
   await B.page.locator('.modal .danger').click();
   await expect(p.getByTestId('trashbar')).toBeVisible();
   await p.mouse.move(300, 400); await p.mouse.down();

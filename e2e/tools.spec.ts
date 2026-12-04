@@ -188,7 +188,8 @@ test('folders: create, nest, move a note, rename, delete when empty', async () =
   await p.getByRole('button', { name: 'All notes' }).click();
 
   // move the first note into VD/vaja 1
-  await p.getByRole('button', { name: 'Move to folder' }).first().click();
+  await p.getByRole('button', { name: 'Note actions' }).first().click();
+  await p.locator('.menu').getByRole('button', { name: 'Move to folder' }).click();
   await p.locator('.choices button', { hasText: 'VD / vaja 1' }).click();
   await expect(p.locator('ul.notes li:not(.folder) .open')).toHaveCount(1);
   await p.locator('li.folder .open').click();                     // VD
@@ -215,7 +216,8 @@ test('folders: create, nest, move a note, rename, delete when empty', async () =
   await p.locator('.modal button', { hasText: 'Cancel' }).click();
   await p.locator('li.folder .open').click();
   await p.locator('li.folder .open').click();
-  await p.getByRole('button', { name: 'Move to folder' }).click();
+  await p.getByRole('button', { name: 'Note actions' }).click();
+  await p.locator('.menu').getByRole('button', { name: 'Move to folder' }).click();
   await p.locator('.choices button', { hasText: 'top level' }).click();
   await expect(p.locator('ul.notes li.empty')).toHaveText('This folder is empty.');
   await p.getByRole('button', { name: 'Dinamika' }).click();

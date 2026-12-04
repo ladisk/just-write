@@ -43,6 +43,10 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
 - Reliable central sync to the VPS (own server). Notes stay plain, documented files.
 - Import all Saber notes, keeping the folder structure.
 - Export a note as PDF (important).
+- The notes list reaches the per-device settings (pens, "Draw with finger", palette, dimming,
+  help, version) and the actions of a note (rename, move, delete, page kind, background, PDF
+  export) without opening the note. The PDF from the list is never stale: it fetches the
+  note's latest changes first.
 
 ## Speed
 

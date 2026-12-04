@@ -35,7 +35,11 @@ the laptop and other devices, with your own server for sync.
   "Follow my hand" makes it glide beside your hand when you write far from it.
 - **Notes list:** search over all folders (accents ignored), sort, recent notes,
   select several notes to move or delete, move and delete folders, a trash (30
-  days, restore), and a whiteboard.
+  days, restore), and a whiteboard. A gear button (Settings) opens the settings of this
+  device without opening a note: pens, "Draw with finger", the floating palette, dimming,
+  Help and the version. Each note has one ⋯ button (Note actions): rename, move,
+  delete, A4 pages or infinite canvas, background, and PDF export, which first fetches the
+  latest changes from the server (offline it exports what the device has and says so).
 - **Live sharing:** open the same note on two devices. New strokes appear on both
   at once. With "Follow" on, a screen also shows the view (page, scroll, zoom) of
   the screen that moved last, and the laser. No video is sent, so it stays sharp

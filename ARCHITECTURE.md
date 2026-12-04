@@ -270,6 +270,14 @@ The notes list keeps its sort per device in localStorage `jw-sort` (`edit-desc`,
 `shared/ops.ts`: no accents, đ = d, ß = ss), so "Analiticna" finds "Analitična". The whiteboard
 is the note with id `whiteboard` (infinite canvas); the list does not show it.
 
+The notes list has a Settings menu (`list-settings.ts`) and a ⋯ menu on each note row
+(`list-note.ts`), both loaded on the first tap. The settings use the same localStorage keys and
+code as the note's More menu (`device.ts`, `pens.ts`, `menus.ts`). Row changes use the note's own
+meta path (`note-meta.ts`: `meta` messages), so other devices see them live. "Export PDF" from
+the list calls `Sync.pull`: it sends `open` with the ops the device has, takes the server's `ops`
+reply, then sends `close`, so the export has the latest ops without opening the note
+(`pdf-export.ts`, shared with the note).
+
 Pen presets are kept per device, not synced: localStorage `jw-pens` holds
 `[{id, tool: "pen"|"hl", color, w, dash?, gap?}, ...]`, `jw-pen` the id of the active one and
 `jw-recent-colors` up to 8 recently used colours.
