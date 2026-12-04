@@ -16,7 +16,7 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'jw-users-'));
   keyA = createKey(dir, 'ipad');
-  proc = spawn(process.execPath, ['server/main.ts'], { env: { ...process.env, PORT: String(PORT), ADMIN_PORT: String(ADMIN), DATA_DIR: dir, BASE_PATH: '/write' } });
+  proc = spawn(process.execPath, ['server/main.ts'], { env: { ...process.env, PORT: String(PORT), ADMIN_PORT: String(ADMIN), DATA_DIR: dir, BASE_PATH: '/write', ADMIN_URL: 'https://admin.test/admin/' } });
   let out = '';
   await new Promise<void>(res => proc.stdout!.on('data', d => { out += d; if (out.includes('just-write on') && out.includes('admin page on')) res(); }));
 });
@@ -132,6 +132,8 @@ describe('two users', () => {
     keyB = p.deviceKey;
     const b = client(keyB);
     expect(await b.auth()).toMatchObject({ ok: true, user: { id: userB, name: 'Ana' }, users: 2 });
+    expect((await client(keyB).auth()).user.admin).toBeUndefined();
+    expect((await client(keyA).auth()).user.admin).toBe('https://admin.test/admin/');
     await b.send({ t: 'list' });
     expect((await b.next(m => m.t === 'folders')).folders).toEqual([]);
     expect((await b.next(m => m.t === 'notes')).notes).toEqual([]);

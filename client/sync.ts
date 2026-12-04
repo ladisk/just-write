@@ -25,8 +25,8 @@ export const knownFolders = (): string[] => { try { return JSON.parse(localStora
 export const getKey = () => localStorage.getItem(KEY);
 export const setKey = (k: string) => localStorage.setItem(KEY, k);
 export const getDevice = () => localStorage.getItem(DEVICE);
-/** This device's user, as the server said: id, name and the number of users (n > 1: names and sharing show). */
-export const me = (): { id: string; name: string; n: number } => {
+/** This device's user, as the server said: id, name, the admin page address (owner only) and the number of users (n > 1: names and sharing show). */
+export const me = (): { id: string; name: string; n: number; admin?: string } => {
   try { const u = JSON.parse(localStorage.getItem('jw-user')!); if (u) return u; } catch { /* the default */ }
   return { id: 'owner', name: '', n: 1 };
 };

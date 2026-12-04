@@ -27,6 +27,7 @@ Environment=DATA_DIR=/var/lib/just-write
 Environment=BASE_PATH=/write
 Environment=PUBLIC_URL=https://<host>/write/
 Environment=ADMIN_PORT=8792
+Environment=ADMIN_URL=https://<host>.<tailnet>.ts.net:9443/admin/
 Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict
@@ -42,7 +43,7 @@ WantedBy=multi-user.target
 
 The admin page lists devices (rename, revoke), users and shares, and makes pairing codes. The server
 serves it only on `127.0.0.1:ADMIN_PORT` (default 8792; `ADMIN_PORT=0` turns it off), never on the
-public port. Serve it to the tailnet with `tailscale serve`, never with `tailscale funnel`:
+public port. `ADMIN_URL` is optional. It is the address of the page inside the tailnet. The owner's devices show it as "Admin page" in Settings. Other users and unpaired requests never get it. Serve it to the tailnet with `tailscale serve`, never with `tailscale funnel`:
 
 ```sh
 tailscale serve --bg --https=9443 http://127.0.0.1:8792

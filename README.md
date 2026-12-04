@@ -124,7 +124,8 @@ development, make the key with the Vite address as `PUBLIC_URL`.
 Environment: `PORT` (8791), `HOST` (127.0.0.1), `DATA_DIR` (./data), `BASE_PATH`
 (for example `/write`; requests with and without the prefix both work),
 `PUBLIC_URL` (the app address in printed links and in the QR code of a pairing code),
-`ADMIN_PORT` (8792; the admin page, always on 127.0.0.1; 0 turns it off).
+`ADMIN_PORT` (8792; the admin page, always on 127.0.0.1; 0 turns it off),
+`ADMIN_URL` (optional; the address of the admin page, for example `https://host.ts.net:9443/admin/`. Devices of the owner get a Settings row that opens it).
 
 ## Import Saber notes
 

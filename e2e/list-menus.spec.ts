@@ -77,6 +77,9 @@ test('Settings: finger switch, dim, palette and pens are the same settings as in
   const { ctx, page: p } = await device(browser, 'ipad');
   const gear = p.getByRole('button', { name: 'Settings' });
   await gear.click();
+  // no ADMIN_URL on this server: no Admin page row
+  await expect(p.getByTestId('help-menu')).toBeVisible();
+  await expect(p.getByTestId('admin-menu')).toHaveCount(0);
   const finger = menu(p).getByRole('switch', { name: 'Draw with finger' });
   await expect(finger).toHaveAttribute('aria-checked', 'false');
   await finger.click();

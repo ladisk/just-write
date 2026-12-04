@@ -69,6 +69,7 @@ export function openSettings(anchor: Element, hooks?: SettingsHooks) {
     btn('Palette…', () => paletteMenu(anchor, palette), { 'data-testid': 'palette-menu' }, 'palette'),
     toggle('Dim outside the followed view', dev.dimOn(), () => { setDim(!dev.dimOn()); m.replaceChildren(...items()); }),
     btn('Help', () => { m.remove(); hooks ? hooks.help() : import('./help.ts').then(x => x.openHelp()); }, { 'data-testid': 'help-menu' }, 'help'),
+    ...(user.admin ? [btn('Admin page', () => { m.remove(); window.open(user.admin, '_blank', 'noopener'); }, { 'data-testid': 'admin-menu' }, 'share')] : []),
     h('hr'),
     versionRow(),
   ];

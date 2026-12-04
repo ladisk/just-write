@@ -19,6 +19,7 @@ const HOST = process.env.HOST ?? '127.0.0.1';
 const DATA_DIR = resolve(process.env.DATA_DIR ?? './data');
 const BASE_PATH = (process.env.BASE_PATH ?? '').replace(/\/+$/, '');
 const ADMIN_PORT = Number(process.env.ADMIN_PORT ?? 8792);
+const ADMIN_URL = /^https?:\/\//.test(process.env.ADMIN_URL ?? '') ? process.env.ADMIN_URL! : '';
 const PUBLIC_URL = (process.env.PUBLIC_URL ?? `http://localhost:${PORT}${BASE_PATH}/`).replace(/\/*$/, '/');
 const DIST = resolve(process.env.DIST_DIR ?? join(fileURLToPath(import.meta.url), '../../dist'));
 
@@ -64,7 +65,7 @@ function serveStatic(req: IncomingMessage, res: ServerResponse) {
 
 const store = new Storage(DATA_DIR);
 const users = new Users(DATA_DIR);
-const hub = new Hub(DATA_DIR, store, users);
+const hub = new Hub(DATA_DIR, store, users, ADMIN_URL);
 const limiter = new Limiter();
 // the trash is emptied of notes older than 30 days at start and once a day
 hub.purgeOld();

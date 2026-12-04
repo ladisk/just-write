@@ -21,7 +21,7 @@ const TOOLS: [string, string, string][] = [
 ];
 
 const LIST: [string, string, string][] = [
-  ['gear', 'Settings', 'On the list of notes. Settings of this device: pens, "Draw with finger", the floating palette, dimming, this help and the version with "Check for update". In a note the same menu is More > Settings.'],
+  ['gear', 'Settings', 'On the list of notes. Settings of this device: pens, "Draw with finger", the floating palette, dimming, this help and the version with "Check for update". In a note the same menu is More > Settings. "Admin page" opens the page for devices, users and pairing codes in a new tab; only the owner sees it, and only when the server knows its address.'],
   ['more', 'Note actions', 'The \u22ef button on a note in the list: rename, move to a folder, delete, A4 pages or infinite canvas, background, and PDF export. Export first fetches the latest changes from the server.'],
   ['share', 'Share', 'Only with more than one user. "Share\u2026" in a note\'s \u22ef menu, or the Share button on a folder: pick a user and Read or Write. Notes shared with you are in "Shared with me"; a read-only note shows "Read only" and cannot be changed.'],
 ];

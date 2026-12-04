@@ -32,8 +32,11 @@ export class Hub {
   private dataDir: string;
   private store: Storage;
   readonly users: Users;
+  /** Where the admin page is (env ADMIN_URL); told only to devices of the owner. */
+  private adminUrl: string;
 
-  constructor(dataDir: string, store: Storage, users = new Users(dataDir)) {
+  constructor(dataDir: string, store: Storage, users = new Users(dataDir), adminUrl = '') {
+    this.adminUrl = adminUrl;
     this.dataDir = dataDir;
     this.store = store;
     this.users = users;
@@ -185,7 +188,7 @@ export class Hub {
       c.device = k.name; c.user = user;
       this.markSeen(k.name);
       return this.send(c, { t: 'auth', ok: true, device: k.name, next: this.store.maxCounter(k.name),
-        user: { id: user, name: this.users.name(user) }, users: this.users.list().length });
+        user: { id: user, name: this.users.name(user), ...(user === OWNER && this.adminUrl && { admin: this.adminUrl }) }, users: this.users.list().length });
     }
     const device = c.device, user = c.user;
     switch (m.t) {

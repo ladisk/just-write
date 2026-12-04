@@ -9,6 +9,7 @@ import WebSocket from 'ws';
 
 const PORT = 20000 + Math.floor(Math.random() * 20000), ADMIN = PORT + 1;
 const BASE = `http://127.0.0.1:${PORT}/write/`, ADM = `http://127.0.0.1:${ADMIN}`;
+const ADMIN_LINK = 'https://admin.example.ts.net:9443/admin/';
 const SHOTS = 'test-results/screens';
 let dir: string, server: ChildProcess, ownerLink = '';
 const errors: string[] = [];
@@ -26,7 +27,7 @@ test.beforeAll(async () => {
     writeFileSync(join(dir, 'notes', id, 'ops', 'seed.jsonl'), JSON.stringify({ id: 'seed:1', t: 'add', stroke: stroke(100) }) + '\n');
   }
   ownerLink = execFileSync(process.execPath, ['scripts/key.ts', 'ipad'], { env: { ...process.env, DATA_DIR: dir, PUBLIC_URL: BASE } }).toString().trim();
-  server = spawn(process.execPath, ['server/main.ts'], { env: { ...process.env, PORT: String(PORT), ADMIN_PORT: String(ADMIN), DATA_DIR: dir, BASE_PATH: '/write', PUBLIC_URL: BASE } });
+  server = spawn(process.execPath, ['server/main.ts'], { env: { ...process.env, PORT: String(PORT), ADMIN_PORT: String(ADMIN), DATA_DIR: dir, BASE_PATH: '/write', PUBLIC_URL: BASE, ADMIN_URL: ADMIN_LINK } });
   let out = '';
   await new Promise<void>(res => server.stdout!.on('data', d => { out += d; if (out.includes('just-write on') && out.includes('admin page on')) res(); }));
 });
@@ -123,12 +124,21 @@ test('two users: B sees none of A\'s notes', async ({ browser }) => {
   await A.page.goto(ownerLink);
   await expect(A.page.getByTestId('status')).toHaveClass(/synced/);
   await expect(A.page.locator('ul.notes .title', { hasText: 'Team meeting' })).toBeVisible();
+  // the owner's Settings has the admin page row, which opens ADMIN_URL in a new tab
+  await A.page.getByRole('button', { name: 'Settings' }).click();
+  await A.ctx.route(ADMIN_LINK, r => r.fulfill({ body: 'admin' }));
+  const popup = A.page.waitForEvent('popup');
+  await A.page.getByTestId('admin-menu').click();
+  expect((await popup).url()).toBe(ADMIN_LINK);
   B = await paired(browser, 'Ana iPad', userB);
   await expect(B.page.getByText('No notes yet.')).toBeVisible();
   await expect(B.page.locator('li.folder')).toHaveCount(0);
   // Settings names the user only now that there are two
   await B.page.getByRole('button', { name: 'Settings' }).click();
   await expect(B.page.getByTestId('signed-in')).toHaveText('Signed in as Ana');
+  // the admin address goes to the owner's devices only
+  await expect(B.page.getByTestId('admin-menu')).toHaveCount(0);
+  expect(await B.page.evaluate(() => localStorage.getItem('jw-user'))).not.toContain('admin');
   await B.page.keyboard.press('Escape');
   await B.page.mouse.click(600, 600);
 });
