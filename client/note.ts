@@ -275,7 +275,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     b.setAttribute('aria-label', name);
     b.title = `${name}, ${p.w} pt (tap again to edit)`;
     b.dataset.tool = p.tool;
-    b.replaceChildren(pens.sample(p));
+    b.replaceChildren(pens.penIcon(p));
   }
   const addBtn = h('button', { class: 'tool add', title: 'Add a pen', 'aria-label': 'Add pen' }, icon('plus'));
   addBtn.addEventListener('click', () => {

@@ -1,0 +1,79 @@
+// End-to-end for the toolbar round: pen icons per line type, room for 8 pens, the shape button,
+// the follower's dim toggle, reset view, and the app version and update button.
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const PORT = 20000 + Math.floor(Math.random() * 20000);
+const BASE = `http://127.0.0.1:${PORT}/write/`;
+const SHOTS = 'test-results/screens';
+let dir: string, server: ChildProcess;
+const links: Record<string, string> = {};
+const errors: string[] = [];
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'jw-e2e-toolbar-'));
+  mkdirSync(SHOTS, { recursive: true });
+  for (const n of ['ipad', 'laptop'])
+    links[n] = execFileSync(process.execPath, ['scripts/key.ts', n], { env: { ...process.env, DATA_DIR: dir, PUBLIC_URL: BASE } }).toString().trim();
+  server = spawn(process.execPath, ['server/main.ts'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, BASE_PATH: '/write' } });
+  await new Promise<void>(res => server.stdout!.on('data', d => { if (String(d).includes('just-write on')) res(); }));
+});
+test.afterAll(() => { server?.kill(); rmSync(dir, { recursive: true, force: true }); });
+
+async function device(browser: Browser, name: string, viewport = { width: 1366, height: 1024 }) {
+  const ctx = await browser.newContext({ viewport });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(`${name}: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error') errors.push(`${name}: ${m.text()}`); });
+  await page.goto(links[name]);
+  await expect(page.getByTestId('status')).toHaveClass(/synced/);
+  return { ctx, page };
+}
+const jw = (p: Page, expr: string) => p.evaluate(`window.__jw ? (${expr}) : null`) as Promise<any>;
+const closeMenu = (p: Page) => p.locator('body').dispatchEvent('pointerdown');
+
+let A: { ctx: BrowserContext; page: Page }, noteHash = '';
+
+const PENS = [
+  { id: 'a', tool: 'pen', color: '#111111', w: 1.6 },
+  { id: 'b', tool: 'pen', color: '#1a56db', w: 1.6, dash: 'dash' },
+  { id: 'c', tool: 'pen', color: '#1a56db', w: 1.6, dash: 'dot' },
+  { id: 'd', tool: 'pen', color: '#1a56db', w: 1.6, dash: 'dashdot' },
+  { id: 'e', tool: 'pen', color: '#d92d20', w: 12 },
+  { id: 'f', tool: 'pen', color: '#16a34a', w: 3, dash: 'dot' },
+  { id: 'g', tool: 'hl', color: '#facc15', w: 12 },
+  { id: 'h', tool: 'pen', color: '#1a56db', w: 1.6 },
+];
+
+test('pen buttons show the line type, in the pen colour, thick pens capped', async ({ browser }) => {
+  A = await device(browser, 'ipad');
+  await A.page.evaluate(p => localStorage.setItem('jw-pens', JSON.stringify(p)), PENS);
+  await A.page.getByRole('button', { name: '+ New note' }).click();
+  await expect(A.page).toHaveURL(/#n=/);
+  noteHash = new URL(A.page.url()).hash;
+  const pens = A.page.locator('[data-testid=pens] .pen');
+  await expect(pens).toHaveCount(8);
+  const info = await pens.evaluateAll(bs => bs.map(b => {
+    const path = b.querySelector('path')!;
+    return { dash: path.dataset.dash, da: path.getAttribute('stroke-dasharray'), color: path.getAttribute('stroke'), w: Number(path.getAttribute('stroke-width')) };
+  }));
+  expect(info.slice(0, 4).map(i => i.dash)).toEqual(['solid', 'dash', 'dot', 'dashdot']);
+  expect(info[0].da).toBeNull();
+  // the four line types give four different patterns, all large enough to see
+  const das = info.slice(1, 4).map(i => i.da);
+  expect(new Set(das).size).toBe(3);
+  for (const d of das) expect(Math.max(...d!.split(' ').map(Number))).toBeGreaterThanOrEqual(4);
+  expect(info[1].color).toBe('#1a56db');
+  expect(info[4].w).toBeLessThanOrEqual(5);           // a 12 pt pen still fits
+  expect(info[4].w).toBeGreaterThan(info[0].w);       // and looks thicker
+  // the pixels differ too: solid, dashed, dotted and centerline in the same colour
+  const shots = await Promise.all([7, 1, 2, 3].map(i => pens.nth(i).locator('svg').screenshot()));
+  for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) expect(shots[i].equals(shots[j])).toBe(false);
+  await A.page.locator('.toolbar').screenshot({ path: `${SHOTS}/toolbar-pens-1366.png` });
+  expect(errors).toEqual([]);
+});

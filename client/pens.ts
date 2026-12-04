@@ -63,3 +63,19 @@ export function sample(p: { tool: Tool; color: string; w: number; dash?: Dash; g
     + `${p.tool === 'hl' ? ' opacity=".6"' : ''}/></svg>`;
   return el;
 }
+
+/**
+ * The icon of a pen button: a short wave in the pen's colour. The dash pattern is fixed for the
+ * icon and large (not the real pattern, which is too fine at this size), so solid, dashed, dotted
+ * and centerline are told apart at a glance. The width shows the pen's width, capped to fit.
+ */
+export function penIcon(p: { tool: Tool; color: string; w: number; dash?: Dash }) {
+  const sw = Math.min(5, Math.max(2, p.w * 1.2)), g = 3 + sw;   // round caps: gaps grow with the width
+  const da = p.dash === 'dash' ? `7 ${g}` : p.dash === 'dot' ? `0.01 ${g + 1}` : p.dash === 'dashdot' ? `7 ${g} 0.01 ${g}` : '';
+  const el = document.createElement('span');
+  el.className = 'sample';
+  el.innerHTML = `<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M3 17C7 4 12 4 13 13S19 22 23 9" `
+    + `fill="none" stroke="${p.color}" stroke-width="${sw}" stroke-linecap="round" data-dash="${p.dash ?? 'solid'}"`
+    + `${da ? ` stroke-dasharray="${da}"` : ''}${p.tool === 'hl' ? ' opacity=".6"' : ''}/></svg>`;
+  return el;
+}
