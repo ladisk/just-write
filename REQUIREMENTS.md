@@ -46,6 +46,10 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   before (only while the view has not moved since).
 - Easy copy and paste between notes.
 
+- Keyboard shortcuts on a laptop, in a note only, never in a text box or while a dialog is open:
+  undo, redo, copy, cut, paste, select all, Esc, pen 1 to 9, E, L, S, P, H, F, 0, zoom. They are
+  listed in Help and in the button titles, and cost no startup size.
+
 ## Notes and storage
 
 - Folders of notes.

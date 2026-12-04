@@ -11,7 +11,8 @@ const SEL = '.toolbar button, .menu .rb, .palette button, .sidebar button, .selb
 /** The name of a button as shown: its label, and its tooltip when that says more. */
 function nameOf(b: HTMLElement): [string, string] {
   const name = (b.getAttribute('aria-label') ?? b.title ?? '').replace(/^Palette: /, '');
-  const more = b.title && b.title !== name ? b.title : '';
+  let more = b.title && b.title !== name ? b.title : '';
+  if (more.startsWith(name)) more = more.slice(name.length).trim();   // "Lasso (L)" under "Lasso": just "(L)"
   return [name, more];
 }
 

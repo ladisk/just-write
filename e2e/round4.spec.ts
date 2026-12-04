@@ -234,7 +234,7 @@ test('button names on long press, the help page and the first-open tip', async (
     const before = await tool();
     // a long press shows the name and does not press the button
     await hold('Lasso');
-    await expect(p.getByTestId('press-name')).toHaveText('Lasso');
+    await expect(p.getByTestId('press-name')).toHaveText(/^Lasso\s*\(L\)$/);
     await p.screenshot({ path: `${SHOTS}/press-name-${tag}.png` });
     await release();
     await p.waitForTimeout(200);

@@ -22,6 +22,8 @@ function hasPins(note: string) {
 }
 
 const TOOLBAR_H = 56;
+/** Shortcut keys shown in the button titles. */
+const KEYS: Record<string, string> = { eraser: 'E', lasso: 'L', shape: 'S', laser: 'P' };
 
 /** One entry per local action; undo and redo make new ops, so they sync. */
 type Action =
@@ -286,21 +288,51 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     toolKind = 'lasso'; markTool();
     ink.select(ids);
   }
-  /** An image pasted from the system clipboard (a laptop). */
+  /** Ctrl+V: an image from the system clipboard, else the app's own clipboard. */
   const onPaste = (e: ClipboardEvent) => {
+    if ((e.target as Element)?.closest?.('input, textarea, [contenteditable]') || document.querySelector('.modal-back, .help')) return;
     const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/'));
-    if (!files.length || (e.target as Element)?.closest?.('input, textarea')) return;
     e.preventDefault();
-    insertImages(files);
+    if (files.length) insertImages(files); else paste();
   };
   document.addEventListener('paste', onPaste);
-  // the Delete or Backspace key deletes the selection (strokes and images)
+  // keyboard shortcuts (listed in the Help page); never in a text field or while a dialog is open
   const onKey = (e: KeyboardEvent) => {
-    if ((e.key !== 'Delete' && e.key !== 'Backspace') || !ink.selection().length) return;
-    if ((e.target as Element)?.closest?.('input, textarea, [contenteditable]')) return;
-    e.preventDefault();
-    deleteSelection();
+    if (e.altKey || e.isComposing || (e.target as Element)?.closest?.('input, textarea, [contenteditable]') || document.querySelector('.modal-back, .help')) return;
+    const k = e.key.toLowerCase(), sel = ink.selection().length;
+    let ok = true;
+    if (e.ctrlKey || e.metaKey) {
+      if (k === 'z') { if (e.shiftKey) redo(); else undo(); }
+      else if (k === 'y') redo();
+      else if (k === 'c' && sel) copySelection();
+      else if (k === 'x' && sel) cut();
+      else if (k === 'a') selectAll();
+      else if (k === '=' || k === '+') ink.zoomBy(1.25);
+      else if (k === '-') ink.zoomBy(0.8);
+      else if (k === '0') ink.toggleFit();
+      else ok = false;
+    } else if (e.shiftKey || (e.repeat && !sel)) ok = false;
+    else if ((k === 'delete' || k === 'backspace') && sel) deleteSelection();
+    else if (k === 'escape' && sel && !document.querySelector('.menu')) ink.select([]);
+    else if (k === '0') ink.toggleFit();
+    else if (/^[1-9]$/.test(k) && presets[+k - 1]) usePreset(presets[+k - 1]);
+    else if (k === 'e') setTool('eraser');
+    else if (k === 'l') setTool('lasso');
+    else if (k === 's') setTool(shapeKind);
+    else if (k === 'p') setTool('laser');
+    else if (k === 'h' && presets.some(x => x.tool === 'hl')) usePreset(presets.find(x => x.tool === 'hl')!);
+    else if (k === 'f') setFollow(!follow);
+    else ok = false;
+    if (ok) e.preventDefault();
   };
+  /** Ctrl+A: everything on the page in view, or on the whole infinite canvas. */
+  function selectAll() {
+    const page = ink.layout()?.ids[ink.pageInView()];
+    const ids = state.visible().filter(e => !page || state.ownerOf(e.id) === page).map(e => e.id);
+    if (!ids.length) return;
+    toolKind = 'lasso'; markTool();
+    ink.select(ids);
+  }
   document.addEventListener('keydown', onKey);
 
   // ---------- toolbar ----------
@@ -336,7 +368,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   function paintPen(b: HTMLElement, p: pens.Preset) {
     const name = pens.label(p);
     b.setAttribute('aria-label', name);
-    b.title = `${name}, ${p.w} pt (tap again to edit)`;
+    const i = presets.findIndex(x => x.id === p.id), key = [i < 9 ? String(i + 1) : '', p.tool === 'hl' && presets.find(x => x.tool === 'hl') === p ? 'H' : ''].filter(Boolean).join(' or ');
+    b.title = `${name}, ${p.w} pt${key ? ` (${key})` : ''} (tap again to edit)`;
     b.dataset.tool = p.tool;
     b.replaceChildren(pens.penIcon(p));
   }
@@ -391,7 +424,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   // ---------- toolbar ----------
   const toolButtons: [HTMLElement, ToolKind | 'shape'][] = [];
   const toolBtn = (kind: ToolKind | 'shape', label: string, content: Node, onTap?: (b: HTMLElement) => void) => {
-    const b = h('button', { class: 'tool', title: label, 'aria-label': label, 'data-tool': kind }, content);
+    const b = h('button', { class: 'tool', title: label + (KEYS[kind] ? ` (${KEYS[kind]})` : ''), 'aria-label': label, 'data-tool': kind }, content);
     b.addEventListener('click', () => { if (onTap) onTap(b); else setTool(kind as ToolKind); });
     toolButtons.push([b, kind]);
     return b;
@@ -590,7 +623,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   async function exportPdf() {
     (await import('./pdf-export.ts')).exportNote({ id: noteId, title, meta, state: () => state });
   }
-  const followBtn = h('button', { class: 'tool follow', title: 'Follow the screen that moved last', 'aria-pressed': String(follow),
+  const followBtn = h('button', { class: 'tool follow', title: 'Follow the screen that moved last (F)', 'aria-pressed': String(follow),
     'aria-label': 'Follow', 'data-testid': 'follow' }, icon('follow'));
   function setFollow(on: boolean) {
     follow = on;
@@ -609,8 +642,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   const markFinger = () => fingerBtn.setAttribute('aria-pressed', String(fingerDraws()));
   const eraserBtn = toolBtn('eraser', 'Stroke eraser', icon('eraser')), lassoBtn = toolBtn('lasso', 'Lasso', icon('lasso'));
   const laserBtn = toolBtn('laser', 'Laser pointer', icon('laser'));
-  const undoBtn = h('button', { class: 'tool', title: 'Undo', 'aria-label': 'Undo', onclick: undo }, icon('undo'));
-  const redoBtn = h('button', { class: 'tool', title: 'Redo', 'aria-label': 'Redo', onclick: redo }, icon('redo'));
+  const undoBtn = h('button', { class: 'tool', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', onclick: undo }, icon('undo'));
+  const redoBtn = h('button', { class: 'tool', title: 'Redo (Ctrl+Shift+Z)', 'aria-label': 'Redo', onclick: redo }, icon('redo'));
   const sep0 = h('span', { class: 'sep' }), sep1 = h('span', { class: 'sep' }), sep2 = h('span', { class: 'sep' });
   const bar = h('header', { class: 'bar toolbar' },
     h('button', { class: 'tool', title: 'Notes', 'aria-label': 'Back to notes', onclick: back }, icon('back')),

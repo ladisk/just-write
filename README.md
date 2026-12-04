@@ -27,6 +27,10 @@ the laptop and other devices, with your own server for sync.
 - **Images:** insert from the More menu (on the iPad: camera, photos or files) or paste
   from the clipboard on a laptop. Scaled down on the device (longest side 2000 px), kept
   offline and uploaded when online; moved, resized and rotated with the lasso.
+- **Keyboard shortcuts (laptop):** Ctrl/Cmd+Z undo, Ctrl+Shift+Z or Ctrl+Y redo, Ctrl+C/X/V copy, cut,
+  paste, Ctrl+A select all (the page in view, or the whole infinite canvas), Esc clears the selection,
+  1 to 9 pick a pen, E eraser, L lasso, S shape, P laser, H highlighter, F Follow, 0 fit width,
+  Ctrl+= and Ctrl+- zoom. Listed in Help; the button titles show them.
 - **Pinned areas:** "Pin area" (More menu) or "Pin selection" shows part of the note live
   in a small floating window that stays while you scroll and write elsewhere. Drag it,
   resize it, collapse it to a tab on the screen edge, jump to the area. Per device; a screen that follows yours (Follow on) shows them read-only in the same place.

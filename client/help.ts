@@ -33,8 +33,21 @@ const GESTURES: [string, string][] = [
   ['Tap with three fingers', 'Redo.'],
   ['Double tap the page', 'Brings the floating palette there (when it is on in the Floating style; the side bar ignores it); with the mouse, a double click. Not with a pen, and not while "Draw with finger" is on (then it is two dots; drag the button instead).'],
   ['Fit width', 'In the More menu, under View. Fits the page to the screen width; tap it again to go back.'],
-  ['Delete or Backspace key', 'Deletes the selection (strokes and images).'],
   ['Hold a button', 'Shows the name of the button.'],
+];
+
+const KEYS: [string, string][] = [
+  ['Ctrl+Z (Cmd+Z)', 'Undo.'],
+  ['Ctrl+Shift+Z, Ctrl+Y', 'Redo.'],
+  ['Ctrl+C, Ctrl+X, Ctrl+V', 'Copy, cut and paste the selection. Paste also takes an image from the system clipboard.'],
+  ['Ctrl+A', 'Selects everything on the page in view, or on the whole infinite canvas.'],
+  ['Delete, Backspace', 'Deletes the selection (strokes and images).'],
+  ['Esc', 'Clears the selection (when no menu is open).'],
+  ['1 to 9', 'Picks pen 1 to 9 of the row.'],
+  ['E, L, S, P, H', 'Eraser, lasso, shape (the last one used), laser pointer, highlighter (the first one in the row).'],
+  ['F', 'Turns Follow on or off.'],
+  ['0, Ctrl+0', 'Fit width, as in the More menu.'],
+  ['Ctrl+=, Ctrl+-', 'Zoom in and out around the middle of the screen.'],
 ];
 
 export function openHelp() {
@@ -52,6 +65,9 @@ export function openHelp() {
       h('dl', {}, ...LIST.flatMap(([ic, name, text]) => [h('dt', {}, icon(ic), name), h('dd', {}, text)])),
       h('h3', {}, 'Gestures'),
       h('dl', {}, ...GESTURES.flatMap(([name, text]) => [h('dt', {}, name), h('dd', {}, text)])),
+      h('h3', {}, 'Keyboard shortcuts'),
+      h('p', {}, 'In a note, on a laptop. They do nothing while you type in a box or while a dialog is open. The button titles show them too.'),
+      h('dl', {}, ...KEYS.flatMap(([name, text]) => [h('dt', {}, name), h('dd', {}, text)])),
       h('p', { class: 'help-foot' }, 'Selected items get their own bar: colours, width and line, copy, cut, duplicate, pin, mirror and delete. Hold any of its buttons to see its name.')));
   document.body.append(page);
   addEventListener('keydown', key);
