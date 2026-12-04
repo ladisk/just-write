@@ -169,7 +169,7 @@ Note meta (`note.json`):
 
 - `folder`: "/"-separated path such as `"VD/vaja 1"`; `""` or missing = top level.
 - `pages`: `"a4"` (default) or `"infinite"`.
-- `bg`: `"blank"` (default), `"lined"` (lines every 24 pt, from 48 pt below the page top),
+- `bg`: `"blank"` (default), `"lined"` (lines every 24 pt, the first 24 pt below the page top),
   `"grid"` (20 pt cells) or `"dots"` (dots at the grid points). Lines, grid and dots are
   aligned to the page's top left corner, on an infinite canvas to (0, 0).
 
