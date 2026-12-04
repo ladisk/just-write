@@ -15,7 +15,7 @@ const TOOLS: [string, string, string][] = [
   ['redo', 'Redo', 'Puts back what Undo took back.'],
   ['hand', 'Draw with finger', 'On phones: when pressed, one finger draws and two fingers move the page. On every screen it is also in the More menu.'],
   ['more', 'More', 'Paste, images, pages, background, view, palette, PDF export, this help.'],
-  ['palette', 'Floating palette', 'Your tools in a circle. Fixed: a round button you can move; tap it to open the circle. Hold a finger: no button; hold one finger still on the page (or right-click with a mouse) and the circle opens under it; slide to a tool and lift to pick it. More > Palette chooses where it is and what is in it: pens, shapes, laser, undo, redo, image, pin, paste, follow, finger, add page and colour. Hold an item to see its name.'],
+  ['palette', 'Floating palette', 'Your tools in a circle. A round button you can drag; tap it to open the circle. Double tap the page to bring it there. More > Palette chooses what is in it: pens, shapes, laser, undo, redo, image, pin, paste, follow, finger, add page and colour. Hold an item to see its name.'],
   ['follow', 'Follow', 'Shows what the screen that moved last shows, for example the iPad on a projector.'],
 ];
 
@@ -30,7 +30,8 @@ const GESTURES: [string, string][] = [
   ['Two fingers', 'Move the page, and pinch to zoom.'],
   ['Tap with two fingers', 'Undo.'],
   ['Tap with three fingers', 'Redo.'],
-  ['Double tap with one finger', 'Fits the page to the screen width; double tap again to go back.'],
+  ['Double tap the page', 'Brings the palette there (when it is on); with the mouse, a double click. Not with a pen, and not while "Draw with finger" is on (then it is two dots; drag the button instead).'],
+  ['Fit width', 'In the More menu. Fits the page to the screen width; tap it again to go back.'],
   ['Delete or Backspace key', 'Deletes the selection (strokes and images).'],
   ['Hold a button', 'Shows the name of the button.'],
 ];

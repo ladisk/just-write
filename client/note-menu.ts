@@ -127,7 +127,7 @@ export function openMore(anchor: Element, c: MenuCtx) {
     pages === 'a4' ? btn('Page…', () => pageMenu(anchor, c), { 'data-testid': 'page-menu' }, 'page') : null,
     c.whiteboard ? btn('Clear whiteboard', () => clear(c), {}, 'eraser') : null,
     btn('Pin area', () => c.pinArea(), {}, 'pin'),
-    btn('Fit page width', () => c.ink().fitWidth(), {}, 'fit'),
+    btn('Fit width', () => c.ink().toggleFit(), {}, 'fit'),
     toggle('Lock zoom', lk.zoom, () => c.setLock('zoom', !c.locks().zoom)),
     btn('Reset view', () => c.ink().resetView(), {}, 'reset'),
     toggle('Scroll up and down only', lk.pan, () => c.setLock('pan', !c.locks().pan)),
