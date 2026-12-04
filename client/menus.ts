@@ -79,7 +79,7 @@ export function paletteMenu(anchor: Element, c: PaletteCtx) {
       h('div', { class: 'menu-head' }, 'Tools in the palette'),
       h('div', { class: 'row paltools' }, ...c.paletteChoices().map(it =>
         h('button', { class: ids.includes(it.id) ? 'on' : '', 'aria-pressed': String(ids.includes(it.id)), 'aria-label': 'In palette: ' + it.label,
-          title: it.label, onclick: () => pick(it.id) }, it.icon))),
+          title: it.label, onclick: () => pick(it.id) }, it.icon, it.label))),
       h('hr'),
       toggle('Follow my writing (up and down)', st.follow, () => set({ follow: !st.follow })),
       h('div', { class: 'stepper' + (st.follow ? '' : ' off') }, h('span', { class: 'st-label' }, 'Moves when writing is this far away'),

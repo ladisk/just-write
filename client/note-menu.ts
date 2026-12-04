@@ -57,7 +57,7 @@ export interface MenuCtx {
 /** Visible items on a page (the page they were written on). */
 const itemsOn = (c: MenuCtx, page: string) => c.state.visible().filter(e => c.state.ownerOf(e.id) === page);
 
-function insertPage(c: MenuCtx, i: number) {
+export function insertPage(c: MenuCtx, i: number) {
   const after = c.state.layout().ids[i];
   const id = c.newOp(id => ({ id, t: 'pgins', after }));
   if (id) c.did({ kind: 'pgadd', pages: [id] });

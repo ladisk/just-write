@@ -44,15 +44,25 @@ export function lastShape(): ShapeKind {
   return s in SHAPE_NAMES ? s : 'line';
 }
 
-/** The tools the palette can hold, without their state: the pens, then shape, lasso and eraser. */
-export const paletteBase = (presets: pens.Preset[], shape: ShapeKind) => [
+/** Tools and actions the palette can also hold; off until ticked in "Tools in the palette". */
+const EXTRA: [string, string, string][] = [
+  ['laser', 'Laser pointer', 'laser'], ['line', 'Line', 'line'], ['arrow', 'Arrow', 'arrow'], ['rect', 'Rectangle', 'rect'],
+  ['ellipse', 'Circle or ellipse', 'ellipse'], ['undo', 'Undo', 'undo'], ['redo', 'Redo', 'redo'], ['image', 'Insert image', 'image'],
+  ['pin', 'Pin area', 'pin'], ['paste', 'Paste', 'paste'], ['follow', 'Follow', 'follow'], ['finger', 'Draw with finger', 'hand'],
+  ['addpage', 'Add page', 'pgins'],
+];
+export const OPTIONAL = [...EXTRA.map(e => e[0]), 'color'];
+
+/** The tools the palette can hold, without their state: the pens, shape, lasso, eraser, then the optional ones. */
+export const paletteBase = (presets: pens.Preset[], shape: ShapeKind, color = '#111111') => [
   ...presets.map(p => ({ id: 'pen:' + p.id, label: pens.label(p), icon: pens.penIcon(p) })),
-  { id: 'shape', label: SHAPE_NAMES[shape], icon: icon(shape) },
+  { id: 'shape', label: 'Shape: ' + SHAPE_NAMES[shape], icon: icon(shape) },
   { id: 'lasso', label: 'Lasso', icon: icon('lasso') },
   { id: 'eraser', label: 'Stroke eraser', icon: icon('eraser') },
+  ...EXTRA.map(([id, label, ic]) => ({ id, label, icon: icon(ic) })),
+  { id: 'color', label: 'Colour', icon: pens.swatchIcon(color) },
 ];
-/** The ids in the palette: the chosen ones that still exist, or by default all of them. */
+/** The ids in the palette: the chosen ones that still exist, or by default all but the optional ones. */
 export function paletteIds(s: PaletteSettings, all: string[]) {
-  const chosen = s.tools.filter(t => all.includes(t));
-  return s.tools.length ? chosen : all;
+  return s.tools.length ? s.tools.filter(t => all.includes(t)) : all.filter(t => !OPTIONAL.includes(t));
 }

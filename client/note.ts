@@ -368,9 +368,9 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     activeId = p.id; pens.saveActive(p.id);
     toolKind = p.tool; markTool();
   }
-  async function editPen(b: HTMLElement, p: pens.Preset) {
+  async function editPen(b: HTMLElement, p: pens.Preset, at: Element = b) {
     const ed = await import('./style-editor.ts');
-    ed.openEditor(b, {
+    ed.openEditor(at, {
       title: 'Pen', value: p, kind: true,
       onChange(v) {
         const i = presets.findIndex(x => x.id === p.id);
@@ -412,9 +412,10 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   // opens the menu of shapes. A long press does not also count as a tap.
   const shapeMenu = (b: HTMLElement) => popMenu(b, [h('div', { class: 'menu-head' }, 'Shapes'), ...SHAPES.map(k => {
     const it = h('button', { 'aria-label': SHAPE_NAMES[k], class: k === shapeKind ? 'on' : '' }, icon(k), SHAPE_NAMES[k]);
-    it.addEventListener('click', () => { shapeKind = k; localStorage.setItem('jw-shape', k); setTool(k); });
+    it.addEventListener('click', () => useShape(k));
     return it;
   })]);
+  function useShape(k: ShapeKind) { shapeKind = k; localStorage.setItem('jw-shape', k); setTool(k); }
   let pressTimer = 0, pressed = false;
   const shapeBtn = toolBtn('shape', 'Shapes', icon(shapeKind), b => {
     if (pressed) { pressed = false; return; }
@@ -472,16 +473,42 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   // ---------- floating palette (palette.ts, loaded only while it is on) ----------
   let palette: Palette | null = null, paletteP: Promise<void> | null = null;
   let palSet = dev.paletteSettings();
-  /** Tools the palette can hold: the pens, then shape, lasso and eraser. */
+  /** Tools and actions the palette can hold; each calls the function of its toolbar or More-menu twin. */
   function paletteChoices(): PaletteItem[] {
     const isShape = (SHAPES as string[]).includes(toolKind);
+    const tool = (k: ToolKind): [boolean, () => void] => [toolKind === k, () => setTool(k)];
+    const shape = (k: ShapeKind): [boolean, () => void] => [toolKind === k, () => useShape(k)];
+    const none = () => {};
+    // [active, pick]; actions are never active and leave the tool alone
     const pick: Record<string, [boolean, () => void]> = {
-      shape: [isShape, () => setTool(shapeKind)], lasso: [toolKind === 'lasso', () => setTool('lasso')], eraser: [toolKind === 'eraser', () => setTool('eraser')],
+      shape: [isShape, () => setTool(shapeKind)], lasso: tool('lasso'), eraser: tool('eraser'), laser: tool('laser'),
+      line: shape('line'), arrow: shape('arrow'), rect: shape('rect'), ellipse: shape('ellipse'),
+      undo: [false, undo], redo: [false, redo], image: [false, pickImage], pin: [false, pinArea], paste: [false, paste],
+      follow: [follow, () => setFollow(!follow)], finger: [fingerDraws(), () => setFinger(!fingerDraws())],
+      addpage: [false, addPage], color: [false, none],
     };
-    return dev.paletteBase(presets, shapeKind).map(c => {
+    return dev.paletteBase(presets, shapeKind, preset().color).map(c => {
       const p = presets.find(x => 'pen:' + x.id === c.id);
-      return p ? { ...c, active: activeId === p.id && toolKind === p.tool, pick: () => usePreset(p) } : { ...c, active: pick[c.id][0], pick: pick[c.id][1] };
+      return p ? { ...c, active: activeId === p.id && toolKind === p.tool, pick: () => usePreset(p) }
+        : { ...c, active: pick[c.id][0], pick: pick[c.id][1], toggle: c.id === 'follow' || c.id === 'finger' };
     });
+  }
+  /** "Add page" of the palette: a page after the one in view, as the page menu does. */
+  async function addPage() {
+    if ((meta?.pages ?? 'a4') !== 'a4') return;
+    (await import('./note-menu.ts')).insertPage(menuCtx, Math.max(0, ink.pageInView()));
+  }
+  /** The palette's colour item: the selection takes the colour, else the current pen. */
+  function setColor(c: string) {
+    pens.addRecent(c);
+    if (ink.selection().length) { recolor(c); renderQuick(); return; }
+    presets = presets.map(x => x.id === activeId ? { ...x, color: c } : x); pens.save(presets);
+    renderPens();
+  }
+  /** The full editor (sliders) for the selection, or for the current pen. */
+  function moreColors(at: Element) {
+    if (ink.selection().length) editSelection(at);
+    else editPen(strip.querySelector<HTMLElement>(`[data-preset="${activeId}"]`) ?? (at as HTMLElement), preset(), at);
   }
   /** The ids in the palette: the chosen ones that still exist, or by default all of them. */
   const paletteIds = () => dev.paletteIds(palSet, paletteChoices().map(c => c.id));
@@ -504,6 +531,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
         settings: () => ({ ...palSet, tools: paletteIds() }),
         items: () => { const ids = paletteIds(); return paletteChoices().filter(c => ids.includes(c.id)); },
         current: currentIcon,
+        color: { get: () => preset().color, set: setColor, more: moreColors },
         topInset: bar.getBoundingClientRect().bottom,
         longPressed: press.pressed,
       });
@@ -514,7 +542,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   // that has never shown a pen, and off once a pen has been seen (jw-pen-seen).
   let penSeen = localStorage.getItem('jw-pen-seen') === '1';
   const fingerDraws = () => dev.fingerDraws(penSeen);
-  function setFinger(on: boolean) { dev.setFinger(on); markFinger(); }
+  function setFinger(on: boolean) { dev.setFinger(on); markFinger(); palette?.refresh(); }
   function sawPen() { if (!penSeen) { penSeen = true; localStorage.setItem('jw-pen-seen', '1'); markFinger(); } }
 
   const menuCtx: MenuCtx = {
@@ -540,6 +568,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     localStorage.setItem('jw-follow', follow ? 'on' : 'off');
     followBtn.setAttribute('aria-pressed', String(follow));
     if (!follow) ink.stopFollowing();
+    palette?.refresh();
   }
   followBtn.addEventListener('click', () => setFollow(!follow));
   const dot = statusDot();
@@ -607,11 +636,11 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       return b;
     }));
   }
-  async function editSelection() {
+  async function editSelection(at: Element = styleBtn) {
     const first = ink.selection().map(id => state.get(id)?.stroke).find(st => !!st);
     if (!first) return;
     const ed = await import('./style-editor.ts');
-    ed.openEditor(styleBtn, {
+    ed.openEditor(at, {
       title: 'Selection', value: first, quick: penColors(),
       onChange(v, field, final) {
         if (!final) return;

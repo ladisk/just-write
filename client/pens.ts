@@ -82,3 +82,11 @@ export function penIcon(p: { tool: Tool; color: string; w: number; dash?: Dash }
     + `${da ? ` stroke-dasharray="${da}"` : ''}${p.tool === 'hl' ? ' opacity=".6"' : ''}/></svg>`;
   return el;
 }
+
+/** The icon of the palette's colour item: a disc in the colour. */
+export function swatchIcon(color: string) {
+  const el = document.createElement('span');
+  el.className = 'sample';
+  el.innerHTML = `<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="${color}" stroke="#0006" stroke-width="1.5"/></svg>`;
+  return el;
+}

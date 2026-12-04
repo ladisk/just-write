@@ -67,8 +67,13 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
 ## Floating palette (done)
 
 - Option, off by default (More > "Palette..."). A round button with the current tool; the
-  tools you pick (pen and highlighter presets, shape, lasso, eraser) open around it in a
-  full circle. It stays open after a pick unless "Keep open" is switched off. The top bar
+  tools you pick open around it in a full circle (two rings when there are many). By default:
+  pen and highlighter presets, shape, lasso, eraser. Optional, off until ticked in "Tools in
+  the palette" (More > Palette, or Settings > Palette): laser, line, arrow, rectangle, circle,
+  undo, redo, insert image, pin area, paste, follow, draw with finger, add page, colour. Each
+  does what its toolbar or menu twin does; actions leave the current tool alone, toggles show
+  on or off. Colour opens swatches, recent colours and the full sliders, and sets the colour of
+  the current pen, or of the selection. Saved palettes keep their items. It stays open after a pick unless "Keep open" is switched off. The top bar
   keeps all tools. Drag the button to move it; the place is kept per device and per
   screen orientation.
 - "Follow my writing (up and down)" (off by default): the palette keeps the column you put it

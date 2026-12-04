@@ -34,7 +34,10 @@ function pensMenu(anchor: Element) {
 
 export function openSettings(anchor: Element) {
   let pal = dev.paletteSettings();
-  const choices = () => dev.paletteBase(pens.load(), dev.lastShape());
+  const choices = () => {
+    const ps = pens.load();
+    return dev.paletteBase(ps, dev.lastShape(), (ps.find(p => p.id === pens.loadActive()) ?? ps[0]).color);
+  };
   const palette: PaletteCtx = {
     palette: () => pal, paletteChoices: choices,
     setPalette(change) { pal = { ...pal, ...change }; dev.savePalette(pal); },

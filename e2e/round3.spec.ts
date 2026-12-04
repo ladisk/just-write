@@ -325,6 +325,111 @@ test('floating palette: off by default, loaded when on, picks tools, follows the
   expect(errors).toEqual([]);
 });
 
+/** Ticks every item that is not yet in "Tools in the palette" (More > Palette). */
+async function tickAll(p: Page) {
+  const off = p.locator('.palmenu .paltools button[aria-pressed="false"]');
+  while (await off.count()) await off.first().click();
+}
+const strokeColors = (p: Page) => jw(p, 'window.__jw.state.visible().map(e => e.stroke?.color)') as Promise<string[]>;
+
+test('palette: more items (undo, redo, line, colour, follow), existing choices stay', async ({ browser }) => {
+  const P = await device(browser, 'ipad');
+  const p = P.page;
+  // an existing user: a saved palette with only the old items keeps exactly those
+  await p.evaluate(() => localStorage.setItem('jw-palette', JSON.stringify({ on: true, keep: true, tools: ['shape', 'lasso'] })));
+  await newNote(p);
+  await expect(p.getByTestId('palette')).toHaveCount(1);
+  await p.getByTestId('palette-hub').click();
+  await expect(p.locator('.palette .it')).toHaveCount(2);
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.getByTestId('palette-menu').click();
+  // every choice has a visible name; the new ones are off
+  await expect(p.getByRole('button', { name: 'In palette: Undo' })).toHaveText('Undo');
+  await expect(p.getByRole('button', { name: 'In palette: Undo' })).toHaveAttribute('aria-pressed', 'false');
+  for (const n of ['Undo', 'Redo', 'Line', 'Colour', 'Follow']) await p.getByRole('button', { name: 'In palette: ' + n }).click();
+  await p.getByTestId('status').click();   // closes the menu
+  expect(JSON.parse(await p.evaluate(() => localStorage.getItem('jw-palette')!)).tools).toEqual(['shape', 'lasso', 'line', 'undo', 'redo', 'follow', 'color']);
+  await expect(p.locator('.palette .it')).toHaveCount(7);
+  for (const it of await p.locator('.palette .it').all()) expect(await it.getAttribute('aria-label')).toMatch(/^Palette: \S/);
+
+  // undo and redo from the palette; they do not change the tool (the hub keeps showing it)
+  await draw(p, 300, 400);
+  await expect.poll(() => visible(p)).toBe(1);
+  await p.locator('.palette [data-pal="undo"]').click();
+  await expect.poll(() => visible(p)).toBe(0);
+  await p.locator('.palette [data-pal="redo"]').click();
+  await expect.poll(() => visible(p)).toBe(1);
+  await expect(p.locator('.palette [data-pal="undo"]')).not.toHaveClass(/on/);
+
+  // the line item sets the line tool
+  await p.locator('.palette [data-pal="line"]').click();
+  await expect(p.locator('.palette [data-pal="line"]')).toHaveClass(/on/);
+  await expect(p.locator('.toolbar [data-tool="shape"]')).toHaveClass(/on/);
+  expect(await p.evaluate(() => localStorage.getItem('jw-shape'))).toBe('line');
+
+  // Follow toggles, like the toolbar's button
+  const fol = p.locator('.palette [data-pal="follow"]'), was = await p.getByTestId('follow').getAttribute('aria-pressed');
+  await fol.click();
+  await expect(p.getByTestId('follow')).toHaveAttribute('aria-pressed', was === 'true' ? 'false' : 'true');
+  await expect(p.locator('.palette [data-pal="follow"]')).toHaveAttribute('aria-pressed', was === 'true' ? 'false' : 'true');
+  await p.locator('.palette [data-pal="follow"]').click();
+  await expect(p.getByTestId('follow')).toHaveAttribute('aria-pressed', was!);
+
+  // Colour changes the current pen; the next stroke has it; taps on the chooser draw nothing
+  await p.locator('.toolbar .pen').first().click();   // back to the first pen
+  await p.locator('.palette [data-pal="color"]').click();
+  await expect(p.locator('.palcolors')).toBeVisible();
+  const box = (await p.locator('.palcolors').boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(1366);
+  await p.locator('.palcolors [data-color="#7c3aed"]').first().click();
+  await expect(p.locator('.palcolors')).toHaveCount(0);
+  expect(await visible(p)).toBe(1);
+  await expect(p.locator('.palette [data-pal="color"] circle')).toHaveAttribute('fill', '#7c3aed');
+  expect(JSON.parse(await p.evaluate(() => localStorage.getItem('jw-pens')!)).some((x: any) => x.color === '#7c3aed')).toBe(true);
+  await draw(p, 300, 500);
+  await expect.poll(() => strokeColors(p)).toEqual(['#111111', '#7c3aed']);
+
+  // with a selection, Colour recolours the selection; the pen stays
+  await p.locator('.palette [data-pal="lasso"]').click();
+  await p.mouse.move(280, 440); await p.mouse.down();
+  for (const [x, y] of [[280, 350], [420, 350], [420, 440], [280, 440]]) await p.mouse.move(x, y, { steps: 4 });
+  await p.mouse.up();
+  await expect.poll(() => jw(p, 'window.__jw.ink().selected')).toBe(1);
+  await p.locator('.palette [data-pal="color"]').click();
+  await p.locator('.palcolors [data-color="#d92d20"]').first().click();
+  await expect.poll(() => strokeColors(p)).toEqual(['#d92d20', '#7c3aed']);
+  await p.screenshot({ path: `${SHOTS}/palette-colour-1366x1024.png` });
+  await P.ctx.close();
+  expect(errors).toEqual([]);
+});
+
+for (const [w, hh] of [[820, 1180], [1366, 1024], [412, 915]]) {
+  test(`palette with all items open at ${w}x${hh}: inside the screen, no overlaps`, async ({ browser }) => {
+    const P = await device(browser, 'ipad', { width: w, height: hh });
+    const p = P.page;
+    await newNote(p);
+    await p.getByRole('button', { name: 'More' }).click();
+    await p.getByTestId('palette-menu').click();
+    await p.getByRole('switch', { name: 'Floating palette' }).click();
+    await tickAll(p);
+    await p.getByTestId('status').click();
+    await p.getByTestId('palette-hub').click();
+    const items = p.locator('.palette .it');
+    expect(await items.count()).toBeGreaterThanOrEqual(20);
+    const boxes = await Promise.all((await items.all()).map(i => i.boundingBox()));
+    const top = await p.evaluate(() => document.querySelector('.toolbar')!.getBoundingClientRect().bottom);
+    for (const [i, b] of boxes.entries()) {
+      expect(b!.x, 'item ' + i).toBeGreaterThanOrEqual(0); expect(b!.x + b!.width).toBeLessThanOrEqual(w);
+      expect(b!.y).toBeGreaterThanOrEqual(top); expect(b!.y + b!.height).toBeLessThanOrEqual(hh);
+      for (const c of boxes.slice(i + 1)) expect(b!.x + b!.width <= c!.x + 1 || c!.x + c!.width <= b!.x + 1 || b!.y + b!.height <= c!.y + 1 || c!.y + c!.height <= b!.y + 1
+        || Math.hypot(b!.x - c!.x, b!.y - c!.y) >= 40).toBe(true);
+    }
+    await p.screenshot({ path: `${SHOTS}/palette-all-${w}x${hh}.png` });
+    await P.ctx.close();
+    expect(errors).toEqual([]);
+  });
+}
+
 test('screens at 820x1180: pin, image selected, palette open, palette settings', async ({ browser }) => {
   const P = await device(browser, 'ipad', { width: 820, height: 1180 });
   const p = P.page;

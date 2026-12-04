@@ -31,7 +31,9 @@ the laptop and other devices, with your own server for sync.
   in a small floating window that stays while you scroll and write elsewhere. Drag it,
   resize it, collapse it to a tab on the screen edge, jump to the area. Per device.
 - **Floating palette (option):** More > "Palette..." turns on a round button with the
-  current tool; a tap opens the tools you chose in a circle around it. Drag it anywhere.
+  current tool; a tap opens the tools you chose in a circle around it (two rings when there
+  are many). Besides the pens and tools it can hold laser, single shapes, undo, redo, image,
+  pin, paste, follow, finger drawing, add page and a colour chooser. Drag it anywhere.
   "Follow my writing" makes it glide up or down to the line you write on, staying in its column.
 - **Notes list:** search over all folders (accents ignored), sort, recent notes,
   select several notes to move or delete, move and delete folders, a trash (30

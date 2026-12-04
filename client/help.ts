@@ -15,6 +15,7 @@ const TOOLS: [string, string, string][] = [
   ['redo', 'Redo', 'Puts back what Undo took back.'],
   ['hand', 'Draw with finger', 'On phones: when pressed, one finger draws and two fingers move the page. On every screen it is also in the More menu.'],
   ['more', 'More', 'Paste, images, pages, background, view, palette, PDF export, this help.'],
+  ['palette', 'Floating palette', 'A round button you can move; tap it to open your tools in a circle. More > Palette chooses what is in it: pens, shapes, laser, undo, redo, image, pin, paste, follow, finger, add page and colour. Hold an item to see its name.'],
   ['follow', 'Follow', 'Shows what the screen that moved last shows, for example the iPad on a projector.'],
 ];
 

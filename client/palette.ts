@@ -7,7 +7,8 @@
 // A solid panel: no opacity or blending over the ink. Taps on it never draw (it lies above the
 // ink canvas and takes its own pointer events).
 
-import { h } from './ui.ts';
+import * as pens from './pens.ts';
+import { h, menuClosedBy, popMenu } from './ui.ts';
 
 export interface PaletteSettings {
   on: boolean;
@@ -16,21 +17,33 @@ export interface PaletteSettings {
   /** With follow: how far (CSS px, up or down) the writing may get before the palette moves. */
   dist: number;
   hand: 'left' | 'right';
-  /** Tools in the palette: "pen:<preset id>", "shape", "lasso", "eraser". */
+  /** Tools and actions in the palette: "pen:<preset id>", "shape", "lasso", "eraser", and the optional ones (see device.ts). */
   tools: string[];
 }
-export interface PaletteItem { id: string; label: string; icon: Node; active: boolean; pick(): void }
+export interface PaletteItem { id: string; label: string; icon: Node; active: boolean; pick(): void; toggle?: boolean }
 export interface PaletteHost {
   settings(): PaletteSettings;
   items(): PaletteItem[];
   /** Icon of the current tool. */
   current(): Node;
   topInset: number;
+  /** The colour item: the colour of the current pen (or of the selection), and how to change it. */
+  color?: { get(): string; set(c: string): void; more(anchor: Element): void };
   /** Whether a long press just showed the button's name (then the release does not open the ring). */
   longPressed?(): boolean;
 }
 
 const POS = 'jw-palette-pos', HUB = 52, ITEM = 44, GLIDE_MS = 900;
+const CELL = ITEM + 6;
+/** The rings for n items: one up to 13 items, else an inner and an outer ring (a full circle each). */
+function rings(n: number): { r: number; n: number }[] {
+  if (n <= 13) return [{ r: Math.max(HUB / 2 + ITEM / 2 + 10, (n * (ITEM + 8)) / (2 * Math.PI)), n }];
+  const cap = (r: number) => Math.floor(2 * Math.PI * r / CELL);
+  for (let r1 = HUB / 2 + ITEM / 2 + 8; ; r1 += 2) {
+    const r2 = r1 + CELL, k = Math.min(cap(r1), Math.round(n * r1 / (r1 + r2)));
+    if (n - k <= cap(r2)) return [{ r: r1, n: k }, { r: r2, n: n - k }];
+  }
+}
 const orient = () => innerWidth > innerHeight ? 'landscape' : 'portrait';
 
 const CSS = `
@@ -54,11 +67,11 @@ export function initPalette(host: PaletteHost) {
   document.body.append(el);
   let open = false, x = 0, y = 0, glideTimer = 0, moves = 0;
 
-  /** Radius of the ring of tools: far enough that the buttons do not touch. */
-  const ringR = (n: number) => Math.max(HUB / 2 + ITEM / 2 + 10, (n * (ITEM + 8)) / (2 * Math.PI));
+  /** Distance from the centre to the outside of the open rings. */
+  const extent = (n: number) => rings(n).at(-1)!.r + ITEM / 2 + 6;
   /** Keeps the button (and the open ring) on the screen, below the toolbar. */
   function clamp() {
-    const m = ringR(host.settings().tools.length) + ITEM / 2 + 6;
+    const m = extent(host.settings().tools.length);
     x = Math.min(Math.max(x, m), innerWidth - m);
     y = Math.min(Math.max(y, host.topInset + m), innerHeight - m);
   }
@@ -84,20 +97,52 @@ export function initPalette(host: PaletteHost) {
     hub.classList.toggle('open', open);
     hub.setAttribute('aria-expanded', String(open));
     if (!open) return;
-    const items = host.items(), n = items.length, r = ringR(n);
+    const items = host.items(), rs = rings(items.length), at = items.map((_, i) => {
+      let k = i, ri = 0;
+      while (k >= rs[ri].n) k -= rs[ri++].n;
+      return { r: rs[ri].r, a: (-90 + 360 * k / rs[ri].n + (ri ? 180 / rs[ri].n : 0)) * Math.PI / 180 };
+    });
     items.forEach((it, i) => {
-      const a = (-90 + 360 * i / n) * Math.PI / 180;
-      const b = h('button', { class: 'it' + (it.active ? ' on' : ''), 'aria-label': 'Palette: ' + it.label, title: it.label, 'data-pal': it.id }, it.icon);
+      const { r, a } = at[i];
+      const b = h('button', { class: 'it' + (it.active ? ' on' : ''), 'aria-label': 'Palette: ' + it.label, title: it.label, 'data-pal': it.id, ...(it.toggle && { 'aria-pressed': String(it.active) }) }, it.icon);
       b.style.left = Math.round(Math.cos(a) * r - ITEM / 2) + 'px';
       b.style.top = Math.round(Math.sin(a) * r - ITEM / 2) + 'px';
       b.addEventListener('pointerdown', e => e.stopPropagation());
       b.addEventListener('click', () => {
+        if (it.id === 'color') { if (!menuClosedBy(b)) colors(b); return; }
         it.pick();
         if (!host.settings().keep) open = false;
         build();
       });
       el.append(b);
     });
+  }
+
+  /** The colour chooser, next to the palette: recent colours, the pen editor's swatches, the full sliders. */
+  async function colors(anchor: HTMLElement) {
+    const c = host.color;
+    if (!c) return;
+    const { PALETTE } = await import('./style-editor.ts');
+    const cur = c.get().toLowerCase();
+    const sw = (col: string) => {
+      const b = h('button', { class: 'sw' + (col.toLowerCase() === cur ? ' on' : ''), style: `--c:${col}`, 'aria-label': 'Colour ' + pens.colorName(col), 'data-color': col });
+      b.addEventListener('click', () => { m.remove(); c.set(col); });
+      return b;
+    };
+    const recent = pens.recent();
+    const m = popMenu(anchor, [
+      ...(recent.length ? [h('div', { class: 'ed-label' }, 'Recent'), h('div', { class: 'swatches' }, ...recent.map(sw))] : []),
+      h('div', { class: 'ed-label' }, 'Colours'), h('div', { class: 'swatches' }, ...PALETTE.map(sw)),
+      h('button', { class: 'ed-more', 'aria-label': 'More colours', onclick: () => { m.remove(); c.more(anchor); } }, 'More colours…'),
+    ], { stay: true, cls: 'editor palcolors' });
+    // beside the ring (right, left), else below or above it, kept on the screen
+    const w = m.offsetWidth, ht = m.offsetHeight, R = extent(host.settings().tools.length), top = host.topInset;
+    const fit = (l: number, t: number) => l >= 6 && t >= top && l + w <= innerWidth - 6 && t + ht <= innerHeight - 6;
+    const cl = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, hi));
+    const side = (l: number) => [l, cl(y - ht / 2, top, innerHeight - 6 - ht)];
+    const vert = (t: number) => [cl(x - w / 2, 6, innerWidth - 6 - w), t];
+    const [l, t] = [side(x + R + 4), side(x - R - 4 - w), vert(y + R + 4), vert(y - R - 4 - ht)].find(p => fit(p[0], p[1])) ?? side(x + R + 4);
+    m.style.left = l + 'px'; m.style.top = Math.max(top, t) + 'px'; m.style.bottom = 'auto'; m.style.maxHeight = innerHeight - 12 + 'px';
   }
 
   // the button: a tap opens or closes the ring; a drag moves the palette
