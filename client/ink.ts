@@ -100,10 +100,10 @@ export function shapePoints(kind: ShapeKind, ax: number, ay: number, bx: number,
       bx - hl * Math.cos(a + da), by - hl * Math.sin(a + da)];
   }
   if (kind === 'rect') return [ax, ay, bx, ay, bx, by, ax, by, ax, ay];
-  // ellipse in the box; nearly round becomes a circle
-  let rx = Math.abs(bx - ax) / 2, ry = Math.abs(by - ay) / 2;
+  // ellipse from its centre (the pen-down point) out to the pen; nearly round becomes a circle
+  let rx = Math.abs(bx - ax), ry = Math.abs(by - ay);
   if (Math.abs(rx - ry) < 0.1 * Math.max(rx, ry)) rx = ry = (rx + ry) / 2;
-  const cx = ax + Math.sign(bx - ax) * rx, cy = ay + Math.sign(by - ay) * ry, out: number[] = [];
+  const cx = ax, cy = ay, out: number[] = [];
   const n = Math.max(24, Math.min(96, Math.round((rx + ry) / 2)));
   for (let i = 0; i <= n; i++) out.push(cx + rx * Math.cos(2 * Math.PI * i / n), cy + ry * Math.sin(2 * Math.PI * i / n));
   return out;

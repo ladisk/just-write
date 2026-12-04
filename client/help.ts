@@ -9,7 +9,7 @@ const TOOLS: [string, string, string][] = [
   ['plus', 'Add pen', 'Adds a pen to the row, a copy of the one in use.'],
   ['eraser', 'Stroke eraser', 'Removes every stroke it touches. Images are removed with the lasso.'],
   ['lasso', 'Lasso', 'Draw a loop around strokes or images to select them; then move, resize, rotate, recolour, copy or delete them.'],
-  ['rect', 'Shapes', 'Line, arrow, rectangle or ellipse. Tap to use the last shape; hold, or tap again, to pick another.'],
+  ['rect', 'Shapes', 'Line, arrow, rectangle or ellipse (an ellipse grows from where you start). Tap to use the last shape; hold, or tap again, to pick another.'],
   ['laser', 'Laser pointer', 'Points at things for the people who follow your screen. It fades and is never saved.'],
   ['undo', 'Undo', 'Takes back the last change.'],
   ['redo', 'Redo', 'Puts back what Undo took back.'],
