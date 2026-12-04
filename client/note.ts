@@ -516,7 +516,15 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     });
   }
 
+  // Drawing with a finger: an explicit choice (jw-finger) wins; without one it is on for a device
+  // that has never shown a pen, and off once a pen has been seen (jw-pen-seen).
+  let penSeen = localStorage.getItem('jw-pen-seen') === '1';
+  const fingerDraws = () => { const c = localStorage.getItem('jw-finger'); return c ? c === 'on' : !penSeen; };
+  function setFinger(on: boolean) { localStorage.setItem('jw-finger', on ? 'on' : 'off'); }
+  function sawPen() { if (!penSeen) { penSeen = true; localStorage.setItem('jw-pen-seen', '1'); } }
+
   const menuCtx: MenuCtx = {
+    finger: fingerDraws, setFinger,
     palette: () => palSet, setPalette, paletteChoices, paletteIds,
     state, ink: () => ink, meta: () => meta, whiteboard: noteId === WHITEBOARD, pinArea, pickImage,
     newOp, addItems, did, didAll, setLook, exportPdf,
@@ -678,6 +686,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     pdfPage: () => Promise.resolve(null),
     topInset: bar.getBoundingClientRect().bottom,   // includes the iPad status bar area
     ended: (x, y) => palette?.strokeEnd(x, y),
+    fingerDraws, penSeen: sawPen,
   }, state);
   sync.open(noteId, () => state.have());
   if (hasPins(noteId)) pins();

@@ -30,7 +30,9 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   recolour), shapes (line, arrow, rectangle, circle), laser pointer (fades).
 - Constant line width.
 - Pen draws, one finger scrolls (with momentum), two fingers pan and zoom.
-  Two-finger tap undo, three-finger tap redo. Fingers never draw.
+  Two-finger tap undo, three-finger tap redo. Fingers never draw, unless "Draw with
+  finger" is on (per device; on by default only on a device that has never used a pen).
+  Then one finger draws and two fingers pan and zoom; a stroke that becomes a pinch is dropped.
 - Easy copy and paste between notes.
 
 ## Notes and storage

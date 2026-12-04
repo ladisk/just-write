@@ -9,9 +9,10 @@ the laptop and other devices, with your own server for sync.
 - **Ink:** pen, highlighter, stroke eraser, lasso (move, recolour, delete, copy),
   shapes (line, arrow, rectangle, ellipse), laser pointer that fades. The live
   stroke is drawn in the pen event itself, so writing feels immediate.
-- **Gestures:** the pen draws and fingers never do. One finger scrolls (with
-  momentum), two fingers pan and zoom, a two-finger tap undoes, a three-finger tap
-  redoes.
+- **Gestures:** the pen draws. One finger scrolls (with momentum), two fingers pan and
+  zoom, a two-finger tap undoes, a three-finger tap redoes. With "Draw with finger" (More
+  menu) one finger draws instead; it is on by itself on a device that has never used a pen
+  (a phone, a laptop touch screen) and off once a pen is seen. Your own choice always wins.
 - **Pages:** A4 pages that grow as you write, or an infinite canvas. Blank, lined,
   grid or dot backgrounds.
 - **Page tools:** insert, duplicate, delete and clear pages (all undoable), line

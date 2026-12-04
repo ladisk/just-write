@@ -261,6 +261,9 @@ Note meta (`note.json`):
 
 Live message `m` (not saved), in addition to the ones below: `{t: "l", id, p: [x, y, ...]}`,
 points of a laser pointer trail. A screen draws them and fades them out in about 1 s.
+`{t: "x", id}`: the stroke being drawn was dropped (a finger stroke that became a pinch or a
+two-finger tap); a screen removes it at once. It is followed by `{t: "e", id}`, so older screens,
+which ignore `x`, remove it after their usual 10 s wait for the op.
 
 The notes list keeps its sort per device in localStorage `jw-sort` (`edit-desc`, `edit-asc`,
 `name-asc`, `name-desc`). Search compares titles folded to plain lower-case letters (`fold` in
@@ -280,6 +283,8 @@ hand: "left"|"right", tools: ["pen:<preset id>", "shape", "lasso", "eraser", ...
 Other per-device settings in localStorage: `jw-shape` (the last used shape: `line`, `arrow`, `rect`,
 `ellipse`), `jw-follow` and `jw-dim` (`on`/`off`; Follow, and whether a follower dims what lies
 outside the followed view; both on by default), `jw-zoom-lock` and `jw-pan-lock`.
+`jw-finger` (`on`/`off`, "Draw with finger"; absent = on until a pen is seen) and `jw-pen-seen`
+(`1` once a pen touched this device).
 
 Client to server:
 

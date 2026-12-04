@@ -122,3 +122,86 @@ test('no grey patches on the page during a fast fling on a slow phone', async ({
   await ctx.close();
   expect(errors).toEqual([]);
 });
+
+test('draw with a finger: on by default without a pen; a second finger cancels the stroke; taps undo and redo', async ({ browser }) => {
+  const { ctx, page: p } = await device(browser, 'phone', PHONE, { touch: true });
+  await newNote(p);
+  const cdp = await ctx.newCDPSession(p);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: { x: number; y: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  const swipe = async (x: number, y: number) => {
+    await touch('touchStart', [{ x, y }]);
+    for (let i = 1; i <= 8; i++) await touch('touchMove', [{ x: x + i * 12, y: y + Math.sin(i) * 10 }]);
+    await touch('touchEnd', []);
+  };
+  // the first touch in a page is slow in Chromium: a two-finger tap first (an undo of nothing)
+  await touch('touchStart', [{ x: 150, y: 500 }, { x: 220, y: 500 }]); await touch('touchEnd', []); await p.waitForTimeout(600);
+  // one finger draws
+  await swipe(100, 300);
+  await expect.poll(() => visible(p)).toBe(1);
+  await swipe(100, 420);
+  await expect.poll(() => visible(p)).toBe(2);
+  // one finger down and moving, then a second finger: a pinch; no stroke, no dot
+  const s0 = (await jw(p, 'window.__jw.ink()')).s;
+  await touch('touchStart', [{ x: 200, y: 600 }]);
+  await touch('touchMove', [{ x: 205, y: 604 }]);
+  await touch('touchMove', [{ x: 210, y: 608 }]);
+  await touch('touchStart', [{ x: 210, y: 608 }, { x: 260, y: 650 }]);
+  for (let i = 1; i <= 6; i++) await touch('touchMove', [{ x: 210 - i * 10, y: 608 - i * 10 }, { x: 260 + i * 10, y: 650 + i * 10 }]);
+  await touch('touchEnd', []);
+  await p.waitForTimeout(300);
+  expect(await visible(p)).toBe(2);
+  expect((await jw(p, 'window.__jw.ink()')).s).not.toBe(s0);
+  expect(await jw(p, 'window.__jw.ink().remote')).toBe(0);
+  // a two-finger tap undoes, a three-finger tap redoes (the first finger lands a moment earlier)
+  await touch('touchStart', [{ x: 150, y: 500 }]);
+  await touch('touchStart', [{ x: 150, y: 500 }, { x: 220, y: 500 }]);
+  await touch('touchEnd', []);
+  await expect.poll(() => visible(p)).toBe(1);
+  await p.waitForTimeout(400);
+  await touch('touchStart', [{ x: 150, y: 500 }]);
+  await touch('touchStart', [{ x: 150, y: 500 }, { x: 200, y: 500 }]);
+  await touch('touchStart', [{ x: 150, y: 500 }, { x: 200, y: 500 }, { x: 250, y: 500 }]);
+  await touch('touchEnd', []);
+  await expect.poll(() => visible(p)).toBe(2);
+  // once a pen is seen, one finger scrolls again (the default turns off) ...
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 100, y: 700, button: 'left', clickCount: 1, pointerType: 'pen' });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 160, y: 710, button: 'left', buttons: 1, pointerType: 'pen' });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 160, y: 710, button: 'left', clickCount: 1, pointerType: 'pen' });
+  await expect.poll(() => visible(p)).toBe(3);
+  expect(await p.evaluate(() => localStorage.getItem('jw-pen-seen'))).toBe('1');
+  await p.waitForTimeout(400);
+  const oy = (await jw(p, 'window.__jw.ink()')).oy;
+  await touch('touchStart', [{ x: 200, y: 700 }]);
+  for (let i = 1; i <= 6; i++) await touch('touchMove', [{ x: 200, y: 700 - i * 30 }]);
+  await touch('touchEnd', []);
+  await p.waitForTimeout(300);
+  expect(await visible(p)).toBe(3);
+  expect((await jw(p, 'window.__jw.ink()')).oy).not.toBe(oy);
+  // ... and an explicit choice wins
+  await p.evaluate(() => localStorage.setItem('jw-finger', 'on'));
+  await p.waitForTimeout(400);
+  await swipe(100, 520);
+  await expect.poll(() => visible(p)).toBe(4);
+  await ctx.close();
+  expect(errors).toEqual([]);
+});
+
+test('the "Draw with finger" switch in the More menu', async ({ browser }) => {
+  const { ctx, page: p } = await device(browser, 'ipad', { width: 820, height: 1180 }, { touch: true, init: { 'jw-pen-seen': '1' } });
+  await newNote(p);
+  await p.getByRole('button', { name: 'More' }).click();
+  const sw = p.getByRole('switch', { name: 'Draw with finger' });
+  await expect(sw).toHaveAttribute('aria-checked', 'false');
+  await sw.click();
+  expect(await p.evaluate(() => localStorage.getItem('jw-finger'))).toBe('on');
+  await p.getByTestId('status').click();
+  const dot = (await p.getByTestId('status').boundingBox())!;
+  await p.touchscreen.tap(dot.x + 4, dot.y + 4); await p.waitForTimeout(600);   // the first touch in a page is slow in Chromium
+  const cdp = await ctx.newCDPSession(p);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 300, y: 400 }] });
+  for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 300 + i * 12, y: 400 + i * 4 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(() => visible(p)).toBe(1);
+  await ctx.close();
+  expect(errors).toEqual([]);
+});

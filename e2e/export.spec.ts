@@ -27,6 +27,7 @@ test.afterAll(() => { server?.kill(); rmSync(dir, { recursive: true, force: true
 
 async function open(browser: Browser, opts: { touch?: boolean; init?: () => void } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 1024 }, acceptDownloads: true, hasTouch: !!opts.touch });
+  await ctx.addInitScript(() => { if (!localStorage.getItem('jw-finger')) localStorage.setItem('jw-finger', 'off'); });   // fingers scroll here
   // an iPad reports 5 touch points; Chromium's touch emulation reports 1
   if (opts.touch) await ctx.addInitScript(() => Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { configurable: true, get: () => 5 }));
   if (opts.init) await ctx.addInitScript(opts.init);

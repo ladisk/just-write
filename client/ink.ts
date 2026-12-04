@@ -55,6 +55,10 @@ export interface InkHost {
   topInset: number;
   /** A pen, highlighter or shape stroke ended at screen point (x, y), CSS px (the floating palette). */
   ended?(x: number, y: number): void;
+  /** Whether one finger draws with the current tool (then two fingers pan and zoom). */
+  fingerDraws?(): boolean;
+  /** A pen (Pencil) touched the screen. */
+  penSeen?(): void;
 }
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -564,7 +568,8 @@ export function createInk(host: InkHost, state: NoteState) {
     host.live({ t: 'p', id: curId!, p: roundPts(cur.slice(from + 2)) });
   }
   function penUp() {
-    penId = null; penUpAt = performance.now();
+    penId = null;
+    if (!fingerPen) penUpAt = performance.now();   // palm rejection: only after a real pen
     if (pick?.a) {
       const p = pick; pick = null; request();
       const [a, b] = [p.a!, p.b!];
@@ -594,6 +599,30 @@ export function createInk(host: InkHost, state: NoteState) {
     cur = null; curId = null;
     host.commit(id, stroke);   // comes back through apply(), which adds it to the tiles
     host.ended?.(endX, endY);
+  }
+
+  // ---------- drawing with a finger ----------
+  let fingerPen = false, fingerAt = { x: 0, y: 0 }, fingerT0 = 0;
+  /**
+   * A finger stroke turned out to be the start of a pinch or a two-finger tap (a second finger
+   * came down), or a pen came down: the half-drawn stroke is dropped, not saved as a dot.
+   */
+  function cancelFinger() {
+    fingerPen = false; penId = null;
+    if (cur || shape) {
+      const id = cur ? curId! : shape!.id;
+      host.live({ t: 'x', id }); host.live({ t: 'e', id });   // 'x' drops it at once; older screens drop it after 'e'
+      if (cur && curInk.tool === 'hl') clearOverlay = true;
+      cur = null; curId = null; shape = null;
+    } else if (erasing) {
+      erasing = null;
+      for (const id of erased) { hidden.delete(id); const st = strokes.get(id); if (st) refresh(st); }
+      erased = [];
+    } else if (lasso) lasso = null;
+    else if (drag || grab) lassoUp();
+    else if (laserId) laserId = null;
+    else if (pick?.a) { pick.a = undefined; pick.b = undefined; }
+    request();
   }
 
   // ---------- picking a rectangle (pin an area) ----------
@@ -905,7 +934,7 @@ export function createInk(host: InkHost, state: NoteState) {
     ox = (lk.pan ? g.m.x : m.x) - g.dx * s; oy = m.y - g.dy * s;
     clampView(); localView();
     if (s === base) snap();
-    if (tap && Math.hypot(m.x - g.m.x, m.y - g.m.y) > 10) tap.moved = true;
+    if (tap && (Math.hypot(m.x - g.m.x, m.y - g.m.y) > 10 || (g.m.d > 0 && Math.abs(m.d - g.m.d) > 10))) tap.moved = true;   // a pan or a pinch
     samples.push({ t: performance.now(), x: m.x, y: m.y });
     while (samples.length > 2 && samples[samples.length - 1].t - samples[0].t > 80) samples.shift();
     request();
@@ -947,9 +976,19 @@ export function createInk(host: InkHost, state: NoteState) {
   const on = <K extends keyof HTMLElementEventMap>(t: K, fn: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) =>
     c.addEventListener(t, fn as EventListener, o);
   on('pointerdown', e => {
-    if (isPen(e)) { penDown(e); return; }
+    if (isPen(e)) {
+      if (fingerPen) cancelFinger();
+      if (e.pointerType === 'pen') host.penSeen?.();
+      penDown(e); return;
+    }
     if (e.pointerType !== 'touch') return;
-    if (penId !== null || performance.now() - penUpAt < 300) return;   // palm while writing
+    if (fingerPen) {
+      // a second finger: the finger stroke was the start of a pinch or a tap; both fingers now pan and zoom
+      const first = penId!;
+      cancelFinger();
+      touches.set(first, { ...fingerAt });
+      tap = { max: 1, t0: fingerT0, moved: false };
+    } else if (penId !== null || performance.now() - penUpAt < 300) return;   // palm while writing
     capture(e.pointerId);
     // a finger can take a handle of the selection too (it never draws)
     if (!touches.size && selected.length && host.tool().kind === 'lasso' && grabAt(toDoc(e.clientX, e.clientY))) {
@@ -957,6 +996,12 @@ export function createInk(host: InkHost, state: NoteState) {
       return;
     }
     momentum = null;
+    if (!touches.size && host.fingerDraws?.()) {
+      fingerPen = true; fingerAt = { x: e.clientX, y: e.clientY }; fingerT0 = performance.now();
+      penDown(e);
+      if (penId === null) fingerPen = false;
+      return;
+    }
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     lastTouch = { x: e.clientX, y: e.clientY };
     if (!tap) tap = { max: 0, t0: performance.now(), moved: false };
@@ -964,7 +1009,7 @@ export function createInk(host: InkHost, state: NoteState) {
     anchor(); samples = [];
   });
   on('pointermove', e => {
-    if (e.pointerId === penId) { penMove(e); return; }
+    if (e.pointerId === penId) { if (fingerPen) fingerAt = { x: e.clientX, y: e.clientY }; penMove(e); return; }
     const p = touches.get(e.pointerId);
     if (!p || penId !== null) return;
     p.x = e.clientX; p.y = e.clientY;
@@ -972,7 +1017,10 @@ export function createInk(host: InkHost, state: NoteState) {
   });
   for (const type of ['pointerup', 'pointercancel'] as const)
     on(type, e => {
-      if (e.pointerId === penId) { penUp(); return; }
+      if (e.pointerId === penId) {
+        if (fingerPen && type === 'pointercancel') { cancelFinger(); return; }
+        penUp(); fingerPen = false; return;
+      }
       if (touches.has(e.pointerId)) touchEnd(e.pointerId);
     });
   let wheelTimer = 0;
@@ -1080,6 +1128,7 @@ export function createInk(host: InkHost, state: NoteState) {
         break;
       }
       // kept on screen until the finished stroke arrives as an op
+      case 'x': if (remote.delete(m.id)) request(); break;
       case 'e': { const r = remote.get(m.id); if (r) { r.ended = now; if (state.has(m.id)) { remote.delete(m.id); request(); } } break; }
       case 'v': showView(m); break;
       case 'l':

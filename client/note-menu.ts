@@ -44,6 +44,9 @@ export interface MenuCtx {
   setFollow(on: boolean): void;
   dim(): boolean;
   setDim(on: boolean): void;
+  /** One finger draws (two fingers pan and zoom). */
+  finger(): boolean;
+  setFinger(on: boolean): void;
 }
 
 const BG_NAMES: Record<BgKind, string> = { blank: 'Blank', lined: 'Lined', grid: 'Grid', dots: 'Dots' };
@@ -194,6 +197,7 @@ export function openMore(anchor: Element, c: MenuCtx) {
     toggle('Lock zoom', lk.zoom, () => c.setLock('zoom', !lk.zoom)),
     btn('Reset view', () => c.ink().resetView(), {}, 'reset'),
     toggle('Scroll up and down only', lk.pan, () => c.setLock('pan', !lk.pan)),
+    toggle('Draw with finger', c.finger(), () => c.setFinger(!c.finger())),
     h('hr'),
     item('A4 pages', pages === 'a4', () => c.setLook({ pages: 'a4' })),
     item('Infinite canvas', pages === 'infinite', () => c.setLook({ pages: 'infinite' })),

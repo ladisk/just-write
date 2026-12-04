@@ -27,6 +27,7 @@ test.afterAll(() => { server?.kill(); rmSync(dir, { recursive: true, force: true
 
 async function device(browser: Browser, name: string, viewport = { width: 1366, height: 1024 }) {
   const ctx = await browser.newContext({ viewport, hasTouch: true });
+  await ctx.addInitScript(() => { if (!localStorage.getItem('jw-finger')) localStorage.setItem('jw-finger', 'off'); });   // fingers scroll here
   await ctx.addInitScript(() => localStorage.setItem('jw-follow', 'off'));
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(`${name}: ${e.message}`));
