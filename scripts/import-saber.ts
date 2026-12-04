@@ -94,7 +94,7 @@ export function importFile(saberRoot: string, file: string, dataDir: string, rep
     title: parts[parts.length - 1].replace(/\.sbn2$/, '').slice(0, 200),
     created, changed,
     folder: parts.slice(0, -1).join('/'),
-    pages: 'a4',
+    pages: parts[parts.length - 1] === '_whiteboard.sbn2' ? 'infinite' : 'a4',
     bg: c.bg,
   };
 

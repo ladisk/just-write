@@ -49,7 +49,7 @@ describe.skipIf(!existsSync(NOTE))('Saber import (real files)', () => {
     expect(r1.note).toBe(noteId('VD/vaja 1/1. naloga.sbn2'));
     const dir = join(tmp, 'notes', r1.note);
     const meta = JSON.parse(readFileSync(join(dir, 'note.json'), 'utf8'));
-    expect(meta).toMatchObject({ id: r1.note, title: '1. naloga', folder: 'VD/vaja 1', pages: 'a4', bg: 'grid' });
+    expect(meta).toMatchObject({ id: r1.note, title: '1. naloga', folder: 'VD/vaja 1', pages: 'a4', bg: 'dots' });
     const ops = readFileSync(join(dir, 'ops', 'saber.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
     expect(ops.length).toBe(r1.converted!.strokes.length);
     expect(ops.every(o => validOp(o) && o.id.startsWith('saber:'))).toBe(true);
@@ -60,6 +60,6 @@ describe.skipIf(!existsSync(NOTE))('Saber import (real files)', () => {
 describe('mapPattern', () => {
   it('maps Saber patterns to our backgrounds', () => {
     expect(['', 'lined', 'college', 'grid', 'dots', 'staffs'].map(mapPattern))
-      .toEqual(['blank', 'lined', 'lined', 'grid', 'grid', 'blank']);
+      .toEqual(['blank', 'lined', 'lined', 'grid', 'dots', 'blank']);
   });
 });

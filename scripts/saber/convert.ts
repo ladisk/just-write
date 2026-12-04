@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { deserialize } from 'bson';
 import { PAGE_H, PAGE_W, pageTop, round2, type Stroke } from '../../shared/ops.ts';
 
-export type Bg = 'blank' | 'lined' | 'grid';
+export type Bg = 'blank' | 'lined' | 'grid' | 'dots';
 
 /** One image or PDF page to place behind or on a page; turned into ops by a later step. */
 export interface Placement {
@@ -62,11 +62,12 @@ export interface Converted {
   };
 }
 
-/** Saber pattern name to our background; dots and music/cornell paper have no equivalent. */
+/** Saber pattern name to our background; music paper has no equivalent. */
 export function mapPattern(p: string | undefined): Bg {
   switch (p ?? '') {
     case 'college': case 'college-rtl': case 'lined': case 'cornell': return 'lined';
-    case 'grid': case 'dots': return 'grid';
+    case 'grid': return 'grid';
+    case 'dots': return 'dots';
     default: return 'blank';
   }
 }
