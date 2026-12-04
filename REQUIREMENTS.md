@@ -40,7 +40,7 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   that point and opens it, when the palette is on; with it off, nothing happens. It never draws,
   scrolls or undoes. A pen double tap does nothing special (two dots), and with "Draw with
   finger" on a finger double tap is two dots, so it does not move the palette. Fit width is a
-  button in the More menu: it fits the page width, and a second press goes back to the view
+  button in the More menu (View): it fits the page width, and a second press goes back to the view
   before (only while the view has not moved since).
 - Easy copy and paste between notes.
 
@@ -72,10 +72,10 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
 
 ## Floating palette (done)
 
-- Option, off by default (More > "Palette..."). A round button with the current tool; the
+- Option, off by default (More > Settings > Palette). A round button with the current tool; the
   tools you pick open around it in a full circle (two rings when there are many). By default:
   pen and highlighter presets, shape, lasso, eraser. Optional, off until ticked in "Tools in
-  the palette" (More > Palette, or Settings > Palette): laser, line, arrow, rectangle, circle,
+  the palette" (More > Settings > Palette, or Settings > Palette in the list): laser, line, arrow, rectangle, circle,
   undo, redo, insert image, pin area, paste, follow, draw with finger, add page, colour. Each
   does what its toolbar or menu twin does; actions leave the current tool alone, toggles show
   on or off. Colour opens swatches, recent colours and the full sliders, and sets the colour of

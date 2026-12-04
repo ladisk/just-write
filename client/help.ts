@@ -1,4 +1,4 @@
-// The help page (More > Help in a note, Settings > Help in the list): every toolbar button with its name and what it does, and the
+// The help page (More > Settings > Help in a note, Settings > Help in the list): every toolbar button with its name and what it does, and the
 // gestures, in plain words. A solid page over the note, loaded on first use.
 
 import { h, icon } from './ui.ts';
@@ -13,14 +13,14 @@ const TOOLS: [string, string, string][] = [
   ['laser', 'Laser pointer', 'Points at things for the people who follow your screen. It fades and is never saved.'],
   ['undo', 'Undo', 'Takes back the last change.'],
   ['redo', 'Redo', 'Puts back what Undo took back.'],
-  ['hand', 'Draw with finger', 'On phones: when pressed, one finger draws and two fingers move the page. On every screen it is also in the More menu.'],
-  ['more', 'More', 'Paste, images, pages, background, view, palette, PDF export, this help.'],
-  ['palette', 'Floating palette', 'Your tools in a circle. A round button you can drag; tap it to open the circle. Double tap the page to bring it there. More > Palette chooses what is in it: pens, shapes, laser, undo, redo, image, pin, paste, follow, finger, add page and colour. Hold an item to see its name.'],
+  ['hand', 'Draw with finger', 'On phones: when pressed, one finger draws and two fingers move the page. On every screen it is also in More > Settings.'],
+  ['more', 'More', 'Add (paste, image, pin area, pages), View (fit width, reset, locks, follow), page style, PDF export, and Settings (finger, palette, dim, pens, help, version).'],
+  ['palette', 'Floating palette', 'Your tools in a circle. A round button you can drag; tap it to open the circle. Double tap the page to bring it there. More > Settings > Palette chooses what is in it: pens, shapes, laser, undo, redo, image, pin, paste, follow, finger, add page and colour. Hold an item to see its name.'],
   ['follow', 'Follow', 'Shows what the screen that moved last shows, for example the iPad on a projector.'],
 ];
 
 const LIST: [string, string, string][] = [
-  ['gear', 'Settings', 'On the list of notes. Settings of this device: pens, "Draw with finger", the floating palette, dimming, this help and the version with "Check for update". The note\'s More menu has the same switches.'],
+  ['gear', 'Settings', 'On the list of notes. Settings of this device: pens, "Draw with finger", the floating palette, dimming, this help and the version with "Check for update". In a note the same menu is More > Settings.'],
   ['more', 'Note actions', 'The \u22ef button on a note in the list: rename, move to a folder, delete, A4 pages or infinite canvas, background, and PDF export. Export first fetches the latest changes from the server.'],
 ];
 
@@ -31,7 +31,7 @@ const GESTURES: [string, string][] = [
   ['Tap with two fingers', 'Undo.'],
   ['Tap with three fingers', 'Redo.'],
   ['Double tap the page', 'Brings the palette there (when it is on); with the mouse, a double click. Not with a pen, and not while "Draw with finger" is on (then it is two dots; drag the button instead).'],
-  ['Fit width', 'In the More menu. Fits the page to the screen width; tap it again to go back.'],
+  ['Fit width', 'In the More menu, under View. Fits the page to the screen width; tap it again to go back.'],
   ['Delete or Backspace key', 'Deletes the selection (strokes and images).'],
   ['Hold a button', 'Shows the name of the button.'],
 ];

@@ -10,8 +10,8 @@ the laptop and other devices, with your own server for sync.
   shapes (line, arrow, rectangle, ellipse), laser pointer that fades. The live
   stroke is drawn in the pen event itself, so writing feels immediate.
 - **Gestures:** the pen draws. One finger scrolls (with momentum), two fingers pan and
-  zoom, a two-finger tap undoes, a three-finger tap redoes. With "Draw with finger" (More
-  menu) one finger draws instead; it is on by itself on a device that has never used a pen
+  zoom, a two-finger tap undoes, a three-finger tap redoes. With "Draw with finger" (More >
+  Settings) one finger draws instead; it is on by itself on a device that has never used a pen
   (a phone, a laptop touch screen) and off once a pen is seen. Your own choice always wins.
 - **Phones:** on a narrow screen the toolbar keeps Back, the pens (they scroll sideways), More
   and Follow; the buttons that do not fit are in a row at the top of the More menu. A hand
@@ -30,11 +30,11 @@ the laptop and other devices, with your own server for sync.
 - **Pinned areas:** "Pin area" (More menu) or "Pin selection" shows part of the note live
   in a small floating window that stays while you scroll and write elsewhere. Drag it,
   resize it, collapse it to a tab on the screen edge, jump to the area. Per device.
-- **Floating palette (option):** More > "Palette..." turns on a round button with the
+- **Floating palette (option):** More > Settings > Palette turns on a round button with the
   current tool; a tap opens the tools you chose in a circle around it (two rings when there
   are many). Besides the pens and tools it can hold laser, single shapes, undo, redo, image,
   pin, paste, follow, finger drawing, add page and a colour chooser. Drag it anywhere, or double tap the
-  page (double click with a mouse) to bring it there, with its ring open. Fit width is in the More menu.
+  page (double click with a mouse) to bring it there, with its ring open. Fit width is in More > View.
 - **Notes list:** search over all folders (accents ignored), sort, recent notes,
   select several notes to move or delete, move and delete folders, a trash (30
   days, restore), and a whiteboard. A gear button (Settings) opens the settings of this
@@ -48,7 +48,7 @@ the laptop and other devices, with your own server for sync.
   and fast.
 - **Offline and sync:** notes are kept in the browser and work offline. Changes
   sync to the server when the device is online again.
-- **Updates:** the More menu and the end of the notes list show the app version
+- **Updates:** More > Settings and the end of the notes list show the app version
   and a "Check for update" button. When a new version has loaded, a small "New
   version, tap to reload" chip appears; the app never reloads by itself.
 - **Saber import:** converts notes from [Saber](https://github.com/saber-notes/saber),
@@ -76,7 +76,7 @@ link once on the device, and the device keeps the key.
    setup link into its "not set up" screen once.
    **Laptop:** open the link in Chrome or Brave, then install the app from the
    address bar.
-3. To update the app after a deploy, tap "Check for update" (More menu or the end
+3. To update the app after a deploy, tap "Check for update" (More > Settings or the end
    of the notes list), then "Update ready: Reload". The app also looks for a new
    version when it comes to the front and then shows a reload chip.
 
