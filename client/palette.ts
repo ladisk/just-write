@@ -101,11 +101,11 @@ export function initPalette(host: PaletteHost) {
       b.style.left = Math.round(Math.cos(a) * r - ITEM / 2) + 'px';
       b.style.top = Math.round(Math.sin(a) * r - ITEM / 2) + 'px';
       b.addEventListener('pointerdown', e => e.stopPropagation());
-      // a pick closes the ring unless "keep open"
+      // a pick closes the ring unless "keep open"; a ring opened by a double tap always closes
       b.addEventListener('click', () => {
         if (it.id === 'color') { if (!menuClosedBy(b)) colors(b); return; }
         it.pick();
-        if (!host.settings().keep) open = false;
+        if (placed || !host.settings().keep) { open = false; placed = false; }
         build();
       });
       el.append(b);
