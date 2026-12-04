@@ -44,6 +44,10 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
 
 - As close to real time as possible, on the device and on the shared screen.
 - Architecture must stay fast with full notes and allow extensions later.
+- The app stays lightweight, always. Every new feature is checked for its effect on
+  the time to open the app and a note, on writing latency, on the size of the
+  startup bundle, and on what live sharing sends. Heavy parts load only when first
+  used. A feature that makes these noticeably worse is left out or changed.
 
 ## Later
 
