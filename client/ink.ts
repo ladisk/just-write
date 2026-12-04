@@ -907,7 +907,8 @@ export function createInk(host: InkHost, state: NoteState) {
 
   // ---------- fingers ----------
   const touches = new Map<number, { x: number; y: number }>();
-  let gesture: { m: { x: number; y: number; d: number }; s0: number; dx: number; dy: number } | null = null;
+  // axis: the direction lock of a scroll, decided in its first pixels (y = up/down only, x = sideways only)
+  let gesture: { m: { x: number; y: number; d: number }; s0: number; dx: number; dy: number; axis?: 'x' | 'y' | 'free' } | null = null;
   let tap: { max: number; t0: number; moved: boolean } | null = null;
   let samples: { t: number; x: number; y: number }[] = [];
   let momentum: { vx: number; vy: number; t: number | null } | null = null;
@@ -930,8 +931,20 @@ export function createInk(host: InkHost, state: NoteState) {
       const ns = Math.min(Math.max(g.s0 * m.d / g.m.d, 0.3), 8);
       if (ns !== s) { s = ns; zoomLabel(); }
     }
+    // direction lock: a clearly vertical (or sideways) scroll keeps that direction; a pinch or a
+    // diagonal scroll stays free. The anchor moves to the deciding point, so the view does not jump.
+    if (!g.axis) {
+      const ax = Math.abs(m.x - g.m.x), ay = Math.abs(m.y - g.m.y);
+      if (g.m.d > 0 && Math.abs(m.d - g.m.d) > 12) g.axis = 'free';
+      else if (Math.max(ax, ay) > 12) {
+        g.axis = ay > 2 * ax ? 'y' : ax > 2 * ay ? 'x' : 'free';
+        if (g.axis === 'y') { g.m = { ...g.m, x: m.x }; g.dx = (m.x - ox) / s; }
+        if (g.axis === 'x') { g.m = { ...g.m, y: m.y }; g.dy = (m.y - oy) / s; }
+      }
+    }
     // pan lock: no sideways scrolling; a pinch zooms about where it started
-    ox = (lk.pan ? g.m.x : m.x) - g.dx * s; oy = m.y - g.dy * s;
+    const lockX = lk.pan || g.axis === 'y', lockY = g.axis === 'x';
+    ox = (lockX ? g.m.x : m.x) - g.dx * s; oy = (lockY ? g.m.y : m.y) - g.dy * s;
     clampView(); localView();
     if (s === base) snap();
     if (tap && (Math.hypot(m.x - g.m.x, m.y - g.m.y) > 10 || (g.m.d > 0 && Math.abs(m.d - g.m.d) > 10))) tap.moved = true;   // a pan or a pinch
@@ -948,7 +961,8 @@ export function createInk(host: InkHost, state: NoteState) {
       else if (tap.max === 3) host.redo();
     } else if (tap && tap.max === 1 && samples.length >= 2) {
       const a = samples[0], b = samples[samples.length - 1], dt = b.t - a.t;
-      if (dt > 0 && now - b.t < 60) momentum = { vx: host.locks().pan ? 0 : (b.x - a.x) / dt, vy: (b.y - a.y) / dt, t: null };
+      const axis = gesture?.axis;
+      if (dt > 0 && now - b.t < 60) momentum = { vx: host.locks().pan || axis === 'y' ? 0 : (b.x - a.x) / dt, vy: axis === 'x' ? 0 : (b.y - a.y) / dt, t: null };
     }
     // a double tap with one finger: fit the page width, or back to the zoom before
     if (tap && !tap.moved && tap.max === 1 && now - tap.t0 < 300) {

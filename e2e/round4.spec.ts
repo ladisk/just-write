@@ -322,3 +322,28 @@ test('narrow phone toolbar: More and Follow always on screen, every action reach
   }
   expect(errors).toEqual([]);
 });
+
+test('direction lock: a clearly vertical scroll does not move sideways; a diagonal one does', async ({ browser }) => {
+  const { ctx, page: p } = await device(browser, 'phone', PHONE, { touch: true, init: { 'jw-finger': 'off' } });
+  await newNote(p);
+  const cdp = await ctx.newCDPSession(p);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: { x: number; y: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  const drag = async (x: number, y: number, dx: number, dy: number) => {
+    await touch('touchStart', [{ x, y }]);
+    for (let i = 1; i <= 8; i++) await touch('touchMove', [{ x: x + i * dx, y: y + i * dy }]);
+    await touch('touchEnd', []);
+    await p.waitForTimeout(600);   // momentum ends
+  };
+  await touch('touchStart', [{ x: 150, y: 500 }, { x: 220, y: 500 }]); await touch('touchEnd', []); await p.waitForTimeout(600);
+  const v0 = await jw(p, 'window.__jw.ink()');
+  await drag(200, 700, 5, -30);   // up, drifting a little to the right
+  const v1 = await jw(p, 'window.__jw.ink()');
+  expect(v1.oy).not.toBe(v0.oy);
+  expect(v1.ox).toBe(v0.ox);
+  await drag(200, 400, 20, 20);   // diagonal: free
+  const v2 = await jw(p, 'window.__jw.ink()');
+  expect(v2.ox).not.toBe(v1.ox);
+  expect(v2.oy).not.toBe(v1.oy);
+  await ctx.close();
+  expect(errors).toEqual([]);
+});
