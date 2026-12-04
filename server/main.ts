@@ -1,4 +1,4 @@
-// HTTP server: the built web app from dist/ and the WebSocket at api/ws.
+// HTTP server: the built web app from dist/, asset files at api/assets/ and the WebSocket at api/ws.
 // Works both behind a proxy that keeps the BASE_PATH prefix and one that strips it.
 
 import { createReadStream, existsSync, statSync } from 'node:fs';
@@ -6,6 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { handleAssets } from './assets.ts';
 import { Hub } from './hub.ts';
 import { Storage } from './storage.ts';
 
@@ -60,7 +61,12 @@ const hub = new Hub(DATA_DIR, store);
 // the trash is emptied of notes older than 30 days at start and once a day
 hub.purgeOld();
 setInterval(() => hub.purgeOld(), 86_400_000).unref();
-const server = createServer(serveStatic);
+const server = createServer((req, res) => {
+  let path: string | null = null;
+  try { path = appPath(req.url ?? '/'); } catch { /* bad encoding: serveStatic answers */ }
+  if (path?.startsWith('/api/assets/')) handleAssets(req, res, path, DATA_DIR, store);
+  else serveStatic(req, res);
+});
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024, perMessageDeflate: false });
 
 server.on('upgrade', (req, socket, head) => {

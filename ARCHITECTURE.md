@@ -211,10 +211,25 @@ there too. It does not show inserted or duplicated pages or their ink (that ink 
 first page). A deleted base page shows as an empty page. Ink on base pages below an inserted page
 appears one page higher than in the new app.
 
-`img` and the `bg` field of `page` (page `n`, 0-based, of a PDF) are defined, but the app does
-not load assets yet: it shows an image as a grey area and a PDF page as a blank page.
-Assets will live at `data/notes/<note>/assets/<sha256>` (raw bytes, file name = lowercase hex
-sha256 of the content).
+An `img` item is drawn beneath the ink, stretched to its rectangle. The `bg` field of `page` (page
+`n`, 0-based, of a PDF) is defined, but the app does not load PDFs yet: it shows a blank page.
+
+Assets (image files) live at `data/notes/<note>/assets/<sha256>` (raw bytes, file name =
+lowercase hex sha256 of the content). They go over HTTP, never over the WebSocket; live sharing
+sends only the `img` op:
+
+- `PUT api/assets/<note>/<sha256>` with `Authorization: Bearer <device key>` and the file as the
+  body. `Content-Type` must be `image/jpeg`, `image/png`, `image/webp`, `image/gif` or
+  `application/pdf` and match the file's first bytes; at most 10 MB; the sha256 of the body must
+  be the name. Answers 201 (stored), 204 (already there), 400 (sha256 wrong), 401 (key), 404 (no
+  such note yet: the device tries again later), 413 (too large), 415 (type).
+- `GET` (or `HEAD`) `api/assets/<note>/<sha256>` with the same header: the file, or 404. A file
+  pasted from another note is also found in that note's folder.
+
+The app scales an image down before it stores it (longest side 2000 px, JPEG quality 0.85, PNG
+only with transparency), keeps the files in IndexedDB (`assets`, and the upload queue
+`assetOut`), uploads when online, and fetches a file it does not have when an `img` op names it
+(again later while the upload of the other device has not arrived).
 
 Note meta (`note.json`):
 
@@ -250,6 +265,10 @@ is the note with id `whiteboard` (infinite canvas); the list does not show it.
 Pen presets are kept per device, not synced: localStorage `jw-pens` holds
 `[{id, tool: "pen"|"hl", color, w, dash?, gap?}, ...]`, `jw-pen` the id of the active one and
 `jw-recent-colors` up to 8 recently used colours.
+Pinned areas are per device too, never synced or sent live: localStorage `jw-pins` holds
+`{<note>: [{id, x0, y0, x1, y1, pg?, dy?, wx, wy, ww, collapsed?}, ...]}` (the area in doc
+coordinates; on A4 notes also its page and offset from the page top, so it follows the page; the
+window position and width in CSS px).
 Other per-device settings in localStorage: `jw-shape` (the last used shape: `line`, `arrow`, `rect`,
 `ellipse`), `jw-follow` and `jw-dim` (`on`/`off`; Follow, and whether a follower dims what lies
 outside the followed view; both on by default), `jw-zoom-lock` and `jw-pan-lock`.

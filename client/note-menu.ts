@@ -21,6 +21,8 @@ export interface MenuCtx {
   whiteboard: boolean;
   /** "Pin area": drag a rectangle; it is shown in a floating window. */
   pinArea(): void;
+  /** "Insert image": opens the file picker. */
+  pickImage(): void;
   newOp(build: (id: string) => Op): string | null;
   addItems(items: Item[], place?: (it: Item) => { off: number; pg?: string }): string[];
   did(a: Action): void;
@@ -141,6 +143,7 @@ export function openMore(anchor: Element, c: MenuCtx) {
       h('span', { class: 'tt' }, c.title()), icon('pencil')),
     h('hr'),
     h('button', { 'aria-label': 'Paste', onclick: () => c.paste(), disabled: !c.canPaste() }, icon('paste'), 'Paste'),
+    btn('Insert image', () => c.pickImage(), {}, 'image'),
     toggle('Follow', c.follow(), () => c.setFollow(!c.follow())),
     toggle('Dim outside the followed view', c.dim(), () => c.setDim(!c.dim())),
     h('hr'),

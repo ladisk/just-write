@@ -1088,6 +1088,8 @@ export function createInk(host: InkHost, state: NoteState) {
     select: (ids: string[]) => setSelection(ids),
     mirror,
     selection: () => selected.filter(id => strokes.has(id)),
+    /** Size of the visible area below the toolbar, in pt. */
+    viewSize: () => ({ w: W / s, h: (H - host.topInset) / s }),
     /** Doc point at the middle of the visible area. */
     center: (): [number, number] => toDoc(W / 2, (H + host.topInset) / 2),
     /** Page kind or background changed. */
@@ -1119,7 +1121,8 @@ export function createInk(host: InkHost, state: NoteState) {
     resetView,
     /** For tests; reading resets the slowest frame time. */
     debug: () => ({ frameMax: (() => { const f = frameMax; frameMax = 0; return f; })(), strokes: strokes.size, remote: remote.size,
-      pages: layout?.count ?? 0, pageIds: layout?.ids ?? [], tiles: tiles.size, s, ox, oy, W, H, selected: selected.length, laser: laser.length,
+      pages: layout?.count ?? 0, pageIds: layout?.ids ?? [], tiles: tiles.size,
+      images: [...bitmaps.entries()].filter(([k, v]) => k.startsWith('img:') && typeof v === 'object').length, s, ox, oy, W, H, selected: selected.length, laser: laser.length,
       toScreen: (x: number, y: number) => [x * s + ox, y * s + oy],
       /** Selection handles in screen px: 4 corners, then the rotate handle. */
       handles: () => { const b = selBox(); return b ? handles(b).map(([x, y]) => [x * s + ox, y * s + oy]) : null; } }),

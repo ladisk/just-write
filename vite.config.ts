@@ -38,7 +38,10 @@ export default defineConfig({
   build: { outDir: '../dist', emptyOutDir: true, target: 'es2020' },
   plugins: [serviceWorker()],
   server: {
-    proxy: { '/api/ws': { target: `ws://127.0.0.1:${process.env.PORT ?? 8791}`, ws: true } },
+    proxy: {
+      '/api/ws': { target: `ws://127.0.0.1:${process.env.PORT ?? 8791}`, ws: true },
+      '/api/assets': { target: `http://127.0.0.1:${process.env.PORT ?? 8791}` },
+    },
   },
   test: { root: '.', include: ['tests/**/*.test.ts'] },
 } as any);

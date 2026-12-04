@@ -1,5 +1,5 @@
 // Local storage in IndexedDB: note metas, ops per note, the outbox of unsent ops and meta changes,
-// and small values (the op counter).
+// small values (the op counter), and asset files with their upload queue (used by assets.ts).
 
 import type { BgKind, NoteMeta, Op, PageKind } from '../shared/ops.ts';
 
@@ -18,24 +18,37 @@ interface OpRow { note: string; id: string; op: Op }
 
 let dbp: Promise<IDBDatabase> | null = null;
 
-function db(): Promise<IDBDatabase> {
+export function db(): Promise<IDBDatabase> {
   return dbp ??= new Promise((res, rej) => {
-    const r = indexedDB.open('just-write', 1);
-    r.onupgradeneeded = () => {
+    const r = indexedDB.open('just-write', 2);
+    r.onupgradeneeded = e => {
       const d = r.result;
-      d.createObjectStore('notes', { keyPath: 'id' });
-      d.createObjectStore('ops', { keyPath: ['note', 'id'] });
-      d.createObjectStore('outbox', { keyPath: ['note', 'id'] });
-      d.createObjectStore('metaOut', { keyPath: 'note' });
-      d.createObjectStore('kv');
+      if (e.oldVersion < 1) {
+        d.createObjectStore('notes', { keyPath: 'id' });
+        d.createObjectStore('ops', { keyPath: ['note', 'id'] });
+        d.createObjectStore('outbox', { keyPath: ['note', 'id'] });
+        d.createObjectStore('metaOut', { keyPath: 'note' });
+        d.createObjectStore('kv');
+      }
+      if (e.oldVersion < 2) {
+        // asset files by sha256: { sha, type, bytes: ArrayBuffer }; uploads not yet done: { note, sha }
+        d.createObjectStore('assets', { keyPath: 'sha' });
+        d.createObjectStore('assetOut', { keyPath: ['note', 'sha'] });
+      }
     };
-    r.onsuccess = () => res(r.result);
+    // another tab with an older version open: it closes, so the upgrade can go on
+    r.onblocked = () => console.warn('IndexedDB upgrade waits for another tab');
+    r.onsuccess = () => {
+      // a newer version of the app opens the database: let it upgrade
+      r.result.onversionchange = () => { r.result.close(); dbp = null; };
+      res(r.result);
+    };
     r.onerror = () => rej(r.error);
   });
 }
 
-const req = <T>(r: IDBRequest<T>) => new Promise<T>((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-const done = (tx: IDBTransaction) => new Promise<void>((res, rej) => { tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error); });
+export const req = <T>(r: IDBRequest<T>) => new Promise<T>((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+export const done = (tx: IDBTransaction) => new Promise<void>((res, rej) => { tx.oncomplete = () => res(); tx.onerror = tx.onabort = () => rej(tx.error); });
 const noteRange = (note: string) => IDBKeyRange.bound([note], [note, []]);
 
 async function tx(stores: string[], mode: IDBTransactionMode = 'readonly') {
@@ -58,8 +71,9 @@ export async function putNotes(metas: NoteMeta[]) {
 
 /** Removes notes for good (deleted forever, or removed from the trash by the server). */
 export async function removeNotes(ids: string[]) {
-  const t = await tx(['notes', 'ops', 'outbox', 'metaOut'], 'readwrite');
+  const t = await tx(['notes', 'ops', 'outbox', 'metaOut', 'assetOut'], 'readwrite');
   for (const id of ids) {
+    t.objectStore('assetOut').delete(noteRange(id));
     t.objectStore('notes').delete(id);
     t.objectStore('metaOut').delete(id);
     t.objectStore('ops').delete(noteRange(id));

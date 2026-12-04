@@ -184,7 +184,7 @@ test('line spacing and width of the background, on both devices', async () => {
   await expect(p.getByTestId('bg-w')).toHaveText('0.5 pt');
   await p.screenshot({ path: `${SHOTS}/note-background-1366x1024.png` });
   await expect.poll(() => B.page.evaluate(async () => {
-    const r = indexedDB.open('just-write', 1);
+    const r = indexedDB.open('just-write');
     const d: IDBDatabase = await new Promise(res => { r.onsuccess = () => res(r.result); });
     const all: any[] = await new Promise(res => { const q = d.transaction('notes').objectStore('notes').getAll(); q.onsuccess = () => res(q.result); });
     return all.map(n => [n.bg, n.bgGap, n.bgW]).find(x => x[0] === 'lined');

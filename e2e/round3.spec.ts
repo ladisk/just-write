@@ -162,3 +162,94 @@ test('pin an area: a floating window that moves, collapses and updates with new 
   await A.ctx.close();
   expect(errors).toEqual([]);
 });
+
+/** A solid w x h PNG (opaque, so the app stores it as JPEG). */
+async function png(w: number, h: number, rgb: [number, number, number]) {
+  const { deflateSync, crc32 } = await import('node:zlib');
+  const row = Buffer.alloc(1 + w * 3);
+  for (let x = 0; x < w; x++) row.set(rgb, 1 + x * 3);
+  const raw = Buffer.concat(Array.from({ length: h }, () => row));
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]), crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const images = (p: Page) => jw(p, 'window.__jw.state.visible().filter(e => e.img).map(e => e.img)') as Promise<{ asset: string; x: number; y: number; w: number; h: number }[]>;
+
+test('insert an image: shown, moved with the lasso, kept after reload, on the other device and in the PDF', async ({ browser }) => {
+  A = await device(browser, 'ipad');
+  const p = A.page;
+  const hash = await newNote(p);
+  await B.page.goto(BASE + hash);
+  await expect.poll(() => jw(B.page, 'window.__jw.ink().pages')).toBeGreaterThan(0);
+  await draw(p, 200, 200);
+  await expect.poll(() => visible(p)).toBe(1);
+  await p.getByRole('button', { name: 'More' }).click();
+  const chooser = p.waitForEvent('filechooser');
+  await p.getByRole('button', { name: 'Insert image' }).click();
+  await (await chooser).setFiles({ name: 'pic.png', mimeType: 'image/png', buffer: await png(3000, 1500, [220, 40, 40]) });
+  await expect.poll(async () => (await images(p))?.length).toBe(1);
+  const [g] = await images(p);
+  expect(g.w / g.h).toBeCloseTo(2, 2);
+  expect(g.w).toBeLessThanOrEqual(476);
+  expect(await jw(p, 'window.__jw.ink().selected')).toBe(1);
+  await expect(p.getByRole('button', { name: 'Lasso' })).toHaveClass(/on/);
+  await expect.poll(() => jw(p, 'window.__jw.ink().images')).toBe(1);
+  // the stored file was scaled down to 2000 px and made a JPEG
+  const stored = await p.evaluate(async (sha) => {
+    const d: IDBDatabase = await new Promise(r => { const q = indexedDB.open('just-write'); q.onsuccess = () => r(q.result); });
+    const row: any = await new Promise(r => { const q = d.transaction('assets').objectStore('assets').get(sha); q.onsuccess = () => r(q.result); });
+    const bm = await createImageBitmap(new Blob([row.bytes]));
+    return { type: row.type, w: bm.width, h: bm.height };
+  }, g.asset);
+  expect(stored).toEqual({ type: 'image/jpeg', w: 2000, h: 1000 });
+  await p.screenshot({ path: `${SHOTS}/image-selected-1366x1024.png` });
+
+  // move it with the lasso: drag inside the selection
+  const [sx, sy] = await jw(p, `window.__jw.ink().toScreen(${g.x + g.w / 2}, ${g.y + g.h / 2})`);
+  await p.mouse.move(sx, sy); await p.mouse.down();
+  await p.mouse.move(sx + 60, sy + 40, { steps: 6 }); await p.mouse.up();
+  await expect.poll(async () => (await images(p))[0].x).not.toBe(g.x);
+  const moved = (await images(p))[0];
+  expect(moved.w).toBe(g.w);
+
+  // the other device gets the op, then fetches the file over HTTP
+  await expect.poll(async () => (await images(B.page))[0]?.x).toBe(moved.x);
+  await expect.poll(() => jw(B.page, 'window.__jw.ink().images'), { timeout: 15_000 }).toBe(1);
+
+  // after a reload it comes from this device's store
+  await p.reload();
+  await expect.poll(async () => (await images(p))?.length).toBe(1);
+  await expect.poll(() => jw(p, 'window.__jw.ink().images')).toBe(1);
+
+  // in the PDF export, beneath the stroke
+  await p.getByRole('button', { name: 'More' }).click();
+  const dl = p.waitForEvent('download');
+  await p.getByRole('button', { name: 'Export PDF' }).click();
+  const d = await dl;
+  const { PDFDocument, PDFName, PDFDict } = await import('pdf-lib');
+  const { readFileSync } = await import('node:fs');
+  const out = `${SHOTS}/../image-note.pdf`;
+  await d.saveAs(out);
+  const doc = await PDFDocument.load(readFileSync(out));
+  const xo = doc.getPage(0).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
+  expect(xo.keys().length).toBe(1);
+
+  // inserted while offline: sent once online, then the other device shows it
+  await A.ctx.setOffline(true);
+  await expect(p.getByTestId('status')).toHaveClass(/offline/);
+  await p.getByRole('button', { name: 'More' }).click();
+  const ch2 = p.waitForEvent('filechooser');
+  await p.getByRole('button', { name: 'Insert image' }).click();
+  await (await ch2).setFiles({ name: 'blue.png', mimeType: 'image/png', buffer: await png(300, 300, [30, 60, 220]) });
+  await expect.poll(async () => (await images(p))?.length).toBe(2);
+  await expect.poll(() => jw(p, 'window.__jw.ink().images')).toBe(2);
+  await A.ctx.setOffline(false);
+  await expect.poll(async () => (await images(B.page))?.length, { timeout: 20_000 }).toBe(2);
+  await expect.poll(() => jw(B.page, 'window.__jw.ink().images'), { timeout: 20_000 }).toBe(2);
+  await A.ctx.close();
+  expect(errors).toEqual([]);
+});

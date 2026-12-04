@@ -80,7 +80,11 @@ function start() {
     },
     ops: (note, ops) => view.ops?.(note, ops),
     live: (note, m) => view.live?.(note, m),
-    status(s) { view.status?.(s); setDot(document.querySelector('.bar .dot'), s); },
+    status(s) {
+      view.status?.(s); setDot(document.querySelector('.bar .dot'), s);
+      // online again: send images inserted offline (assets.ts is loaded only for this)
+      if (s !== 'offline') import('./assets.ts').then(m => m.flushUploads()).catch(() => {});
+    },
     badKey() { view.destroy?.(); view = {}; notSetUp('The key of this device was not accepted. Open a new setup link.'); },
   });
 

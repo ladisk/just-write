@@ -2,11 +2,11 @@
 // pdf-lib is not in the startup bundle. Same geometry and colours as the screen (ink.ts).
 
 import {
-  LineCapStyle, LineJoinStyle, PDFDocument, PDFName, PDFPage, concatTransformationMatrix, fill, lineTo,
+  LineCapStyle, LineJoinStyle, PDFDocument, PDFName, PDFPage, concatTransformationMatrix, drawObject, fill, lineTo,
   moveTo, popGraphicsState, pushGraphicsState, rectangle, setFillingRgbColor, setGraphicsState,
   setDashPattern, setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, stroke, type PDFOperator, type PDFRef,
 } from 'pdf-lib';
-import { HL_ALPHA, PAGE_H, PAGE_W, bgStep, dashPattern, type BgKind, type NoteMeta, type Stroke } from '../shared/ops.ts';
+import { HL_ALPHA, PAGE_H, PAGE_W, bgStep, dashPattern, type BgKind, type Img, type NoteMeta, type Stroke } from '../shared/ops.ts';
 import type { NoteState } from '../shared/state.ts';
 import { DOT_COLOR, LINE_COLOR } from './ink.ts';
 
@@ -19,7 +19,11 @@ interface BgLook { st: number; lw: number; dot: number }
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
 
-export interface PdfOptions { background: boolean }
+export interface PdfOptions {
+  background: boolean;
+  /** The file of an image asset as JPEG or PNG bytes, or null (the image is left out). */
+  image?: (asset: string) => Promise<{ bytes: Uint8Array; type: 'image/jpeg' | 'image/png' } | null>;
+}
 
 const rgb = (hex: string): [number, number, number] =>
   [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
@@ -62,7 +66,7 @@ function strokeOps(s: Stroke, hlState: PDFName): PDFOperator[] {
   return out;
 }
 
-interface Item { s: Stroke; box: Box }
+interface Item { s?: Stroke; img?: Img; box: Box }
 
 /**
  * Builds the PDF of a note. A4 notes: one PDF page per note page (not the empty page the app
@@ -76,9 +80,29 @@ export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 
   const bg: BgKind = opts.background ? meta?.bg ?? 'blank' : 'blank';
   const look: BgLook = { st: bgStep(bg, meta?.bgGap), lw: meta?.bgW ?? BG_LW, dot: meta?.bgW ? 2 * meta.bgW : DOT };
 
-  // TODO: images (`img` ops) are not rendered yet in the app, so they are skipped here too.
   const items: Item[] = [];
   const all: Box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const grow = (box: Box) => {
+    all.x0 = Math.min(all.x0, box.x0); all.y0 = Math.min(all.y0, box.y0);
+    all.x1 = Math.max(all.x1, box.x1); all.y1 = Math.max(all.y1, box.y1);
+  };
+  // images: each file embedded once (JPEG and PNG as they are), drawn beneath the ink
+  const embedded = new Map<string, PDFRef | null>();
+  for (const e of state.visible()) {
+    if (!e.img) continue;
+    const g = e.img, box = { x0: g.x, y0: g.y, x1: g.x + g.w, y1: g.y + g.h };
+    if (!embedded.has(g.asset)) {
+      let ref: PDFRef | null = null;
+      try {
+        const f = await opts.image?.(g.asset);
+        if (f) ref = (f.type === 'image/png' ? await doc.embedPng(f.bytes) : await doc.embedJpg(f.bytes)).ref;
+      } catch (err) { console.warn('PDF image:', err); }
+      embedded.set(g.asset, ref);
+    }
+    if (!embedded.get(g.asset)) continue;
+    grow(box);
+    items.push({ img: g, box });
+  }
   for (const e of state.visible()) {
     if (!e.stroke) continue;
     const s = e.stroke, p = s.p, hw = s.w / 2;
@@ -88,8 +112,7 @@ export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 
       box.y0 = Math.min(box.y0, p[i + 1]); box.y1 = Math.max(box.y1, p[i + 1]);
     }
     box.x0 -= hw; box.y0 -= hw; box.x1 += hw; box.y1 += hw;
-    all.x0 = Math.min(all.x0, box.x0); all.y0 = Math.min(all.y0, box.y0);
-    all.x1 = Math.max(all.x1, box.x1); all.y1 = Math.max(all.y1, box.y1);
+    grow(box);
     items.push({ s, box });
   }
 
@@ -105,9 +128,15 @@ export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 
       concatTransformationMatrix(1, 0, 0, -1, 0, h), concatTransformationMatrix(1, 0, 0, 1, -r.x0, -r.y0),
       ...bgOps];
     const here = items.filter(it => it.box.x0 < r.x1 && it.box.x1 > r.x0 && it.box.y0 < r.y1 && it.box.y1 > r.y0);
+    for (const it of here) {
+      if (!it.img) continue;
+      const g = it.img, name = page.node.newXObject('Im', embedded.get(g.asset)!);
+      // the unit square of the image, flipped back upright in our y-down coordinates
+      ops.push(pushGraphicsState(), concatTransformationMatrix(g.w, 0, 0, -g.h, g.x, g.y + g.h), drawObject(name), popGraphicsState());
+    }
     // highlighter beneath pen strokes, as on screen
     for (const tool of ['hl', 'pen'] as const)
-      for (const it of here) if (it.s.tool === tool) ops.push(...strokeOps(it.s, hl));
+      for (const it of here) if (it.s?.tool === tool) ops.push(...strokeOps(it.s, hl));
     ops.push(popGraphicsState());
     page.pushOperators(...ops);
   };

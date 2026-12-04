@@ -17,7 +17,13 @@ the laptop and other devices, with your own server for sync.
 - **Page tools:** insert, duplicate, delete and clear pages (all undoable), line
   spacing and width of the background, fit page width, reset view, zoom lock and
   up-down scroll.
-- **Notes:** folders, copy and paste between notes, PDF export (vector strokes).
+- **Notes:** folders, copy and paste between notes, PDF export (vector strokes and images).
+- **Images:** insert from the More menu (on the iPad: camera, photos or files) or paste
+  from the clipboard on a laptop. Scaled down on the device (longest side 2000 px), kept
+  offline and uploaded when online; moved, resized and rotated with the lasso.
+- **Pinned areas:** "Pin area" (More menu) or "Pin selection" shows part of the note live
+  in a small floating window that stays while you scroll and write elsewhere. Drag it,
+  resize it, collapse it to a tab on the screen edge, jump to the area. Per device.
 - **Notes list:** search over all folders (accents ignored), sort, recent notes,
   select several notes to move or delete, move and delete folders, a trash (30
   days, restore), and a whiteboard.
@@ -91,8 +97,15 @@ subfolders become folders. A second run skips notes that were imported before.
 With `--replace`, it imports a note again if its Saber file changed, and drops
 any changes made to that note in just-write.
 
-Not converted: typed text. Dotted lines become solid. Images are stored but not
-shown yet.
+Not converted: typed text, PDF page backgrounds (kept in `saber-backgrounds.json`),
+image cropping. Dotted lines become solid. Images are placed on their pages.
+
+Notes imported before images were placed get them with (server stopped; a second run
+adds nothing):
+
+```sh
+DATA_DIR=./data npm run import-saber -- --apply-images
+```
 
 ## Deploy
 
@@ -104,10 +117,11 @@ DEPLOY.md has the systemd unit and the update steps.
 - `data/folders.json`: empty folders.
 - `data/notes/<note>/note.json`: title, folder, page kind, background.
 - `data/notes/<note>/ops/<device>.jsonl`: one change per line, append only.
+- `data/notes/<note>/assets/<sha256>`: image files, named by their content.
 
 ARCHITECTURE.md, section "Protocol", has the format. To back up the notes,
 copy `DATA_DIR`.
 
 ## Not done yet
 
-PDFs and images as page backgrounds, text boxes, thumbnails, dark mode, pressure.
+PDFs as page backgrounds, text boxes, thumbnails, dark mode, pressure.

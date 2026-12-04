@@ -2,6 +2,7 @@
 
 import { WHITEBOARD, applyM, invM, round2, type BgKind, type Dash, type Img, type PageKind, type LiveMsg, type Matrix, type NoteMeta, type Op, type Stroke } from '../shared/ops.ts';
 import { NoteState } from '../shared/state.ts';
+import * as assets from './assets.ts';
 import * as clip from './clipboard.ts';
 import * as db from './db.ts';
 import { createInk, SHAPES, type Ink, type ShapeKind, type ToolKind } from './ink.ts';
@@ -246,7 +247,49 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     did({ kind: 'add', ids });
     toolKind = 'lasso'; markTool();
     ink.select(ids);
+    // images from another note: this note gets its own copy of the files
+    const shas = c.items.flatMap(it => it.img ? [it.img.asset] : []);
+    if (shas.length) assets.adopt(noteId, shas);
   }
+
+  // ---------- images ----------
+  /** "Insert image": the file picker (on the iPad: camera, photos or files). */
+  function pickImage() {
+    const input = h('input', { type: 'file', accept: 'image/*', style: 'display:none' }) as HTMLInputElement;
+    input.addEventListener('change', () => { if (input.files?.length) insertImages([...input.files]); input.remove(); });
+    root.append(input);
+    input.click();
+  }
+  /** Scales the images down, stores them, and places them at the middle of the view, selected. */
+  async function insertImages(files: File[]) {
+    const pics = files.filter(f => f.type.startsWith('image/'));
+    if (!pics.length) return;
+    const im = await import('./image.ts');
+    const items: Item[] = [];
+    const [cx, cy] = ink.center(), v = ink.viewSize(), maxW = (meta?.pages ?? 'a4') === 'a4' ? 476 : Infinity;
+    for (const f of pics) {
+      try {
+        const p = await im.prepareImage(f);
+        const asset = await assets.store(noteId, p.bytes, p.type);
+        const [w, h] = im.placeSize(p.w, p.h, v.w, v.h, maxW), d = items.length * 16;
+        items.push({ img: { asset, x: round2(cx - w / 2 + d), y: round2(cy - h / 2 + d), w, h } });
+      } catch (e) { console.warn('image:', e); }
+    }
+    if (!items.length) { alertBox('The image could not be read.'); return; }
+    const ids = addItems(items);
+    if (!ids.length) return;
+    did({ kind: 'add', ids });
+    toolKind = 'lasso'; markTool();
+    ink.select(ids);
+  }
+  /** An image pasted from the system clipboard (a laptop). */
+  const onPaste = (e: ClipboardEvent) => {
+    const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/'));
+    if (!files.length || (e.target as Element)?.closest?.('input, textarea')) return;
+    e.preventDefault();
+    insertImages(files);
+  };
+  document.addEventListener('paste', onPaste);
 
   // ---------- toolbar ----------
   // a small title in the bottom-left corner (the pen passes through it), and at the top of the More menu
@@ -419,7 +462,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   }
 
   const menuCtx: MenuCtx = {
-    state, ink: () => ink, meta: () => meta, whiteboard: noteId === WHITEBOARD, pinArea,
+    state, ink: () => ink, meta: () => meta, whiteboard: noteId === WHITEBOARD, pinArea, pickImage,
     newOp, addItems, did, didAll, setLook, exportPdf,
     title: () => title, rename, paste, canPaste: () => !!clip.get(),
     follow: () => follow, setFollow,
@@ -429,6 +472,15 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     setLock(k, on) { localStorage.setItem(LOCKS[k], on ? 'on' : 'off'); },
   };
   let exporting = false;
+  /** An image file for the PDF: JPEG and PNG as they are, other kinds as PNG; waits at most 15 s for a file. */
+  async function pdfImage(asset: string) {
+    const until = Date.now() + 15_000;
+    const row = await assets.fetchAsset(noteId, asset, () => Date.now() < until);
+    if (!row) return null;
+    if (row.type === 'image/jpeg' || row.type === 'image/png') return { bytes: new Uint8Array(row.bytes), type: row.type as 'image/jpeg' | 'image/png' };
+    if (!row.type.startsWith('image/')) return null;
+    return { bytes: await (await import('./image.ts')).toPng(row.bytes, row.type), type: 'image/png' as const };
+  }
   async function exportPdf() {
     if (exporting) return;
     const background = (meta?.bg ?? 'blank') === 'blank' ? true : await optionBox('Export PDF', 'With background', true, 'Export');
@@ -436,7 +488,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     exporting = true;
     try {
       const pdf = await import('./pdf.ts');   // pdf-lib only when needed
-      const bytes = await pdf.buildPdf(state, meta, { background });
+      const bytes = await pdf.buildPdf(state, meta, { background, image: pdfImage });
       await pdf.deliverPdf(bytes, pdf.pdfName(title),
         share => actionBox('The PDF is ready.', 'Share', () => { share(); }));
     } catch (e) {
@@ -565,8 +617,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     look: () => ({ pages: meta?.pages ?? 'a4', bg: meta?.bg ?? 'blank', bgGap: meta?.bgGap, bgW: meta?.bgW }),
     locks: () => menuCtx.locks(),
     dim: () => menuCtx.dim(),
-    // images and PDF page backgrounds are not loaded yet (no asset store); they show as blank areas
-    image: () => Promise.resolve(null),
+    // images are fetched once (kept on the device) and decoded; PDF page backgrounds are not loaded yet
+    image: asset => assets.fetchAsset(noteId, asset, () => !destroyed).then(row => row ? assets.decode(row) : null),
     pdfPage: () => Promise.resolve(null),
     topInset: bar.getBoundingClientRect().bottom,   // includes the iPad status bar area
   }, state);
@@ -597,7 +649,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
-    destroy() { destroyed = true; pinsApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    destroy() { destroyed = true; document.removeEventListener('paste', onPaste); pinsApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 

@@ -1,11 +1,11 @@
 // Saber importer, on the real notes in ~/Documents/Saber (skipped when they are not there).
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { PAGE_H, PAGE_W, pageTop, validOp } from '../shared/ops.ts';
-import { importFile, noteId } from '../scripts/import-saber.ts';
+import { applyImages, imageOps, importFile, noteId } from '../scripts/import-saber.ts';
 import { convertSaber, mapPattern } from '../scripts/saber/convert.ts';
 
 const ROOT = join(homedir(), 'Documents', 'Saber');
@@ -61,5 +61,39 @@ describe('mapPattern', () => {
   it('maps Saber patterns to our backgrounds', () => {
     expect(['', 'lined', 'college', 'grid', 'dots', 'staffs'].map(mapPattern))
       .toEqual(['blank', 'lined', 'lined', 'grid', 'dots', 'blank']);
+  });
+});
+
+describe('Saber images from saber-backgrounds.json', () => {
+  const pl = (page: number, x: number, sha: string, kind: 'image' | 'pdf' = 'image') =>
+    ({ page, layer: 'image', kind, ext: kind === 'pdf' ? '.pdf' : '.png', sha256: sha, pdfPage: null,
+      rect: { x, y: 40, w: 200, h: 100 }, crop: null, invertible: true }) as any;
+  const A = 'a'.repeat(64), B = 'b'.repeat(64), P = 'c'.repeat(64);
+
+  it('places images as img ops on their page, after the strokes, once', () => {
+    const strokes = [validOp({ id: 'saber:1', t: 'add', stroke: { tool: 'pen', color: '#111111', w: 1, p: [1, 2] } })!];
+    const ops = imageOps([pl(0, 10, A), pl(2, 20, B), pl(1, 0, P, 'pdf'), pl(0, 10, A)], strokes);
+    expect(ops).toEqual([
+      { id: 'saber:2', t: 'img', img: { asset: A, x: 10, y: pageTop(0) + 40, w: 200, h: 100 } },
+      { id: 'saber:3', t: 'img', img: { asset: B, x: 20, y: pageTop(2) + 40, w: 200, h: 100 } },
+    ]);
+    expect(imageOps([pl(0, 10, A), pl(2, 20, B)], [...strokes, ...ops])).toEqual([]);
+  });
+
+  it('--apply-images adds the images to imported notes once, only when the file is there', () => {
+    const data = mkdtempSync(join(tmpdir(), 'saber-apply-'));
+    try {
+      const dir = join(data, 'notes', 'saber-x');
+      mkdirSync(join(dir, 'ops'), { recursive: true }); mkdirSync(join(dir, 'assets'));
+      writeFileSync(join(dir, 'assets', A), 'x');
+      writeFileSync(join(dir, 'ops', 'saber.jsonl'), JSON.stringify({ id: 'saber:7', t: 'add', stroke: { tool: 'pen', color: '#111111', w: 1, p: [1, 2] } }) + '\n');
+      writeFileSync(join(dir, 'saber-backgrounds.json'), JSON.stringify([pl(1, 5, A), pl(1, 5, B)]));
+      expect([...applyImages(data)]).toEqual([['saber-x', 1]]);
+      const lines = () => readFileSync(join(dir, 'ops', 'saber.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+      expect(lines().map(o => o.id)).toEqual(['saber:7', 'saber:8']);
+      expect(lines()[1].img).toEqual({ asset: A, x: 5, y: pageTop(1) + 40, w: 200, h: 100 });
+      expect(applyImages(data).size).toBe(0);
+      expect(lines()).toHaveLength(2);
+    } finally { rmSync(data, { recursive: true, force: true }); }
   });
 });

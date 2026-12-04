@@ -124,4 +124,17 @@ describe('buildPdf', () => {
     expect(pdfName('VD: vaja 1/2')).toBe('VD- vaja 1-2.pdf');
     expect(pdfName('  ')).toBe('note.pdf');
   });
+
+  it('embeds images beneath the ink, upright, and leaves out images it cannot get', async () => {
+    const png = Uint8Array.from(Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201ffa1c6c80d0000000049454e44ae426082', 'hex'));
+    const A = 'a'.repeat(64), B = 'b'.repeat(64);
+    const s = note([{ id: 'a:1', t: 'img', img: { asset: A, x: 100, y: 100, w: 200, h: 50 } },
+      { id: 'a:2', t: 'img', img: { asset: B, x: 100, y: 300, w: 20, h: 20 } }, pen('a:3', 120)]);
+    const doc = await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4' },
+      { background: true, image: async a => a === A ? { bytes: png, type: 'image/png' } : null }));
+    const c = content(doc.getPage(0));
+    expect(c.match(/ Do\n/g)).toHaveLength(1);
+    expect(c).toMatch(/200 0 0 -50 100 150 cm\n\/Im-?\d* Do/);
+    expect(c.indexOf(' Do')).toBeLessThan(c.lastIndexOf('\nS\n'));   // the image before the strokes
+  });
 });
