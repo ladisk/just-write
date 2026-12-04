@@ -15,7 +15,8 @@ import {
 } from '../shared/ops.ts';
 import { pageLayout, type Change, type NoteState } from '../shared/state.ts';
 
-const BG = '#8a8f98', TILE = 512, MAX_TILES = 160, CELL = 128, LINE_COLOR = '#b9cbe6', DOT_COLOR = '#9aa3b2';
+const BG = '#8a8f98', TILE = 512, MAX_TILES = 160, CELL = 128;
+export const LINE_COLOR = '#b9cbe6', DOT_COLOR = '#9aa3b2';
 const LASER_COLOR = '#ff2a2a', LASER_MS = 1000, SEL_COLOR = '#1a56db';
 
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse';

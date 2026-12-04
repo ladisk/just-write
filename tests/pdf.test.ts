@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, decodePDFRawStream, type PDFPage } from 'pdf-lib';
+import { GAP, PAGE_H, PAGE_W, type Op } from '../shared/ops.ts';
+import { NoteState } from '../shared/state.ts';
+import { buildPdf, pdfName } from '../client/pdf.ts';
+
+const pen = (id: string, y: number, x = 50): Op => ({ id, t: 'add', stroke: { tool: 'pen', color: '#1a56db', w: 1.6, p: [x, y, x + 100, y + 20, x + 200, y] } });
+const hl = (id: string, y: number): Op => ({ id, t: 'add', stroke: { tool: 'hl', color: '#facc15', w: 12, p: [40, y, 300, y] } });
+const note = (ops: Op[]) => { const s = new NoteState(); s.applyAll(ops); return s; };
+
+function content(page: PDFPage) {
+  const c = page.node.Contents();
+  const streams = c instanceof PDFArray ? c.asArray().map(r => page.doc.context.lookup(r)) : [c];
+  return streams.map(s => new TextDecoder().decode(decodePDFRawStream(s as PDFRawStream).decode())).join('\n');
+}
+const size = (p: PDFPage) => [Math.round(p.getWidth() * 100) / 100, Math.round(p.getHeight() * 100) / 100];
+
+describe('buildPdf', () => {
+  it('makes one page per A4 page, with vector strokes', async () => {
+    // ink on page 0 and page 2; page 1 is empty but between them
+    const s = note([pen('a:1', 100), pen('a:2', GAP + 2 * (PAGE_H + GAP) + 100)]);
+    const doc = await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4', bg: 'blank' }));
+    expect(doc.getPageCount()).toBe(3);
+    for (const p of doc.getPages()) expect(size(p)).toEqual([PAGE_W, PAGE_H]);
+    const c0 = content(doc.getPage(0));
+    expect(c0).toMatch(/ m\n/); expect(c0).toMatch(/ l\n/); expect(c0).toMatch(/\nS\n/);
+    expect(c0).toMatch(/1 J\n/); expect(c0).toMatch(/1 j\n/);
+    expect(content(doc.getPage(1))).not.toMatch(/ l\n/);
+    expect(doc.getTitle()).toBe('T');
+  });
+
+  it('uses the page heights set by page ops', async () => {
+    const s = note([{ id: 'a:1', t: 'page', page: 1, h: 400 }, pen('a:2', 100)]);
+    const doc = await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4' }));
+    expect(doc.getPages().map(size)).toEqual([[PAGE_W, PAGE_H], [PAGE_W, 400]]);
+  });
+
+  it('gives a highlighter an ExtGState with alpha, drawn before the pen', async () => {
+    const s = note([pen('a:1', 100), hl('a:2', 110)]);
+    const doc = await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4' }));
+    const page = doc.getPage(0);
+    const c = content(page);
+    const name = /\/(\S+) gs\n/.exec(c)![1];
+    const gs = page.node.Resources()!.lookup(PDFName.of('ExtGState'), PDFDict);
+    const hlState = gs.lookup(PDFName.of(name), PDFDict);
+    expect((hlState.get(PDFName.of('CA')) as PDFNumber).asNumber()).toBe(0.35);
+    expect((hlState.get(PDFName.of('ca')) as PDFNumber).asNumber()).toBe(0.35);
+    expect(c.indexOf(' gs\n')).toBeLessThan(c.lastIndexOf('1.6 w'));
+  });
+
+  it('draws the background pattern only when asked', async () => {
+    const s = note([pen('a:1', 100)]);
+    const withBg = await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4', bg: 'lined' }));
+    const without = await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4', bg: 'lined' }, { background: false }));
+    const lines = (d: PDFDocument) => content(d.getPage(0)).split('\n').filter(l => / l$/.test(l)).length;
+    expect(lines(withBg) - lines(without)).toBeGreaterThanOrEqual(Math.floor(PAGE_H / 24));
+    const dots = await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4', bg: 'dots' }));
+    expect(content(dots.getPage(0)).split('\n').filter(l => / re$/.test(l)).length).toBeGreaterThan(1000);
+  });
+
+  it('sizes an infinite canvas to the ink plus a margin', async () => {
+    const s = note([pen('a:1', -300, -500), pen('a:2', 2000, 1000)]);
+    const doc = await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'infinite', bg: 'grid' }));
+    expect(doc.getPageCount()).toBe(1);
+    // x from -500 to 1200, y from -300 to 2020, plus half the line width and 24 pt each side
+    expect(size(doc.getPage(0))).toEqual([1700 + 1.6 + 48, 2320 + 1.6 + 48]);
+  });
+
+  it('skips images and PDF page backgrounds without failing', async () => {
+    const sha = 'a'.repeat(64);
+    const s = note([{ id: 'a:1', t: 'img', img: { asset: sha, x: 10, y: 10, w: 100, h: 100 } },
+      { id: 'a:2', t: 'page', page: 0, bg: { asset: sha, n: 0 } }, pen('a:3', 100)]);
+    const doc = await PDFDocument.load(await buildPdf(s, { title: 'T', bg: 'grid' }));
+    expect(doc.getPageCount()).toBe(1);
+    const empty = await PDFDocument.load(await buildPdf(new NoteState(), undefined));
+    expect(empty.getPages().map(size)).toEqual([[PAGE_W, PAGE_H]]);
+  });
+
+  it('makes a file name from the title', () => {
+    expect(pdfName('VD: vaja 1/2')).toBe('VD- vaja 1-2.pdf');
+    expect(pdfName('  ')).toBe('note.pdf');
+  });
+});

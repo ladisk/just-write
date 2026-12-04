@@ -6,7 +6,7 @@ import * as clip from './clipboard.ts';
 import * as db from './db.ts';
 import { createInk, SHAPES, type Ink, type ShapeKind, type ToolKind } from './ink.ts';
 import { nextId, raiseCounter, type Sync } from './sync.ts';
-import { ask, h, icon, popMenu, setDot, statusDot } from './ui.ts';
+import { actionBox, alertBox, ask, h, icon, optionBox, popMenu, setDot, statusDot } from './ui.ts';
 
 const TOOLBAR_H = 56;
 
@@ -171,7 +171,25 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       item('Infinite canvas', pages === 'infinite', () => setLook({ pages: 'infinite' })),
       h('hr'),
       ...BG_KINDS.map(k => item(BG_NAMES[k], bg === k, () => setLook({ bg: k }))),
+      h('hr'),
+      h('button', { 'aria-label': 'Export PDF', onclick: exportPdf }, icon('pdf'), 'Export PDF'),
     ];
+  }
+  let exporting = false;
+  async function exportPdf() {
+    if (exporting) return;
+    const background = (meta?.bg ?? 'blank') === 'blank' ? true : await optionBox('Export PDF', 'With background', true, 'Export');
+    if (background === null) return;
+    exporting = true;
+    try {
+      const pdf = await import('./pdf.ts');   // pdf-lib only when needed
+      const bytes = await pdf.buildPdf(state, meta, { background });
+      await pdf.deliverPdf(bytes, pdf.pdfName(title.textContent ?? meta?.title),
+        share => actionBox('The PDF is ready.', 'Share', () => { share(); }));
+    } catch (e) {
+      console.warn('PDF export:', e);
+      alertBox('The PDF could not be made.');
+    } finally { exporting = false; }
   }
   const followBtn = h('button', { class: 'tool follow', title: 'Follow the screen that moved last', 'aria-pressed': String(follow) },
     icon('follow'), h('span', { class: 'label' }, 'Follow'));

@@ -1,0 +1,172 @@
+// PDF export: builds a vector PDF of a note with pdf-lib. Loaded with a dynamic import, so
+// pdf-lib is not in the startup bundle. Same geometry and colours as the screen (ink.ts).
+
+import {
+  LineCapStyle, LineJoinStyle, PDFDocument, PDFName, PDFPage, concatTransformationMatrix, fill, lineTo,
+  moveTo, popGraphicsState, pushGraphicsState, rectangle, setFillingRgbColor, setGraphicsState,
+  setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, stroke, type PDFOperator, type PDFRef,
+} from 'pdf-lib';
+import { GRID_GAP, HL_ALPHA, LINE_GAP, PAGE_H, PAGE_W, type BgKind, type NoteMeta, type Stroke } from '../shared/ops.ts';
+import { pageLayout, type NoteState } from '../shared/state.ts';
+import { DOT_COLOR, LINE_COLOR } from './ink.ts';
+
+/** Margin around the ink of an infinite canvas, in pt. */
+const MARGIN = 24;
+/** Background line width and dot size in pt (the screen at 2 device px per pt). */
+const BG_LW = 0.5, DOT = 1;
+
+type Box = { x0: number; y0: number; x1: number; y1: number };
+
+export interface PdfOptions { background: boolean }
+
+const rgb = (hex: string): [number, number, number] =>
+  [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+
+/**
+ * Background pattern over doc rectangle `r`, aligned to (ax, ay); the same grid as ink.ts `pattern`.
+ * Lines and dots on the edge of `r` are left out (on screen they are cut in half and do not show).
+ */
+function pattern(bg: BgKind, r: Box, ax: number, ay: number): PDFOperator[] {
+  if (bg === 'blank') return [];
+  const out: PDFOperator[] = [];
+  // first and last grid positions strictly inside (a, b)
+  const from = (a: number, o: number, st: number) => o + (Math.floor((a - o) / st) + 1) * st;
+  if (bg === 'dots') {
+    out.push(setFillingRgbColor(...rgb(DOT_COLOR)));
+    for (let y = from(r.y0, ay, GRID_GAP); y < r.y1; y += GRID_GAP)
+      for (let x = from(r.x0, ax, GRID_GAP); x < r.x1; x += GRID_GAP)
+        out.push(rectangle(x - DOT / 2, y - DOT / 2, DOT, DOT));
+    out.push(fill());
+    return out;
+  }
+  out.push(setStrokingRgbColor(...rgb(LINE_COLOR)), setLineWidth(BG_LW), setLineCap(LineCapStyle.Butt));
+  const step = bg === 'lined' ? LINE_GAP : GRID_GAP;
+  for (let y = from(r.y0, ay, step); y < r.y1; y += step) out.push(moveTo(r.x0, y), lineTo(r.x1, y));
+  if (bg === 'grid')
+    for (let x = from(r.x0, ax, step); x < r.x1; x += step) out.push(moveTo(x, r.y0), lineTo(x, r.y1));
+  out.push(stroke());
+  return out;
+}
+
+function strokeOps(s: Stroke, hlState: PDFName): PDFOperator[] {
+  const p = s.p, out: PDFOperator[] = [pushGraphicsState()];
+  if (s.tool === 'hl') out.push(setGraphicsState(hlState));
+  out.push(setStrokingRgbColor(...rgb(s.color)), setLineWidth(s.w),
+    setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round), moveTo(p[0], p[1]));
+  if (p.length === 2) out.push(lineTo(p[0] + 0.01, p[1]));
+  for (let i = 2; i < p.length; i += 2) out.push(lineTo(p[i], p[i + 1]));
+  out.push(stroke(), popGraphicsState());
+  return out;
+}
+
+interface Item { s: Stroke; box: Box }
+
+/**
+ * Builds the PDF of a note. A4 notes: one PDF page per note page (not the empty page the app
+ * keeps after the last one), 1 pt = 1 unit. Infinite canvas: one page around the ink.
+ */
+export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 'pages' | 'bg'> | undefined,
+  opts: PdfOptions = { background: true }): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.setTitle(meta?.title ?? 'Untitled');
+  doc.setProducer('just-write'); doc.setCreator('just-write');
+  const bg: BgKind = opts.background ? meta?.bg ?? 'blank' : 'blank';
+
+  // TODO: images (`img` ops) are not rendered yet in the app, so they are skipped here too.
+  const items: Item[] = [];
+  let maxY = -Infinity;
+  const all: Box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (const e of state.visible()) {
+    if (!e.stroke) continue;
+    const s = e.stroke, p = s.p, hw = s.w / 2;
+    const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (let i = 0; i < p.length; i += 2) {
+      box.x0 = Math.min(box.x0, p[i]); box.x1 = Math.max(box.x1, p[i]);
+      box.y0 = Math.min(box.y0, p[i + 1]); box.y1 = Math.max(box.y1, p[i + 1]);
+    }
+    maxY = Math.max(maxY, box.y1);
+    box.x0 -= hw; box.y0 -= hw; box.x1 += hw; box.y1 += hw;
+    all.x0 = Math.min(all.x0, box.x0); all.y0 = Math.min(all.y0, box.y0);
+    all.x1 = Math.max(all.x1, box.x1); all.y1 = Math.max(all.y1, box.y1);
+    items.push({ s, box });
+  }
+
+  const hlRef: PDFRef = doc.context.register(doc.context.obj({ Type: 'ExtGState', CA: HL_ALPHA, ca: HL_ALPHA }));
+
+  /** One PDF page showing doc rectangle `r`, with background ops given in doc coordinates. */
+  const addPage = (r: Box, bgOps: PDFOperator[]) => {
+    const w = r.x1 - r.x0, h = r.y1 - r.y0;
+    const page: PDFPage = doc.addPage([w, h]);
+    const hl = page.node.newExtGState('HL', hlRef);
+    const ops: PDFOperator[] = [pushGraphicsState(),
+      // doc coordinates: y down from the top left corner of r
+      concatTransformationMatrix(1, 0, 0, -1, 0, h), concatTransformationMatrix(1, 0, 0, 1, -r.x0, -r.y0),
+      ...bgOps];
+    const here = items.filter(it => it.box.x0 < r.x1 && it.box.x1 > r.x0 && it.box.y0 < r.y1 && it.box.y1 > r.y0);
+    // highlighter beneath pen strokes, as on screen
+    for (const tool of ['hl', 'pen'] as const)
+      for (const it of here) if (it.s.tool === tool) ops.push(...strokeOps(it.s, hl));
+    ops.push(popGraphicsState());
+    page.pushOperators(...ops);
+  };
+
+  if (meta?.pages === 'infinite') {
+    const r = items.length
+      ? { x0: all.x0 - MARGIN, y0: all.y0 - MARGIN, x1: all.x1 + MARGIN, y1: all.y1 + MARGIN }
+      : { x0: 0, y0: 0, x1: PAGE_W, y1: PAGE_H };
+    addPage(r, pattern(bg, r, 0, 0));
+  } else {
+    const layout = pageLayout(state, maxY);
+    const n = Math.max(1, state.pagesSet(), maxY === -Infinity ? 0 : layout.pageAt(maxY) + 1);
+    for (let i = 0; i < n; i++) {
+      const top = layout.top(i), ph = layout.heights[i] ?? PAGE_H;
+      const r = { x0: 0, y0: top, x1: PAGE_W, y1: top + ph };
+      // TODO: PDF page backgrounds (`page` op `bg`) are not rendered yet; such a page stays blank, as on screen.
+      const pageBg = state.page(i).bg ? 'blank' : bg;
+      addPage(r, pattern(pageBg, r, 0, top + (pageBg === 'lined' ? 2 * LINE_GAP : 0)));
+    }
+  }
+  return doc.save();
+}
+
+/** File name for a note title: characters that file systems refuse are replaced. */
+export function pdfName(title: string | undefined) {
+  const t = (title ?? '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '-').trim().slice(0, 120);
+  return (t || 'note') + '.pdf';
+}
+
+/**
+ * Gives the PDF to the user: the share sheet on a touch device that can share files (iPad
+ * Safari and the home-screen app), otherwise a download. `again` is called when the share
+ * sheet needs a fresh tap (the tap that started the export has expired); it gets a function
+ * to call from that tap.
+ */
+export async function deliverPdf(bytes: Uint8Array, name: string, again: (share: () => Promise<void>) => void) {
+  const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' });
+  const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+  let file: File | null = null;
+  try { file = new File([blob], name, { type: 'application/pdf' }); } catch { file = null; }
+  const canShare = !!file && navigator.maxTouchPoints > 1 && typeof nav.share === 'function'
+    && typeof nav.canShare === 'function' && nav.canShare({ files: [file] });
+  if (!canShare) { download(blob, name); return; }
+  let tries = 0;
+  const share = async () => {
+    tries++;
+    try { await nav.share({ files: [file!], title: name.replace(/\.pdf$/, '') }); }
+    catch (e) {
+      const n = (e as Error)?.name;
+      if (n === 'AbortError') return;   // closed by the user
+      if (n === 'NotAllowedError' && tries < 2) { again(share); return; }
+      download(blob, name);
+    }
+  };
+  await share();
+}
+
+function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.rel = 'noopener';
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

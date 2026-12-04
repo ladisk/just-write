@@ -54,6 +54,8 @@ ul.notes .icon:active { background: #eef0f3; }
 .modal h2 { font-size: 18px; margin: 0 0 14px; }
 .modal input { font: inherit; font-size: 17px; width: 100%; box-sizing: border-box; padding: 10px 12px; min-height: 44px;
   border: 1px solid var(--line); border-radius: 10px; -webkit-user-select: text; user-select: text; }
+.modal .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 17px; }
+.modal .check input { width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; }
 .modal-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .modal-buttons button { min-height: 44px; min-width: 88px; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
 .modal-buttons .primary { background: var(--accent); color: #fff; border-color: var(--accent); }

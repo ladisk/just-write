@@ -63,6 +63,23 @@ export function popMenu(anchor: Element, items: (HTMLElement | null)[]) {
   return m;
 }
 
+/** Asks yes or no with one checkbox; null if cancelled, else the checkbox state. */
+export function optionBox(text: string, option: string, on: boolean, yes: string): Promise<boolean | null> {
+  return modal(close => {
+    const box = h('input', { type: 'checkbox', checked: on, 'aria-label': option }) as HTMLInputElement;
+    return [h('h2', {}, text), h('label', { class: 'check' }, box, option), h('div', { class: 'modal-buttons' },
+      h('button', { onclick: () => close(null) }, 'Cancel'),
+      h('button', { class: 'primary', onclick: () => close(box.checked) }, yes))];
+  }) as Promise<boolean | null>;
+}
+
+/** A message with one action button; `act` runs inside the tap on the button. */
+export function actionBox(text: string, label: string, act: () => void) {
+  modal(close => [h('h2', {}, text), h('div', { class: 'modal-buttons' },
+    h('button', { onclick: () => close(null) }, 'Cancel'),
+    h('button', { class: 'primary', onclick: () => { close(null); act(); } }, label))]);
+}
+
 export function confirmBox(text: string, yes: string): Promise<boolean> {
   return modal(close => [h('h2', {}, text), h('div', { class: 'modal-buttons' },
     h('button', { onclick: () => close(false) }, 'Cancel'),
@@ -101,6 +118,7 @@ const ICONS: Record<string, string> = {
   folder: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',
   move: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M10 13h6M13 10l3 3-3 3"/>',
   up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  pdf: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14.5l3 3 3-3"/>',
 };
 export function icon(name: string) {
   const s = h('span', { class: 'ico', 'aria-hidden': 'true' });
