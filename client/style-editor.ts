@@ -36,6 +36,14 @@ function hsl(hue: number, light: number) {
   const f = (n: number) => { const k = (n + hue / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
   return '#' + [f(0), f(8), f(4)].map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
 }
+/** Hue (0..359) and lightness (0..100) of a #rrggbb colour, so the sliders start at the pen's colour. */
+function hueLight(c: string): [number, number] {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2 * 100;
+  if (!d) return [-1, l];   // grey: no hue of its own
+  const hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [Math.round((hh * 60 + 360) % 360), l];
+}
 
 export function openEditor(anchor: Element, o: EditorOpts) {
   const v: Style = { ...o.value };
@@ -45,7 +53,7 @@ export function openEditor(anchor: Element, o: EditorOpts) {
   const swatches: HTMLElement[] = [];
   const swatch = (c: string) => {
     const b = h('button', { class: 'sw', style: `--c:${c}`, 'aria-label': 'Colour ' + c, 'data-color': c });
-    b.addEventListener('click', () => { v.color = c; addRecent(c); set('color', true); });
+    b.addEventListener('click', () => { v.color = c; addRecent(c); fromColor(); set('color', true); });
     swatches.push(b);
     return b;
   };
@@ -53,6 +61,14 @@ export function openEditor(anchor: Element, o: EditorOpts) {
 
   const hue = h('input', { type: 'range', min: 0, max: 359, value: 210, 'aria-label': 'Hue', class: 'hue' }) as HTMLInputElement;
   const light = h('input', { type: 'range', min: 10, max: 90, value: 45, 'aria-label': 'Brightness', class: 'light' }) as HTMLInputElement;
+  // the sliders follow the current colour; the brightness bar shows that hue from dark to light
+  const fromColor = () => {
+    const [hh, l] = hueLight(v.color);
+    if (hh >= 0) hue.value = String(hh);
+    light.value = String(Math.min(90, Math.max(10, Math.round(l))));
+  };
+  const paintLight = () => { light.style.background = `linear-gradient(90deg, ${hsl(+hue.value, 10)}, ${hsl(+hue.value, 50)}, ${hsl(+hue.value, 90)})`; };
+  fromColor();
   const custom = (final: boolean) => {
     v.color = hsl(+hue.value, +light.value);
     if (final) addRecent(v.color);
@@ -97,6 +113,7 @@ export function openEditor(anchor: Element, o: EditorOpts) {
 
   function paint() {
     preview.replaceChildren(sample(v, 220));
+    paintLight();
     for (const b of swatches) b.classList.toggle('on', b.dataset.color === v.color);
     for (const [i, b] of lineBtns.entries()) b.classList.toggle('on', LINES[i].dash === v.dash);
     for (const b of kindBtns) b.classList.toggle('on', (b.textContent === 'Pen') === (v.tool === 'pen'));
