@@ -68,6 +68,15 @@ describe('hub', () => {
     expect((await a.next(m => m.t === 'ops')).ops).toEqual([]);
     await a.send({ t: 'live', note: 'n1', m: { t: 'b', id: 'ipad:2', p: [1, 1] } });
     expect((await b.next(m => m.t === 'live')).m).toEqual({ t: 'b', id: 'ipad:2', p: [1, 1] });
+    // view and pins messages carry the sender's device; a screen that joins gets the last ones
+    const pin = { id: 'p1', x0: 0, y0: 0, x1: 10, y1: 10, x: 0.5, y: 0.1, w: 0.2 };
+    await a.send({ t: 'live', note: 'n1', m: { t: 'v', x0: 0, y0: 0, w: 100, h: 50 } });
+    await a.send({ t: 'live', note: 'n1', m: { t: 'n', pins: [pin] } });
+    expect((await b.next(m => m.t === 'live' && m.m.t === 'v')).m).toMatchObject({ d: 'ipad' });
+    expect((await b.next(m => m.t === 'live' && m.m.t === 'n')).m).toEqual({ t: 'n', pins: [pin], d: 'ipad' });
+    await b.send({ t: 'open', note: 'n1', have: {} });
+    expect((await b.next(m => m.t === 'live' && m.m.t === 'v')).m.d).toBe('ipad');
+    expect((await b.next(m => m.t === 'live' && m.m.t === 'n')).m.pins).toEqual([pin]);
     // a reconnecting device learns its highest counter
     const a2 = client();
     await a2.send({ t: 'auth', key: keyA });

@@ -15,6 +15,8 @@ export class Hub {
   private clients = new Set<Client>();
   /** Last view message per note, so a screen that joins can follow at once. */
   private lastView = new Map<string, { device: string; raw: string }>();
+  /** Last pins message per note and device (as relayed), for a screen that joins. */
+  private lastPins = new Map<string, Map<string, string>>();
   private dataDir: string;
   private store: Storage;
 
@@ -36,8 +38,15 @@ export class Hub {
       try { this.handle(c, m, raw.toString()); }
       catch (err) { console.error('message failed:', err); }
     });
-    ws.on('close', () => { clearTimeout(authTimer); this.clients.delete(c); });
+    ws.on('close', () => { clearTimeout(authTimer); this.dropPins(c); this.clients.delete(c); });
     ws.on('error', () => {});
+  }
+
+  /** A device that leaves a note takes its pins with it (followers were told by its own empty message). */
+  private dropPins(c: Client) {
+    if (!c.note || !c.device) return;
+    const by = this.lastPins.get(c.note);
+    if (by?.delete(c.device) && !by.size) this.lastPins.delete(c.note);
   }
 
   /** Removes notes that have been in the trash long enough and tells every device. */
@@ -109,10 +118,15 @@ export class Hub {
         this.send(c, { t: 'ops', note: m.note, ops: this.store.opsSince(m.note, have) });
         // a screen reopening a note should not jump to its own old view
         const v = this.lastView.get(m.note);
-        if (v && v.device !== c.device) this.send(c, v.raw);
+        if (v && v.device !== c.device) {
+          this.send(c, v.raw);
+          const pins = this.lastPins.get(m.note)?.get(v.device);
+          if (pins) this.send(c, pins);
+        }
         return;
       }
       case 'close':
+        this.dropPins(c);
         c.note = null;
         return;
       case 'ops': {
@@ -136,8 +150,16 @@ export class Hub {
       }
       case 'live': {
         if (typeof m.note !== 'string' || c.note !== m.note || !m.m || typeof m.m !== 'object') return;
-        if (m.m.t === 'v') this.lastView.set(m.note, { device: c.device, raw });
-        for (const o of this.room(m.note, c)) this.send(o, raw);
+        // view and pins messages get the sender's device, so a follower knows whose pins to show
+        let out = raw;
+        if (m.m.t === 'v' || m.m.t === 'n') out = JSON.stringify({ ...m, m: { ...m.m, d: c.device } });
+        if (m.m.t === 'v') this.lastView.set(m.note, { device: c.device, raw: out });
+        if (m.m.t === 'n') {
+          const by = this.lastPins.get(m.note) ?? new Map<string, string>();
+          if (Array.isArray(m.m.pins) && m.m.pins.length) by.set(c.device, out); else by.delete(c.device);
+          if (by.size) this.lastPins.set(m.note, by); else this.lastPins.delete(m.note);
+        }
+        for (const o of this.room(m.note, c)) this.send(o, out);
         return;
       }
     }
