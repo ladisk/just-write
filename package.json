@@ -13,9 +13,11 @@
     "key": "node scripts/key.ts",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "e2e": "vite build && playwright test"
+    "e2e": "vite build && playwright test",
+    "import-saber": "node scripts/import-saber.ts"
   },
   "dependencies": {
+    "bson": "^7.3.4",
     "ws": "^8.23.1"
   },
   "devDependencies": {
