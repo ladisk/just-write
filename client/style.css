@@ -12,6 +12,7 @@ canvas.ink-ov { pointer-events: none; opacity: .35; mix-blend-mode: multiply; }
   padding: 0 8px; padding-top: env(safe-area-inset-top); height: 56px; box-sizing: content-box;
   background: var(--bar); border-bottom: 1px solid var(--line); }
 .bar h1 { font-size: 19px; margin: 0 8px; font-weight: 650; }
+.ntitle { position: fixed; left: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 5; max-width: 40vw; padding: 3px 8px; border-radius: 6px; background: #f4f5f7; color: #555; font: 500 11px/1.3 system-ui, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .bar .grow { flex: 1; }
 .bar .sep { width: 1px; height: 28px; background: var(--line); margin: 0 4px; }
 .bar button.primary { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: var(--accent); color: #fff; font-weight: 600; }

@@ -1,0 +1,209 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>just-write: floating palette options</title>
+<link rel="stylesheet" href="/_lib/page.css">
+<style>
+  .stage { position: relative; height: 72vh; background: #8b8f98; border-radius: 8px; overflow: hidden; touch-action: none; user-select: none; }
+  .stage canvas { position: absolute; inset: 0; }
+  .bar { position: absolute; left: 0; right: 0; top: 0; height: 44px; background: #f4f5f7; border-bottom: 1px solid #d8dbe0; display: flex; align-items: center; gap: 6px; padding: 0 10px; font: 13px system-ui; color: #444; z-index: 3; }
+  .bar .tb { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; }
+  .bar .grow { flex: 1; }
+  .pal { position: absolute; z-index: 4; background: #f4f5f7; border: 1px solid #c9ccd2; box-shadow: 0 4px 14px #0003; display: flex; gap: 4px; padding: 6px; border-radius: 14px; transition: left .25s, top .25s; }
+  .pal.dragging { transition: none; }
+  .pal.v { flex-direction: column; }
+  .pal.grid { display: grid; grid-template-columns: repeat(3, 34px); }
+  .pal .it { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; cursor: pointer; }
+  .pal .it.on { background: #dfe8fb; box-shadow: inset 0 0 0 2px #2d6cdf; }
+  .pal .grip { cursor: grab; color: #888; display: grid; place-items: center; font-size: 14px; letter-spacing: -2px; }
+  .pal.v .grip { height: 16px; } .pal:not(.v) .grip { width: 16px; }
+  .pal.grid .grip { grid-column: 1 / -1; height: 14px; }
+  .pal.dot { padding: 0; border-radius: 50%; width: 44px; height: 44px; display: grid; place-items: center; }
+  .pal.dot > :not(.cur) { display: none; }
+  .pal .cur { display: none; }
+  .pal.dot .cur { display: grid; }
+  /* radial */
+  .pal.radial { background: transparent; border: 0; box-shadow: none; padding: 0; width: 46px; height: 46px; }
+  .pal.radial .hub { width: 46px; height: 46px; border-radius: 50%; background: #f4f5f7; border: 1px solid #c9ccd2; box-shadow: 0 4px 14px #0003; display: grid; place-items: center; cursor: pointer; position: relative; z-index: 2; }
+  .pal.radial .it { position: absolute; left: 6px; top: 6px; background: #f4f5f7; border: 1px solid #c9ccd2; box-shadow: 0 2px 8px #0003; border-radius: 50%; transition: transform .18s; transform: translate(0,0) scale(.3); opacity: 0; pointer-events: none; }
+  .pal.radial.open .it { opacity: 1; pointer-events: auto; }
+  .pal.radial .grip { display: none; }
+  .ring { position: absolute; z-index: 2; border: 2px dashed #2d6cdf66; border-radius: 50%; pointer-events: none; transition: left .9s ease-in-out, top .9s ease-in-out; }
+  .pal.slow { transition: left .9s ease-in-out, top .9s ease-in-out; }
+  .hint { position: absolute; z-index: 5; right: 10px; bottom: 10px; background: #fff; border-radius: 6px; padding: 4px 8px; font: 12px system-ui; color: #444; }
+  .opts { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin: 10px 0; }
+  .desc { min-height: 3em; }
+</style>
+
+<h1>Floating palette: options</h1>
+<p>A mock-up, not the app. Draw on the page with the mouse (pen). Drag the palette by its dots (⋮⋮).
+Double-click the dots to collapse it to one button showing the current tool, and click that button to open it again.
+With "follow my hand" on, the dashed circle is the circle of influence: the palette stays put while you write inside it, and glides to your hand only when a stroke ends outside it. The circle is drawn only in this mock-up.
+The top bar stays as it is; the palette holds copies of the tools you pick.</p>
+
+<div class="controls opts" id="controls">
+  <fieldset class="choice"><legend>Layout</legend>
+    <label><input type="radio" name="layout" value="A" checked> A: vertical strip</label>
+    <label><input type="radio" name="layout" value="B"> B: horizontal pill</label>
+    <label><input type="radio" name="layout" value="C"> C: compact grid</label>
+    <label><input type="radio" name="layout" value="D"> D: radial (opens around one button)</label>
+    <label><input type="radio" name="layout" value="E"> E: full circle</label>
+  </fieldset>
+  <label><input type="checkbox" class="toggle" name="keep" id="keep" checked> keep open after picking</label>
+  <label><input type="checkbox" class="toggle" name="follow" id="follow"> follow my hand</label>
+  <label>circle of influence <input type="range" id="radius" min="0" max="400" value="220" style="vertical-align:middle"> <span id="rval"></span></label>
+  <fieldset class="choice"><legend>Hand</legend>
+    <label><input type="radio" name="hand" value="right" checked> right</label>
+    <label><input type="radio" name="hand" value="left"> left</label>
+  </fieldset>
+</div>
+<p class="desc muted" id="desc"></p>
+
+<div class="stage" id="stage">
+  <canvas id="cv"></canvas>
+  <div class="bar"><span class="tb">‹</span><b>Note</b><span class="grow"></span>
+    <span class="tb">●</span><span class="tb" style="color:#1d5fd1">●</span><span class="tb" style="color:#d92d20">●</span><span class="tb" style="color:#16a34a">●</span>
+    <span class="tb">⌫</span><span class="tb">◌</span><span class="tb">／</span><span class="tb">⋯</span><span class="tb">🖵</span></div>
+  <div class="pal" id="pal"></div>
+  <div class="ring" id="ring" hidden></div>
+  <div class="hint" id="hint"></div>
+</div>
+
+<h2 id="questions">Your choice</h2>
+<fieldset class="choice"><legend>Which layout?</legend>
+  <label><input type="radio" name="pick" value="A"> A</label>
+  <label><input type="radio" name="pick" value="B"> B</label>
+  <label><input type="radio" name="pick" value="C"> C</label>
+  <label><input type="radio" name="pick" value="D"> D</label>
+  <label><input type="radio" name="pick" value="E"> E</label>
+</fieldset>
+<fieldset class="choice"><legend>Follow my hand</legend>
+  <label><input type="radio" name="followpick" value="switch"> as a switch, off by default</label>
+  <label><input type="radio" name="followpick" value="on"> as a switch, on by default</label>
+  <label><input type="radio" name="followpick" value="no"> not needed</label>
+</fieldset>
+<p><label>Notes<br><textarea name="notes" rows="4" style="width:100%"></textarea></label></p>
+<p class="muted">Press Ctrl+Enter when you are done.</p>
+
+<script>
+const stage = document.getElementById('stage'), cv = document.getElementById('cv'), g = cv.getContext('2d');
+const pal = document.getElementById('pal'), hint = document.getElementById('hint'), desc = document.getElementById('desc');
+const TOOLS = [
+  { id: 'p1', label: 'Black pen', svg: line('#111', 0) }, { id: 'p2', label: 'Blue pen', svg: line('#1d5fd1', 0) },
+  { id: 'p3', label: 'Red dashed', svg: line('#d92d20', 1) }, { id: 'p4', label: 'Highlighter', svg: line('#f5c518', 0, 7) },
+  { id: 'shape', label: 'Rectangle (last shape)', svg: '<svg width="20" height="20"><rect x="3" y="5" width="14" height="10" fill="none" stroke="#333" stroke-width="1.8"/></svg>' },
+  { id: 'lasso', label: 'Lasso', svg: '<svg width="20" height="20"><ellipse cx="10" cy="8" rx="7" ry="5" fill="none" stroke="#333" stroke-width="1.6" stroke-dasharray="3 2"/><path d="M8 13 q-1 4 2 5" fill="none" stroke="#333" stroke-width="1.6"/></svg>' },
+  { id: 'eraser', label: 'Eraser', svg: '<svg width="20" height="20"><path d="M4 13 l7-8 6 5-6 7H7z" fill="#fde2e2" stroke="#333" stroke-width="1.5"/></svg>' },
+];
+const COLORS = { p1: ['#111', 2, []], p2: ['#1d5fd1', 2, []], p3: ['#d92d20', 2, [8, 6]], p4: ['#f5c51888', 12, []], shape: ['#111', 2, []], lasso: null, eraser: null };
+function line(c, dash, w = 3) {
+  return `<svg width="22" height="20"><path d="M2 13 q4-8 8-2 t10-2" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" ${dash ? 'stroke-dasharray="4 4"' : ''}/></svg>`;
+}
+const DESC = {
+  A: 'A: one column at the side of the page. Easy to reach with the free hand or the pencil; covers a narrow strip.',
+  B: 'B: one row. Good at the top or bottom edge; wider, covers less height.',
+  C: 'C: three columns. The smallest square for 7 tools; less reach, more compact.',
+  D: 'D: one round button with the current tool. Tap it and the tools open in a half circle around it, on the side away from the hand.',
+  E: 'E: the same, with the tools in a full circle around the button. Tighter, and the same reach in every direction.',
+};
+let tool = 'p1', layout = 'A', pos = { x: 60, y: 90 }, collapsed = false, open = false;
+
+function build() {
+  const radial = layout === 'D' || layout === 'E';
+  pal.className = 'pal' + ({ A: ' v', B: '', C: ' grid', D: ' radial', E: ' radial' }[layout]) + (collapsed && !radial ? ' dot' : '') + (open ? ' open' : '');
+  pal.innerHTML = '';
+  if (radial) {
+    const hub = el('div', 'hub', TOOLS.find(t => t.id === tool).svg);
+    hub.onclick = () => { open = !open; build(); };
+    hub.onpointerdown = startDrag;
+    pal.append(hub);
+    TOOLS.forEach((t, i) => {
+      const b = el('div', 'it' + (t.id === tool ? ' on' : ''), t.svg); b.title = t.label;
+      const n = TOOLS.length, side = handSide() === 'left' ? -1 : 1;
+      let x, y;
+      if (layout === 'D') { const a = (-90 + 180 * i / (n - 1)) * Math.PI / 180; x = -side * Math.cos(a) * 62; y = Math.sin(a) * 62; }   // half circle, away from the hand
+      else { const a = (-90 + 360 * i / n) * Math.PI / 180; x = Math.cos(a) * 54; y = Math.sin(a) * 54; }                              // full circle
+      if (open) b.style.transform = `translate(${x}px, ${y}px)`;
+      b.onclick = () => { tool = t.id; if (!keep.checked) open = false; build(); };
+      pal.append(b);
+    });
+  } else {
+    const grip = el('div', 'grip', layout === 'B' ? '⋮⋮' : '⋯⋯'); grip.title = 'Drag; double-click to collapse';
+    grip.onpointerdown = startDrag; grip.ondblclick = () => { collapsed = true; build(); };
+    const cur = el('div', 'it cur', TOOLS.find(t => t.id === tool).svg); cur.onclick = () => { collapsed = false; build(); };
+    pal.append(grip, cur);
+    for (const t of TOOLS) {
+      const b = el('div', 'it' + (t.id === tool ? ' on' : ''), t.svg); b.title = t.label;
+      b.onclick = () => { tool = t.id; build(); };
+      pal.append(b);
+    }
+  }
+  place();
+  desc.textContent = DESC[layout];
+  hint.textContent = 'Tool: ' + TOOLS.find(t => t.id === tool).label + (follow.checked ? ' · follows the hand' : '');
+}
+function el(tag, cls, html) { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; }
+function place() {
+  const r = stage.getBoundingClientRect(), w = pal.offsetWidth, h = pal.offsetHeight;
+  pos.x = Math.max(4, Math.min(r.width - w - 4, pos.x)); pos.y = Math.max(48, Math.min(r.height - h - 4, pos.y));
+  pal.style.left = pos.x + 'px'; pal.style.top = pos.y + 'px';
+  if (typeof showRing === 'function') showRing();
+}
+function startDrag(e) {
+  e.preventDefault(); e.stopPropagation();
+  const sx = e.clientX - pos.x, sy = e.clientY - pos.y; let moved = false;
+  pal.classList.add('dragging');
+  const mv = ev => { moved = true; pos.x = ev.clientX - sx; pos.y = ev.clientY - sy; place(); };
+  const up = () => { pal.classList.remove('dragging'); removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+  addEventListener('pointermove', mv); addEventListener('pointerup', up);
+}
+const ring = document.getElementById('ring'), radius = document.getElementById('radius'), rval = document.getElementById('rval'), keep = document.getElementById('keep');
+function showRing() {
+  const R = +radius.value; rval.textContent = R + ' px';
+  ring.hidden = !follow.checked;
+  ring.style.width = ring.style.height = 2 * R + 'px';
+  ring.style.left = pos.x + pal.offsetWidth / 2 - R + 'px'; ring.style.top = pos.y + pal.offsetHeight / 2 - R + 'px';
+}
+const handSide = () => document.querySelector('[name=hand]:checked').value;
+
+// drawing
+function size() { cv.width = stage.clientWidth; cv.height = stage.clientHeight; page(); }
+const strokes = [];
+function page() {
+  g.fillStyle = '#8b8f98'; g.fillRect(0, 0, cv.width, cv.height);
+  const pw = Math.min(cv.width - 40, 760); g.fillStyle = '#fff'; g.fillRect((cv.width - pw) / 2, 56, pw, cv.height);
+  g.strokeStyle = '#cfe0f5'; g.lineWidth = 1; for (let y = 90; y < cv.height; y += 28) { g.beginPath(); g.moveTo((cv.width - pw) / 2, y); g.lineTo((cv.width + pw) / 2, y); g.stroke(); }
+  for (const s of strokes) drawStroke(s);
+}
+function drawStroke(s) {
+  g.strokeStyle = s.c; g.lineWidth = s.w; g.lineCap = g.lineJoin = 'round'; g.setLineDash(s.d);
+  g.beginPath(); s.p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); g.setLineDash([]);
+}
+let cur = null;
+cv.addEventListener('pointerdown', e => {
+  if (open && !keep.checked) { open = false; build(); }
+  const st = COLORS[tool]; if (!st) return;
+  const r = cv.getBoundingClientRect(); cur = { c: st[0], w: st[1], d: st[2], p: [[e.clientX - r.left, e.clientY - r.top]] }; strokes.push(cur);
+  cv.setPointerCapture(e.pointerId);
+});
+cv.addEventListener('pointermove', e => { if (!cur) return; const r = cv.getBoundingClientRect(); cur.p.push([e.clientX - r.left, e.clientY - r.top]); page(); });
+cv.addEventListener('pointerup', e => {
+  if (!cur) return;
+  const last = cur.p[cur.p.length - 1]; cur = null;
+  if (follow.checked) {
+    // move only when the stroke ended outside the circle of influence around the palette, and glide there
+    const R = +radius.value, cx = pos.x + pal.offsetWidth / 2, cy = pos.y + pal.offsetHeight / 2;
+    if (Math.hypot(last[0] - cx, last[1] - cy) > R) {
+      const side = handSide() === 'right' ? -1 : 1;
+      pal.classList.add('slow');
+      pos.x = last[0] + side * (side < 0 ? pal.offsetWidth + 60 : 60); pos.y = last[1] - pal.offsetHeight / 2 - 30; place();
+      setTimeout(() => pal.classList.remove('slow'), 950);
+    }
+    showRing();
+  }
+});
+for (const i of document.querySelectorAll('[name=layout]')) i.onchange = () => { layout = i.value; collapsed = false; open = false; build(); };
+for (const i of document.querySelectorAll('[name=hand], #follow, #keep')) i.onchange = build;
+radius.oninput = showRing;
+addEventListener('resize', () => { size(); place(); });
+size(); build();
+</script>

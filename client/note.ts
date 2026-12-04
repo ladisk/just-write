@@ -243,12 +243,14 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   }
 
   // ---------- toolbar ----------
-  // the title is shown at the top of the More menu (more room for pens in the toolbar)
+  // a small title in the bottom-left corner (the pen passes through it), and at the top of the More menu
   let title = meta?.title ?? 'Untitled';
+  const titleEl = h('div', { class: 'ntitle', 'data-testid': 'note-title' }, title);
+  const showTitle = () => { titleEl.textContent = title; titleEl.title = title; };
   async function rename() {
     const t = await ask('Rename note', title);
     if (!t) return;
-    title = t;
+    title = t; showTitle();
     const m = await db.getNote(noteId);
     if (m) await db.putNotes([{ ...m, title: t }]);
     await sync.saveMeta({ note: noteId, title: t });
@@ -470,7 +472,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       },
     });
   }
-  root.append(bar, selbar);
+  root.append(bar, selbar, titleEl);
   showTrashed();
   renderPens();
   requestAnimationFrame(fade);   // after the toolbar is laid out
@@ -551,7 +553,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     status(s: string) { setDot(dot, s); },
     meta(m: NoteMeta) {
       if (m.id !== noteId) return;
-      title = m.title;
+      title = m.title; showTitle();
       const old = meta; meta = m;
       showTrashed();
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();

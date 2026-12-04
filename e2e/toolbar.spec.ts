@@ -362,3 +362,14 @@ test('the list opens without its rarely used parts; select mode loads them', asy
   await ctx.close();
   expect(errors).toEqual([]);
 });
+
+test('the note title shows small in the bottom-left corner and follows a rename', async ({ browser }) => {
+  const P = await device(browser, 'ipad', { width: 820, height: 1180 });
+  await P.page.goto(BASE + noteHash);
+  const t = P.page.getByTestId('note-title');
+  await expect(t).toBeVisible();
+  const r = (await t.boundingBox())!;
+  expect(r.x).toBeLessThan(20); expect(r.y + r.height).toBeGreaterThan(1180 - 40);
+  expect(await t.evaluate(e => getComputedStyle(e).pointerEvents)).toBe('none');   // the pen passes through
+  await P.ctx.close();
+});

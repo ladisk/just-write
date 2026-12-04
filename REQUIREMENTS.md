@@ -52,3 +52,8 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
 ## Later
 
 - Android, handwriting search, typed text boxes, ruler, partial eraser, pressure.
+- Floating palette (option, off by default): a round button with the current tool; the
+  tools you pick (pens, shapes, lasso, eraser) open around it in a half or full circle
+  and can stay open. The top bar keeps all tools. A switch makes it follow the hand:
+  it stays put while you write within a circle around it and glides to the hand only
+  when a stroke ends outside that circle. Mock-up: mockups/palette-options.html.
