@@ -11,7 +11,11 @@ const root = document.getElementById('app')!;
 // Pinch and double-tap zoom of the page itself would fight the ink view's own gestures.
 for (const t of ['gesturestart', 'gesturechange', 'dblclick'])
   document.addEventListener(t, e => e.preventDefault(), { passive: false });
-document.addEventListener('touchmove', e => { if (!(e.target as Element).closest?.('.scroll')) e.preventDefault(); }, { passive: false });
+// Stops Safari from scrolling the page. Not on controls: a Pencil tap always moves a little,
+// and a cancelled touchmove there would also cancel the tap on the button.
+document.addEventListener('touchmove', e => {
+  if (!(e.target as Element).closest?.('.scroll, .bar, button, input, .modal-back')) e.preventDefault();
+}, { passive: false });
 
 const hash = new URLSearchParams(location.hash.slice(1));
 if (hash.get('key')) {
