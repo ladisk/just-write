@@ -57,6 +57,11 @@ is plain JSON lines and is documented in the repo.
 - **Ink and scrolling**: our own drawing code, as in the test page. The live stroke is drawn
   directly in the pen event. Finished content is kept as cached tiles, so a scroll only copies
   pictures. Strokes are found through a grid index, so full notes stay fast.
+  Each frame renders new tiles for at most 6 ms; a tile not ready yet is drawn as its page
+  background (white and its lines) and gets its ink a frame or two later, so a pan never shows
+  grey on a page. When the view is still, and in time left over in a frame, the ring of tiles
+  just outside the screen is rendered, so a pan mostly finds its tiles ready. Nothing of this runs
+  while the pen is down.
 - **Menus and the notes list**: a small UI library (Preact or Svelte). It is used only for
   menus, never for the ink.
 - **Offline**: the app's files are cached by the browser (service worker), and notes are

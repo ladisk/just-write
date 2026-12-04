@@ -15,7 +15,7 @@ import {
 } from '../shared/ops.ts';
 import type { Change, NoteState, PageLayout } from '../shared/state.ts';
 
-const BG = '#8a8f98', TILE = 512, MAX_TILES = 160, CELL = 128;
+const BG = '#8a8f98', TILE = 512, MAX_TILES = 160, CELL = 128, BUDGET_MS = 6;
 export const LINE_COLOR = '#b9cbe6', DOT_COLOR = '#9aa3b2';
 const LASER_COLOR = '#ff2a2a', LASER_MS = 1000, SEL_COLOR = '#1a56db';
 
@@ -306,9 +306,11 @@ export function createInk(host: InkHost, state: NoteState) {
   }
   /**
    * Draws doc rectangle r (background, page backgrounds, items) into g, whose transform maps doc
-   * coordinates at k device px per pt. Used for the tiles and for pinned areas.
+   * coordinates at k device px per pt. Used for the tiles and for pinned areas. `light`: only the
+   * background (page colour, lines, a PDF page already decoded), as a quick stand-in for a tile
+   * that is not rendered yet.
    */
-  function paint(g: CanvasRenderingContext2D, r: Box, k: number) {
+  function paint(g: CanvasRenderingContext2D, r: Box, k: number, light = false) {
     const tx = r.x0, ty = r.y0, tw = r.x1 - r.x0, th = r.y1 - r.y0;
     g.globalAlpha = 1;
     const lw = Math.max(look.bgW ?? 0.5, 1 / k), step = bgStep(look.bg, look.bgGap);
@@ -327,9 +329,9 @@ export function createInk(host: InkHost, state: NoteState) {
           if (bg) {
             const sc = pdfScale(k), key = `pdf:${bg.asset}:${bg.n}:${sc}`;
             const area = () => [{ x0: 0, y0: layout?.tops[i] ?? top, x1: PAGE_W, y1: (layout?.tops[i] ?? top) + ph }];
-            const bm = bitmap(key, () => host.pdfPage(bg, sc), area)
+            const bm = (light ? null : bitmap(key, () => host.pdfPage(bg, sc), area))
               // a lower resolution while the right one renders
-              ?? [1, 2, 4].map(x => bitmaps.get(`pdf:${bg.asset}:${bg.n}:${x}`)).find(v => v && typeof v === 'object') as CanvasImageSource | undefined;
+              ?? [sc, 1, 2, 4].map(x => bitmaps.get(`pdf:${bg.asset}:${bg.n}:${x}`)).find(v => v && typeof v === 'object') as CanvasImageSource | undefined;
             if (bm) g.drawImage(bm, 0, top, PAGE_W, ph);
           } else if (look.bg !== 'blank') {
             g.save(); g.beginPath(); g.rect(0, top, PAGE_W, ph); g.clip();
@@ -339,7 +341,7 @@ export function createInk(host: InkHost, state: NoteState) {
           }
         }
     }
-    drawItems(g, query(r));
+    if (!light) drawItems(g, query(r));
   }
   // ---------- watchers (pinned areas): told which doc rectangle changed; null = everything ----------
   const watchers = new Set<(b: Box | null) => void>();
@@ -363,23 +365,26 @@ export function createInk(host: InkHost, state: NoteState) {
     if (destroyed) return;
     const t0 = performance.now(), force = forceNext; forceNext = false;
     const moving = stepMomentum(now);
+    // No fill of the whole canvas first: the tiles cover the screen, and on a desynchronized
+    // canvas a grey fill can reach the screen before the tiles do.
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
-    ctx.fillStyle = BG; ctx.fillRect(0, 0, c.width, c.height);
-    const kb = base * dpr, k = s / base;
-    const vx0 = -ox / s, vy0 = -oy / s, vx1 = (W - ox) / s, vy1 = (H - oy) / s;
+    const kb = base * dpr, k = s / base, ir = tileRange();
+    if (k !== 1) { ctx.fillStyle = BG; ctx.fillRect(0, 0, c.width, c.height); }   // scaled tiles while zooming: seams
     let missing = false;
-    for (let iy = Math.floor(vy0 * kb / TILE); iy <= Math.floor(vy1 * kb / TILE); iy++)
-      for (let ix = Math.floor(vx0 * kb / TILE); ix <= Math.floor(vx1 * kb / TILE); ix++) {
+    for (let iy = ir.iy0; iy <= ir.iy1; iy++)
+      for (let ix = ir.ix0; ix <= ir.ix1; ix++) {
         const key = ix + ',' + iy;
         let t = tiles.get(key);
         if (t) tiles.delete(key);
-        else if (force || performance.now() - t0 < 6) t = renderTile(ix, iy);
-        else { missing = true; continue; }
+        else if (force || performance.now() - t0 < BUDGET_MS) t = renderTile(ix, iy);
+        else { missing = true; standIn(ix, iy, kb); continue; }
         tiles.set(key, t);
         const dx = ox * dpr + ix * TILE * k, dy = oy * dpr + iy * TILE * k, size = TILE * k;
         if (k === 1) ctx.drawImage(t, Math.round(dx), Math.round(dy));
         else ctx.drawImage(t, dx, dy, size, size);
       }
+    // time left in this frame: the tiles just outside the screen, so a pan finds them ready
+    if (!missing && k === 1 && penId === null) ringTiles(t0 + BUDGET_MS);
     while (tiles.size > MAX_TILES) { const [key, t] = tiles.entries().next().value!; tiles.delete(key); pool.push(t); }
     if (follow && host.dim()) letterbox(follow);
     for (const r of remote.values()) if (r.tool === 'hl') drawPts(ctx, r, 0);
@@ -393,6 +398,49 @@ export function createInk(host: InkHost, state: NoteState) {
     if (viewDirty) { viewDirty = false; sendView(); }
     frameMax = Math.max(frameMax, performance.now() - t0);
     if (missing || moving || laserOn) request();
+    else idleRing();
+  }
+  /** Tiles under the screen (at the tile scale). */
+  function tileRange() {
+    const kb = base * dpr;
+    return { ix0: Math.floor(-ox / s * kb / TILE), ix1: Math.floor((W - ox) / s * kb / TILE),
+      iy0: Math.floor(-oy / s * kb / TILE), iy1: Math.floor((H - oy) / s * kb / TILE) };
+  }
+  /** A tile not rendered yet: its background (page colour and lines) straight onto the screen, never grey. */
+  let standIns = 0;
+  function standIn(ix: number, iy: number, kb: number) {
+    standIns++;
+    const r = { x0: ix * TILE / kb, y0: iy * TILE / kb, x1: (ix + 1) * TILE / kb, y1: (iy + 1) * TILE / kb };
+    ctx.save();
+    viewTransform(ctx);
+    ctx.beginPath(); ctx.rect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0); ctx.clip();
+    paint(ctx, r, s * dpr, true);
+    ctx.restore();
+  }
+  /** Renders missing tiles of the ring just outside the screen until `until` (performance.now()). */
+  function ringTiles(until: number) {
+    const ir = tileRange();
+    for (let iy = ir.iy0 - 1; iy <= ir.iy1 + 1; iy++)
+      for (let ix = ir.ix0 - 1; ix <= ir.ix1 + 1; ix++) {
+        if (ix >= ir.ix0 && ix <= ir.ix1 && iy >= ir.iy0 && iy <= ir.iy1) continue;
+        const key = ix + ',' + iy;
+        if (tiles.has(key)) continue;
+        if (performance.now() >= until) return false;
+        tiles.set(key, renderTile(ix, iy));
+      }
+    return true;
+  }
+  /** When the screen is still, fills the ring in idle time, a few ms at a time. */
+  let ringQueued = false;
+  function idleRing() {
+    if (ringQueued || destroyed) return;
+    ringQueued = true;
+    const go = () => {
+      ringQueued = false;
+      if (destroyed || penId !== null || s !== base || queued) return;
+      if (!ringTiles(performance.now() + BUDGET_MS)) idleRing();
+    };
+    if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 500 }); else setTimeout(go, 50);
   }
   // Dims what lies outside the followed screen's view.
   function letterbox(v: { x0: number; y0: number; w: number; h: number }) {
@@ -1129,7 +1177,7 @@ export function createInk(host: InkHost, state: NoteState) {
     resetView,
     /** For tests; reading resets the slowest frame time. */
     debug: () => ({ frameMax: (() => { const f = frameMax; frameMax = 0; return f; })(), strokes: strokes.size, remote: remote.size,
-      pages: layout?.count ?? 0, pageIds: layout?.ids ?? [], tiles: tiles.size,
+      pages: layout?.count ?? 0, pageIds: layout?.ids ?? [], tiles: tiles.size, standIns,
       images: [...bitmaps.entries()].filter(([k, v]) => k.startsWith('img:') && typeof v === 'object').length, s, ox, oy, W, H, selected: selected.length, laser: laser.length,
       toScreen: (x: number, y: number) => [x * s + ox, y * s + oy],
       /** Selection handles in screen px: 4 corners, then the rotate handle. */
