@@ -145,6 +145,7 @@ export function openMore(anchor: Element, c: MenuCtx) {
     c.whiteboard ? btn('Clear whiteboard', () => clear(c), {}, 'eraser') : null,
     btn('Fit page width', () => c.ink().fitWidth(), {}, 'fit'),
     toggle('Lock zoom', lk.zoom, () => c.setLock('zoom', !lk.zoom)),
+    btn('Reset view', () => c.ink().resetView(), {}, 'reset'),
     toggle('Scroll up and down only', lk.pan, () => c.setLock('pan', !lk.pan)),
     h('hr'),
     item('A4 pages', pages === 'a4', () => c.setLook({ pages: 'a4' })),

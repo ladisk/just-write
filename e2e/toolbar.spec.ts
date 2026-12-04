@@ -209,3 +209,49 @@ test('follower: the dimmed area outside the followed view can be switched off', 
   await B.ctx.close();
   expect(errors).toEqual([]);
 });
+
+test('reset view: fit width with the page top in view, also with zoom locked; infinite canvas', async () => {
+  const p = A.page;
+  const view = () => jw(p, '(() => { const d = window.__jw.ink(); return { s: d.s, ox: d.ox, oy: d.oy, W: d.W }; })()');
+  // zoom in, pan sideways and down, then lock zoom
+  await p.mouse.move(700, 600);
+  await p.keyboard.down('Control'); await p.mouse.wheel(0, -40); await p.keyboard.up('Control');
+  await p.waitForTimeout(250);
+  await p.mouse.wheel(200, 300);
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.getByRole('switch', { name: 'Lock zoom' }).click();
+  const before = await view();
+  expect(before.s).not.toBeCloseTo(before.W / 595, 2);
+  await p.getByRole('button', { name: 'More' }).click();
+  await expect(p.getByRole('button', { name: 'Reset view' })).toBeVisible();
+  await p.waitForTimeout(900);   // the zoom label is gone
+  await p.screenshot({ path: `${SHOTS}/more-menu-1366.png` });
+  await p.getByRole('button', { name: 'Reset view' }).click();
+  const v = await view();
+  expect(v.s).toBeCloseTo(v.W / 595, 3);
+  expect(v.ox).toBeCloseTo(0, 0);
+  expect(v.oy).toBeCloseTo(57 + 8 - 24 * v.s, 0);    // the top of page 1, just under the toolbar
+  // the zoom lock stays on
+  expect(await p.evaluate(() => localStorage.getItem('jw-zoom-lock'))).toBe('on');
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.getByRole('switch', { name: 'Lock zoom' }).click();
+
+  // infinite canvas: back to the opening zoom, centred, at the same height
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.getByRole('button', { name: 'Infinite canvas' }).click();
+  await p.keyboard.down('Control'); await p.mouse.wheel(0, -150); await p.keyboard.up('Control');
+  await p.waitForTimeout(250);
+  await p.mouse.wheel(150, 0);
+  const b2 = await view();
+  const yTop = (57 - b2.oy) / b2.s;
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.getByRole('button', { name: 'Reset view' }).click();
+  const v2 = await view();
+  const s0 = Math.min((v2.W - 32) / 595, 3);
+  expect(v2.s).toBeCloseTo(s0, 3);
+  expect(v2.ox).toBeCloseTo((v2.W - 595 * s0) / 2, 0);
+  expect((57 - v2.oy) / v2.s).toBeCloseTo(yTop, 0);
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.getByRole('button', { name: 'A4 pages' }).click();
+  expect(errors).toEqual([]);
+});

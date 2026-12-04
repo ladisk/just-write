@@ -919,6 +919,22 @@ export function createInk(host: InkHost, state: NoteState) {
     if (Math.abs(s - fitScale()) > 1e-3) beforeFit = s;
     zoomTo(fitScale(), y, 0);
   }
+  /**
+   * Reset view: A4 pages fit the width, with the top of the page in view just under the toolbar;
+   * an infinite canvas goes back to the zoom it opens with, centred, at the same height.
+   */
+  function resetView() {
+    momentum = null;
+    if (layout) {
+      const top = layout.top(Math.max(0, Math.min(layout.count - 1, layout.pageAt(toDoc(W / 2, (H + host.topInset) / 2)[1]))));
+      if (Math.abs(s - fitScale()) > 1e-3) beforeFit = s;
+      s = fitScale(); ox = 0; oy = host.topInset + 8 - top * s;
+    } else {
+      const [, y0] = toDoc(0, host.topInset);
+      s = Math.min((W - 32) / PAGE_W, 3); ox = (W - PAGE_W * s) / 2; oy = host.topInset - y0 * s;
+    }
+    clampView(); localView(); setBase(s); snap(); request(true);
+  }
   function toggleFit(y: number) {
     if (Math.abs(s - fitScale()) < 1e-3 && beforeFit) { const b = beforeFit; beforeFit = null; zoomTo(b, y); }
     else fitWidth(y);
@@ -1042,6 +1058,7 @@ export function createInk(host: InkHost, state: NoteState) {
     /** Index of the page at the middle of the view (A4 notes). */
     pageInView: () => layout ? Math.min(layout.count - 1, layout.pageAt(toDoc(W / 2, (H + host.topInset) / 2)[1])) : -1,
     fitWidth: () => fitWidth(),
+    resetView,
     /** For tests; reading resets the slowest frame time. */
     debug: () => ({ frameMax: (() => { const f = frameMax; frameMax = 0; return f; })(), strokes: strokes.size, remote: remote.size,
       pages: layout?.count ?? 0, pageIds: layout?.ids ?? [], tiles: tiles.size, s, ox, oy, W, H, selected: selected.length, laser: laser.length,

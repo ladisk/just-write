@@ -15,7 +15,8 @@ the laptop and other devices, with your own server for sync.
 - **Pages:** A4 pages that grow as you write, or an infinite canvas. Blank, lined,
   grid or dot backgrounds.
 - **Page tools:** insert, duplicate, delete and clear pages (all undoable), line
-  spacing and width of the background, fit page width, zoom lock and up-down scroll.
+  spacing and width of the background, fit page width, reset view, zoom lock and
+  up-down scroll.
 - **Notes:** folders, copy and paste between notes, PDF export (vector strokes).
 - **Notes list:** search over all folders (accents ignored), sort, recent notes,
   select several notes to move or delete, move and delete folders, a trash (30

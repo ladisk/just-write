@@ -140,6 +140,7 @@ const ICONS: Record<string, string> = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   page: '<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/>',
   pgins: '<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M12 9v6M9 12h6"/>',
+  reset: '<path d="M4 12a8 8 0 108-8H8"/><path d="M10 1L7 4l3 3"/><rect x="9" y="9" width="6" height="6" rx="1"/>',
   fit: '<path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/>',
   lined: '<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M4 8h16M4 12h16M4 16h16"/>',
   search: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>',
