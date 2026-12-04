@@ -14,9 +14,10 @@ const root = document.getElementById('app')!;
 for (const t of ['gesturestart', 'gesturechange', 'dblclick'])
   document.addEventListener(t, e => e.preventDefault(), { passive: false });
 // Stops Safari from scrolling the page. Not on controls: a Pencil tap always moves a little,
-// and a cancelled touchmove there would also cancel the tap on the button.
+// and a cancelled touchmove there would also cancel the tap on the button. Floating windows (pins,
+// the palette) set touch-action: none and handle their own drags.
 document.addEventListener('touchmove', e => {
-  if (!(e.target as Element).closest?.('.scroll, .bar, .menu, button, input, select, .modal-back')) e.preventDefault();
+  if (!(e.target as Element).closest?.('.scroll, .bar, .menu, button, input, select, .modal-back, .floating')) e.preventDefault();
 }, { passive: false });
 
 // The note view (ink, note state, toolbar) is its own chunk: loaded at once when the app opens

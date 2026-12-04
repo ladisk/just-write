@@ -9,6 +9,12 @@ import * as pens from './pens.ts';
 import { nextId, raiseCounter, type Sync } from './sync.ts';
 import { actionBox, alertBox, ask, h, icon, menuClosedBy, optionBox, popMenu, setDot, statusDot } from './ui.ts';
 import type { MenuCtx } from './note-menu.ts';
+import type { Pins } from './pins.ts';
+
+/** Whether a note has pinned areas on this device (pins.ts is loaded only then). */
+function hasPins(note: string) {
+  try { return (JSON.parse(localStorage.getItem('jw-pins') ?? '{}')[note]?.length ?? 0) > 0; } catch { return false; }
+}
 
 const TOOLBAR_H = 56;
 
@@ -383,8 +389,37 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     await sync.saveMeta({ note: noteId, ...change });
   }
   const lock = (k: keyof typeof LOCKS) => localStorage.getItem(LOCKS[k]) === 'on';
+  // ---------- pinned areas (pins.ts, loaded on first use) ----------
+  let pinsP: Promise<Pins> | null = null, pinsApi: Pins | null = null, destroyed = false;
+  const pins = () => pinsP ??= import('./pins.ts').then(m => {
+    pinsApi = m.initPins({ note: noteId, ink, topInset: bar.getBoundingClientRect().bottom });
+    if (destroyed) pinsApi.destroy();
+    return pinsApi;
+  });
+  let pickHint: HTMLElement | null = null;
+  /** "Pin area": the next pen or mouse drag marks the area. */
+  function pinArea() {
+    ink.select([]);
+    pickHint?.remove();
+    const hint = pickHint = h('div', { class: 'bar selbar pick-hint', 'data-testid': 'pick-hint' },
+      h('span', { class: 'count' }, 'Drag over the area to pin'),
+      h('button', { onclick: () => ink.cancelPick() }, 'Cancel'));
+    root.append(hint);
+    ink.pickRect(box => {
+      hint.remove(); if (pickHint === hint) pickHint = null;
+      if (box) pins().then(p => p.add(box));
+    });
+  }
+  function pinSelection() {
+    const b = ink.selectionBox();
+    if (!b) return;
+    const m = 8;
+    pins().then(p => p.add({ x0: b.x0 - m, y0: b.y0 - m, x1: b.x1 + m, y1: b.y1 + m }));
+    ink.select([]);
+  }
+
   const menuCtx: MenuCtx = {
-    state, ink: () => ink, meta: () => meta, whiteboard: noteId === WHITEBOARD,
+    state, ink: () => ink, meta: () => meta, whiteboard: noteId === WHITEBOARD, pinArea,
     newOp, addItems, did, didAll, setLook, exportPdf,
     title: () => title, rename, paste, canPaste: () => !!clip.get(),
     follow: () => follow, setFollow,
@@ -442,6 +477,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     selBtn('Copy selection', 'copy', copySelection),
     selBtn('Cut selection', 'cut', cut),
     selBtn('Duplicate selection', 'dup', duplicate),
+    selBtn('Pin selection', 'pin', pinSelection),
     selBtn('Mirror left-right', 'mirrorh', () => ink.mirror('h')),
     selBtn('Mirror upside down', 'mirrorv', () => ink.mirror('v')),
     selBtn('Delete selection', 'trash', deleteSelection),
@@ -535,12 +571,14 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     topInset: bar.getBoundingClientRect().bottom,   // includes the iPad status bar area
   }, state);
   sync.open(noteId, () => state.have());
+  if (hasPins(noteId)) pins();
   console.debug(`note ${noteId}: ${state.visible().length} strokes in ${(performance.now() - t0).toFixed(0)} ms`);
 
   (window as any).__jw = {
     note: noteId, state, ink: () => ink.debug(),
     visibleIds: () => state.visible().map(e => e.id),
     status: () => sync.currentStatus,
+    pins: () => pinsApi?.debug() ?? [],
   };
 
   return {
@@ -559,7 +597,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
-    destroy() { document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    destroy() { destroyed = true; pinsApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 

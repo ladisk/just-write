@@ -19,6 +19,8 @@ export interface MenuCtx {
   ink(): Ink;
   meta(): NoteMeta | undefined;
   whiteboard: boolean;
+  /** "Pin area": drag a rectangle; it is shown in a floating window. */
+  pinArea(): void;
   newOp(build: (id: string) => Op): string | null;
   addItems(items: Item[], place?: (it: Item) => { off: number; pg?: string }): string[];
   did(a: Action): void;
@@ -144,6 +146,7 @@ export function openMore(anchor: Element, c: MenuCtx) {
     h('hr'),
     pages === 'a4' ? btn('Page…', () => pageMenu(anchor, c), { 'data-testid': 'page-menu' }, 'page') : null,
     c.whiteboard ? btn('Clear whiteboard', () => clear(c), {}, 'eraser') : null,
+    btn('Pin area', () => c.pinArea(), {}, 'pin'),
     btn('Fit page width', () => c.ink().fitWidth(), {}, 'fit'),
     toggle('Lock zoom', lk.zoom, () => c.setLock('zoom', !lk.zoom)),
     btn('Reset view', () => c.ink().resetView(), {}, 'reset'),

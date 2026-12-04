@@ -76,3 +76,89 @@ test('the note view is not in the startup chunk; it is prefetched and opens', as
   await ctx.close();
   expect(errors).toEqual([]);
 });
+
+const pins = (p: Page) => jw(p, 'window.__jw.pins()') as Promise<{ id: string; collapsed: boolean; redraws: number; area: number[]; win: number[] }[]>;
+
+test('pin an area: a floating window that moves, collapses and updates with new strokes', async ({ browser }) => {
+  A = await device(browser, 'ipad');
+  await A.page.goto(BASE + noteHash);
+  await expect.poll(() => visible(A.page)).toBe(1);
+  B = await device(browser, 'laptop');
+  await B.page.goto(BASE + noteHash);
+  await expect.poll(() => visible(B.page)).toBe(1);
+  const p = A.page;
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.getByRole('button', { name: 'Pin area' }).click();
+  await expect(p.getByTestId('pick-hint')).toBeVisible();
+  await p.mouse.move(250, 250); await p.mouse.down();
+  await p.mouse.move(450, 400, { steps: 5 }); await p.mouse.up();
+  await expect(p.getByTestId('pin')).toHaveCount(1);
+  await expect(p.getByTestId('pick-hint')).toHaveCount(0);
+  expect(await visible(p)).toBe(1);   // the drag did not draw
+  await expect.poll(async () => (await pins(p))[0].redraws).toBeGreaterThan(0);
+  await p.screenshot({ path: `${SHOTS}/pin-1366x1024.png` });
+
+  // a tap inside the window does not draw; a drag moves it
+  const win = p.getByTestId('pin');
+  const bb = (await win.boundingBox())!;
+  await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
+  await p.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await p.mouse.down();
+  await p.mouse.move(bb.x + bb.width / 2 - 300, bb.y + bb.height / 2 + 200, { steps: 6 }); await p.mouse.up();
+  expect(await visible(p)).toBe(1);
+  const moved = (await win.boundingBox())!;
+  expect(Math.round(moved.x)).toBe(Math.round(bb.x - 300));
+  expect(Math.round(moved.y)).toBe(Math.round(bb.y + 200));
+
+  // the window stays while the view scrolls; a stroke in the area, here and from the other device, redraws it
+  await p.mouse.wheel(0, 120);
+  await expect(win).toBeVisible();
+  await p.mouse.wheel(0, -120);
+  let before = (await pins(p))[0].redraws;
+  await draw(p, 270, 300);
+  await expect.poll(() => visible(p)).toBe(2);
+  await expect.poll(async () => (await pins(p))[0].redraws).toBeGreaterThan(before);
+  before = (await pins(p))[0].redraws;
+  await draw(p, 700, 800);   // outside the area: no redraw
+  await expect.poll(() => visible(p)).toBe(3);
+  await p.waitForTimeout(100);
+  expect((await pins(p))[0].redraws).toBe(before);
+  await draw(B.page, 280, 330);
+  await expect.poll(() => visible(p)).toBe(4);
+  await expect.poll(async () => (await pins(p))[0].redraws).toBeGreaterThan(before);
+
+  // resize keeps the aspect of the area
+  const cv0 = (await win.locator('canvas').boundingBox())!;
+  const grip = (await win.locator('.pin-resize').boundingBox())!;
+  await p.mouse.move(grip.x + 14, grip.y + 14); await p.mouse.down();
+  await p.mouse.move(grip.x + 114, grip.y + 14, { steps: 5 }); await p.mouse.up();
+  const cv1 = (await win.locator('canvas').boundingBox())!;
+  expect(Math.round(cv1.width)).toBe(Math.round(cv0.width + 100));
+  expect(cv1.height / cv1.width).toBeCloseTo(cv0.height / cv0.width, 1);
+
+  // collapse to a tab and back
+  await win.getByRole('button', { name: 'Collapse pin' }).click();
+  await expect(win).toBeHidden();
+  await expect(p.getByTestId('pin-tab')).toBeVisible();
+  await p.screenshot({ path: `${SHOTS}/pin-collapsed-1366x1024.png` });
+  await p.getByTestId('pin-tab').click();
+  await expect(win).toBeVisible();
+
+  // a second pin from a selection; both survive a reload
+  await p.getByRole('button', { name: 'Lasso' }).click();
+  await p.mouse.move(680, 770); await p.mouse.down();
+  await p.mouse.move(820, 770, { steps: 4 }); await p.mouse.move(820, 840, { steps: 4 });
+  await p.mouse.move(680, 840, { steps: 4 }); await p.mouse.move(680, 770, { steps: 4 }); await p.mouse.up();
+  await expect(p.getByTestId('selbar')).toBeVisible();
+  await p.getByRole('button', { name: 'Pin selection' }).click();
+  await expect(p.getByTestId('pin')).toHaveCount(2);
+  await p.reload();
+  await expect(p.getByTestId('pin')).toHaveCount(2);
+  // go to the area; close
+  await p.getByTestId('pin').first().getByRole('button', { name: 'Close pin' }).click();
+  await expect(p.getByTestId('pin')).toHaveCount(1);
+  await p.getByTestId('pin').first().getByRole('button', { name: 'Go to pinned area' }).click();
+  // the other device has no pins
+  expect(await pins(B.page)).toEqual([]);
+  await A.ctx.close();
+  expect(errors).toEqual([]);
+});

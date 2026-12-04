@@ -277,8 +277,8 @@ export function createInk(host: InkHost, state: NoteState) {
     if (bm) g.drawImage(bm, im.x, im.y, im.w, im.h);
     else { g.fillStyle = '#eef0f3'; g.fillRect(im.x, im.y, im.w, im.h); }
   }
-  /** PDF pages are rendered at a few fixed scales, so zooming does not re-render each time. */
-  const pdfScale = () => Math.min(4, Math.max(1, 2 ** Math.ceil(Math.log2(base * dpr))));
+  /** PDF pages are rendered at a few fixed scales (for k device px per pt), so zooming does not re-render each time. */
+  const pdfScale = (k: number) => Math.min(4, Math.max(1, 2 ** Math.ceil(Math.log2(k))));
 
   // ---------- tiles ----------
   function styleInk(g: CanvasRenderingContext2D, tool: Tool, color: string, w: number, dash?: Dash, phase = 0, gap?: number) {
@@ -298,24 +298,32 @@ export function createInk(host: InkHost, state: NoteState) {
     t.width = TILE; t.height = TILE;
     const g = t.getContext('2d', { alpha: false })!;
     const k = base * dpr, tx = ix * TILE / k, ty = iy * TILE / k, tw = TILE / k;
-    const r = { x0: tx, y0: ty, x1: tx + tw, y1: ty + tw };
     g.setTransform(k, 0, 0, k, -ix * TILE, -iy * TILE);
+    paint(g, { x0: tx, y0: ty, x1: tx + tw, y1: ty + tw }, k);
+    return t;
+  }
+  /**
+   * Draws doc rectangle r (background, page backgrounds, items) into g, whose transform maps doc
+   * coordinates at k device px per pt. Used for the tiles and for pinned areas.
+   */
+  function paint(g: CanvasRenderingContext2D, r: Box, k: number) {
+    const tx = r.x0, ty = r.y0, tw = r.x1 - r.x0, th = r.y1 - r.y0;
     g.globalAlpha = 1;
     const lw = Math.max(look.bgW ?? 0.5, 1 / k), step = bgStep(look.bg, look.bgGap);
     if (!layout) {
-      g.fillStyle = '#fff'; g.fillRect(tx, ty, tw, tw);
+      g.fillStyle = '#fff'; g.fillRect(tx, ty, tw, th);
       pattern(g, look.bg, r, 0, 0, lw, step);
     } else {
-      g.fillStyle = BG; g.fillRect(tx, ty, tw, tw);
-      const first = layout.pageAt(ty), last = Math.min(layout.count - 1, layout.pageAt(ty + tw));
+      g.fillStyle = BG; g.fillRect(tx, ty, tw, th);
+      const first = layout.pageAt(ty), last = Math.min(layout.count - 1, layout.pageAt(ty + th));
       if (tx < PAGE_W && tx + tw > 0)
         for (let i = first; i <= last; i++) {
           const top = layout.tops[i], ph = layout.heights[i];
-          if (top >= ty + tw || top + ph <= ty) continue;
+          if (top >= ty + th || top + ph <= ty) continue;
           g.fillStyle = '#fff'; g.fillRect(0, top, PAGE_W, ph);
           const bg = state.pageInfo(layout.ids[i]).bg;
           if (bg) {
-            const sc = pdfScale(), key = `pdf:${bg.asset}:${bg.n}:${sc}`;
+            const sc = pdfScale(k), key = `pdf:${bg.asset}:${bg.n}:${sc}`;
             const area = () => [{ x0: 0, y0: layout?.tops[i] ?? top, x1: PAGE_W, y1: (layout?.tops[i] ?? top) + ph }];
             const bm = bitmap(key, () => host.pdfPage(bg, sc), area)
               // a lower resolution while the right one renders
@@ -323,17 +331,20 @@ export function createInk(host: InkHost, state: NoteState) {
             if (bm) g.drawImage(bm, 0, top, PAGE_W, ph);
           } else if (look.bg !== 'blank') {
             g.save(); g.beginPath(); g.rect(0, top, PAGE_W, ph); g.clip();
-            pattern(g, look.bg, { x0: Math.max(0, tx), y0: Math.max(top, ty), x1: Math.min(PAGE_W, tx + tw), y1: Math.min(top + ph, ty + tw) },
+            pattern(g, look.bg, { x0: Math.max(0, tx), y0: Math.max(top, ty), x1: Math.min(PAGE_W, tx + tw), y1: Math.min(top + ph, ty + th) },
               0, top + (look.bg === 'lined' ? 2 * step : 0), lw, step);
             g.restore();
           }
         }
     }
     drawItems(g, query(r));
-    return t;
   }
+  // ---------- watchers (pinned areas): told which doc rectangle changed; null = everything ----------
+  const watchers = new Set<(b: Box | null) => void>();
+  const changedAll = () => { for (const f of watchers) f(null); };
   // Redraw the cached tiles under a doc rectangle in place.
   function refresh(b: Box) {
+    for (const f of watchers) f(b);
     const k = base * dpr;
     for (let ix = Math.floor(b.x0 * k / TILE); ix <= Math.floor(b.x1 * k / TILE); ix++)
       for (let iy = Math.floor(b.y0 * k / TILE); iy <= Math.floor(b.y1 * k / TILE); iy++) {
@@ -372,6 +383,7 @@ export function createInk(host: InkHost, state: NoteState) {
     for (const r of remote.values()) if (r.tool === 'hl') drawPts(ctx, r, 0);
     for (const r of remote.values()) if (r.tool === 'pen') drawPts(ctx, r, 0);
     drawSelection();
+    drawPick();
     if (shape) drawPts(ctx, shape, 0);
     const laserOn = drawLaser(now);
     if (cur) drawLive(0);
@@ -457,6 +469,7 @@ export function createInk(host: InkHost, state: NoteState) {
     penId = e.pointerId; capture(e.pointerId);
     momentum = null; touches.clear(); gesture = null;
     const q = toDoc(e.clientX, e.clientY);
+    if (pick) { pick.a = q; pick.b = q; request(); return; }
     // the tool stays as it is: the next stroke with the tip uses it again
     if (tool.kind === 'eraser' || isEraserEnd(e)) { erasing = q; erased = []; eraseAt(erasing); return; }
     if (tool.kind === 'lasso') { lassoDown(q); return; }
@@ -475,6 +488,7 @@ export function createInk(host: InkHost, state: NoteState) {
     request();
   }
   function penMove(e: PointerEvent) {
+    if (pick?.a) { pick.b = toDoc(e.clientX, e.clientY); request(); return; }
     if (erasing) {
       for (const ce of coalesced(e)) { const q = toDoc(ce.clientX, ce.clientY); eraseLine(erasing, q); erasing = q; }
       return;
@@ -497,6 +511,13 @@ export function createInk(host: InkHost, state: NoteState) {
   }
   function penUp() {
     penId = null; penUpAt = performance.now();
+    if (pick?.a) {
+      const p = pick; pick = null; request();
+      const [a, b] = [p.a!, p.b!];
+      const box = { x0: Math.min(a[0], b[0]), y0: Math.min(a[1], b[1]), x1: Math.max(a[0], b[0]), y1: Math.max(a[1], b[1]) };
+      p.done((box.x1 - box.x0) * s > 12 && (box.y1 - box.y0) * s > 12 ? box : null);
+      return;
+    }
     if (erasing) {
       erasing = null;
       if (erased.length) host.erase(erased);
@@ -517,6 +538,17 @@ export function createInk(host: InkHost, state: NoteState) {
     if (curInk.tool === 'hl') { clearOverlay = true; request(); }
     cur = null; curId = null;
     host.commit(id, stroke);   // comes back through apply(), which adds it to the tiles
+  }
+
+  // ---------- picking a rectangle (pin an area) ----------
+  let pick: { a?: number[]; b?: number[]; done: (b: Box | null) => void } | null = null;
+  function drawPick() {
+    if (!pick?.a) return;
+    const [a, b] = [pick.a, pick.b!];
+    viewTransform(ctx);
+    ctx.globalAlpha = 1; ctx.lineWidth = 2 / s; ctx.strokeStyle = SEL_COLOR; ctx.setLineDash([6 / s, 4 / s]);
+    ctx.strokeRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
+    ctx.setLineDash([]);
   }
 
   // ---------- shapes ----------
@@ -1018,7 +1050,7 @@ export function createInk(host: InkHost, state: NoteState) {
       } else hidden.delete(ch.id);
     }
     if (selected.some(id => !strokes.has(id))) setSelection(selected);
-    if (pagesChanged) { setBase(s); request(true); }
+    if (pagesChanged) { setBase(s); request(true); changedAll(); }
     if (changes.length) { updatePages(); request(); }
   }
   /** Pages were inserted, deleted or resized: every item may have moved, so all are placed again. */
@@ -1029,7 +1061,7 @@ export function createInk(host: InkHost, state: NoteState) {
     for (const e of state.visible()) addStroke(e.id);
     if (selected.some(id => !strokes.has(id))) setSelection(selected);
     layout = look.pages === 'infinite' ? null : state.layout();
-    setBase(s); clampView(); request(true);
+    setBase(s); clampView(); request(true); changedAll();
   }
   /** Shows strokes erased locally again when the erase did not become an op. */
   function unhide(ids: string[]) {
@@ -1059,7 +1091,27 @@ export function createInk(host: InkHost, state: NoteState) {
     /** Doc point at the middle of the visible area. */
     center: (): [number, number] => toDoc(W / 2, (H + host.topInset) / 2),
     /** Page kind or background changed. */
-    setLook() { look = host.look(); updatePages(); setBase(s); clampView(); request(true); },
+    setLook() { look = host.look(); updatePages(); setBase(s); clampView(); request(true); changedAll(); },
+    /** Draws doc rectangle `box` into canvas `cv` with the tile renderer (a pinned area). */
+    paintRegion(cv: HTMLCanvasElement, box: Box) {
+      const g = cv.getContext('2d', { alpha: false })!, k = cv.width / (box.x1 - box.x0);
+      g.setTransform(k, 0, 0, k, -box.x0 * k, -box.y0 * k);
+      paint(g, box, k);
+      g.setLineDash([]);
+    },
+    /** Calls fn with each doc rectangle whose content changed (null: all); returns the unsubscribe. */
+    watch(fn: (b: Box | null) => void) { watchers.add(fn); return () => { watchers.delete(fn); }; },
+    /** The next pen or mouse drag picks a rectangle instead of drawing; null if it was too small or cancelled. */
+    pickRect(done: (b: Box | null) => void) { pick?.done(null); pick = { done }; request(); },
+    cancelPick() { const p = pick; pick = null; p?.done(null); request(); },
+    /** Box of the selection in doc coordinates, or null. */
+    selectionBox: () => selBox(),
+    /** Moves the view so doc rectangle `box` is in the middle of the visible area (zoom stays). */
+    goTo(box: Box) {
+      ox = W / 2 - (box.x0 + box.x1) / 2 * s;
+      oy = (H + host.topInset) / 2 - (box.y0 + box.y1) / 2 * s;
+      setView();
+    },
     layout: () => layout,
     /** Index of the page at the middle of the view (A4 notes). */
     pageInView: () => layout ? Math.min(layout.count - 1, layout.pageAt(toDoc(W / 2, (H + host.topInset) / 2)[1])) : -1,
@@ -1075,3 +1127,4 @@ export function createInk(host: InkHost, state: NoteState) {
 }
 
 export type Ink = ReturnType<typeof createInk>;
+export type { Box };
