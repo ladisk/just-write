@@ -907,36 +907,39 @@ export function createInk(host: InkHost, state: NoteState) {
   window.visualViewport?.addEventListener('resize', resize);
 
   // ---------- fit width and the zoom label ----------
-  let beforeFit: number | null = null;
+  /** The view before the last fit to width; a double tap on a fit view goes back to it. */
+  let beforeFit: { s: number; ox: number; oy: number } | null = null;
+  /** The fit-width view: page width = screen width, page left edge at the screen's left edge. */
   const fitScale = () => W / PAGE_W;
-  /** Zooms to scale ns, keeping the doc point at screen height `y` in place. */
-  function zoomTo(ns: number, y: number, x?: number) {
-    const [, dy] = toDoc(0, y);
-    s = ns; ox = x ?? (W - PAGE_W * s) / 2; oy = y - dy * s;
-    momentum = null; clampView(); localView(); setBase(s); snap(); request(true);
-  }
+  /** Whether the view is fit to width now (zoom within 2 %, the page filling the width). */
+  const isFit = () => Math.abs(s / fitScale() - 1) < 0.02 && Math.abs(ox) < 2;
+  const view = () => ({ s, ox, oy });
+  function setView() { momentum = null; clampView(); localView(); setBase(s); snap(); request(true); }
+  /** Fits the width, keeping the doc point at screen height `y` in place. */
   function fitWidth(y = (H + host.topInset) / 2) {
-    if (Math.abs(s - fitScale()) > 1e-3) beforeFit = s;
-    zoomTo(fitScale(), y, 0);
+    if (!isFit()) beforeFit = view();
+    const [, dy] = toDoc(0, y);
+    s = fitScale(); ox = 0; oy = y - dy * s;
+    setView();
   }
   /**
    * Reset view: A4 pages fit the width, with the top of the page in view just under the toolbar;
    * an infinite canvas goes back to the zoom it opens with, centred, at the same height.
    */
   function resetView() {
-    momentum = null;
     if (layout) {
       const top = layout.top(Math.max(0, Math.min(layout.count - 1, layout.pageAt(toDoc(W / 2, (H + host.topInset) / 2)[1]))));
-      if (Math.abs(s - fitScale()) > 1e-3) beforeFit = s;
+      if (!isFit()) beforeFit = view();
       s = fitScale(); ox = 0; oy = host.topInset + 8 - top * s;
     } else {
       const [, y0] = toDoc(0, host.topInset);
       s = Math.min((W - 32) / PAGE_W, 3); ox = (W - PAGE_W * s) / 2; oy = host.topInset - y0 * s;
     }
-    clampView(); localView(); setBase(s); snap(); request(true);
+    setView();
   }
+  /** Double tap: fit the width; only on a view that is fit already, back to the view before that fit. */
   function toggleFit(y: number) {
-    if (Math.abs(s - fitScale()) < 1e-3 && beforeFit) { const b = beforeFit; beforeFit = null; zoomTo(b, y); }
+    if (isFit() && beforeFit) { ({ s, ox, oy } = beforeFit); beforeFit = null; setView(); }
     else fitWidth(y);
   }
   // A small label while zooming; it is in the page only while shown (no layer over the ink).

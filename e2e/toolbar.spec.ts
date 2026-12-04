@@ -25,8 +25,8 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => { server?.kill(); rmSync(dir, { recursive: true, force: true }); });
 
-async function device(browser: Browser, name: string, viewport = { width: 1366, height: 1024 }) {
-  const ctx = await browser.newContext({ viewport });
+async function device(browser: Browser, name: string, viewport = { width: 1366, height: 1024 }, hasTouch = false) {
+  const ctx = await browser.newContext({ viewport, hasTouch });
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(`${name}: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') errors.push(`${name}: ${m.text()}`); });
@@ -253,5 +253,46 @@ test('reset view: fit width with the page top in view, also with zoom locked; in
   expect((57 - v2.oy) / v2.s).toBeCloseTo(yTop, 0);
   await p.getByRole('button', { name: 'More' }).click();
   await p.getByRole('button', { name: 'A4 pages' }).click();
+  expect(errors).toEqual([]);
+});
+
+test('double tap fits the width unless the view is fit already; only then back', async ({ browser }) => {
+  const T = await device(browser, 'ipad', { width: 1366, height: 1024 }, true), p = T.page;
+  await p.goto(BASE + noteHash);
+  await expect(p.getByTestId('status')).toHaveClass(/synced/);
+  const view = () => jw(p, '(() => { const d = window.__jw.ink(); return { s: d.s, ox: d.ox, oy: d.oy, W: d.W }; })()');
+  const dbl = async () => { await p.touchscreen.tap(600, 600); await p.waitForTimeout(80); await p.touchscreen.tap(600, 600); await p.waitForTimeout(100); };
+  await p.touchscreen.tap(900, 900); await p.waitForTimeout(600);   // the first touch in a page is slow in Chromium
+  const start = await view();
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.getByRole('button', { name: 'Fit page width' }).click();
+  const fit = start.W / 595;
+  expect((await view()).s).toBeCloseTo(fit, 3);
+  // pan sideways and down: no longer fit, so a double tap fits again (does not go back)
+  await p.mouse.move(600, 600); await p.mouse.wheel(80, 200); await p.waitForTimeout(100);
+  const panned = await view();
+  expect(panned.ox).not.toBeCloseTo(0, 0);
+  const docY = (600 - panned.oy) / panned.s;
+  await dbl();
+  let v = await view();
+  expect(v.s).toBeCloseTo(fit, 3);
+  expect(v.ox).toBeCloseTo(0, 0);
+  expect((600 - v.oy) / v.s).toBeCloseTo(docY, 0);   // the point under the finger keeps its height
+  // zoom a little: not fit either, so it fits again
+  await p.keyboard.down('Control'); await p.mouse.wheel(0, -20); await p.keyboard.up('Control');
+  await p.waitForTimeout(250);
+  expect((await view()).s).not.toBeCloseTo(fit, 2);
+  await dbl();
+  expect((await view()).s).toBeCloseTo(fit, 3);
+  // the view is fit now: a double tap goes back to the view saved at that last fit
+  const savedAtFit = v;   // fit, then zoomed: the zoomed view was saved at the last fit
+  await dbl();
+  v = await view();
+  expect(v.s).not.toBeCloseTo(fit, 2);
+  expect(v.s).toBeGreaterThan(savedAtFit.s);
+  // and again to fit width
+  await dbl();
+  expect((await view()).s).toBeCloseTo(fit, 3);
+  await T.ctx.close();
   expect(errors).toEqual([]);
 });
