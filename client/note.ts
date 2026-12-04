@@ -1,6 +1,6 @@
 // Note view: toolbar plus the ink view, wired to the note state, the local store and sync.
 
-import { HL_COLOR, PEN_COLORS, round2, type LiveMsg, type NoteMeta, type Op, type PageBg, type Stroke } from '../shared/ops.ts';
+import { BG_KINDS, HL_COLOR, PEN_COLORS, round2, type BgKind, type PageKind, type LiveMsg, type NoteMeta, type Op, type Stroke } from '../shared/ops.ts';
 import { NoteState } from '../shared/state.ts';
 import * as clip from './clipboard.ts';
 import * as db from './db.ts';
@@ -18,6 +18,7 @@ type Action =
 
 let tool: { kind: ToolKind; color: string } = { kind: 'pen', color: PEN_COLORS[0] };
 let shapeKind: ShapeKind = 'line';
+const BG_NAMES: Record<BgKind, string> = { blank: 'Blank', lined: 'Lined', grid: 'Grid', dots: 'Dots' };
 const SHAPE_NAMES: Record<ShapeKind, string> = { line: 'Line', arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Circle or ellipse' };
 
 export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, back: () => void) {
@@ -96,7 +97,6 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       else {
         const g = it.img!;
         op = { id, t: 'img', img: { ...g, x: round2(g.x + cx), y: round2(g.y + cy) } };
-        assetsForPaste(g.asset);
       }
       ink.apply(state.apply(op));
       sync.saveOp(noteId, op);
@@ -107,8 +107,6 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     tool = { kind: 'lasso', color: tool.color }; markTool();
     ink.select(ids);
   }
-  /** An image pasted from another note needs its file in this note on the server too. */
-  function assetsForPaste(asset: string) { hooks.assetUsed?.(noteId, asset); }
 
   // ---------- toolbar ----------
   const title = h('button', { class: 'title', 'data-testid': 'title' }, meta?.title ?? 'Untitled');
@@ -153,7 +151,28 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   const pasteBtn = h('button', { class: 'tool', title: 'Paste', 'aria-label': 'Paste', onclick: paste }, icon('paste')) as HTMLButtonElement;
   const markPaste = () => { pasteBtn.disabled = !clip.get(); };
   const moreBtn = h('button', { class: 'tool', title: 'Page and export', 'aria-label': 'More' }, icon('more'));
-  moreBtn.addEventListener('click', () => popMenu(moreBtn, hooks.moreItems?.() ?? []));
+  moreBtn.addEventListener('click', () => popMenu(moreBtn, moreItems()));
+  async function setLook(change: { pages?: PageKind; bg?: BgKind }) {
+    const m = await db.getNote(noteId);
+    const next: NoteMeta = { ...(m ?? meta ?? { id: noteId, title: 'Untitled', created: Date.now(), changed: Date.now() }), ...change };
+    await db.putNotes([next]);
+    meta = next; ink.setLook();
+    await sync.saveMeta({ note: noteId, ...change });
+  }
+  function moreItems(): HTMLElement[] {
+    const pages = meta?.pages ?? 'a4', bg = meta?.bg ?? 'blank';
+    const item = (label: string, on: boolean, fn: () => void) => {
+      const b = h('button', { class: on ? 'on' : '', 'aria-pressed': String(on) }, label);
+      b.addEventListener('click', fn);
+      return b;
+    };
+    return [
+      item('A4 pages', pages === 'a4', () => setLook({ pages: 'a4' })),
+      item('Infinite canvas', pages === 'infinite', () => setLook({ pages: 'infinite' })),
+      h('hr'),
+      ...BG_KINDS.map(k => item(BG_NAMES[k], bg === k, () => setLook({ bg: k }))),
+    ];
+  }
   const followBtn = h('button', { class: 'tool follow', title: 'Follow the screen that moved last', 'aria-pressed': String(follow) },
     icon('follow'), h('span', { class: 'label' }, 'Follow'));
   followBtn.addEventListener('click', () => {
@@ -189,14 +208,6 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   markTool(); markPaste();
   setDot(dot, sync.currentStatus);
 
-  // Extensions set by later parts of the note view (page menu, assets).
-  const hooks: {
-    moreItems?: () => HTMLElement[];
-    assetUsed?: (note: string, asset: string) => void;
-    image?: (asset: string) => Promise<CanvasImageSource | null>;
-    pdfPage?: (bg: PageBg, scale: number) => Promise<CanvasImageSource | null>;
-  } = {};
-
   // ---------- ink ----------
   const ink: Ink = createInk({
     tool: () => tool,
@@ -222,8 +233,9 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     live: (m: LiveMsg) => sync.live(noteId, m),
     undo, redo,
     look: () => ({ pages: meta?.pages ?? 'a4', bg: meta?.bg ?? 'blank' }),
-    image: asset => hooks.image?.(asset) ?? Promise.resolve(null),
-    pdfPage: (bg, scale) => hooks.pdfPage?.(bg, scale) ?? Promise.resolve(null),
+    // images and PDF page backgrounds are not loaded yet (no asset store); they show as blank areas
+    image: () => Promise.resolve(null),
+    pdfPage: () => Promise.resolve(null),
     topInset: bar.getBoundingClientRect().bottom,   // includes the iPad status bar area
   }, state);
   sync.open(noteId, () => state.have());

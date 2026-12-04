@@ -1,5 +1,5 @@
 // End-to-end for the tools of the second round: lasso, shapes, laser, copy and paste,
-// folders, page kinds, PDF export and import. A real server on a temp data dir, two devices.
+// folders and page kinds. A real server on a temp data dir, two devices.
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -212,5 +212,34 @@ test('folders: create, nest, move a note, rename, delete when empty', async () =
   await p.locator('.modal .danger').click();
   await expect(p.locator('li.folder')).toHaveCount(0);
   await expect(p.locator('ul.notes li .open')).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test('page kinds: lined, grid, dots, infinite canvas; stored in the meta', async () => {
+  const p = A.page;
+  await p.goto(BASE + noteHash);
+  await expect.poll(() => visible(p)).toBe(4);
+  for (const bg of ['Lined', 'Grid', 'Dots']) {
+    await p.getByRole('button', { name: 'More' }).click();
+    await p.locator('.menu button', { hasText: bg }).click();
+    await p.waitForTimeout(150);
+    await p.screenshot({ path: `${SHOTS}/page-${bg.toLowerCase()}.png` });
+  }
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.locator('.menu button', { hasText: 'Infinite canvas' }).click();
+  await expect.poll(() => jw(p, 'window.__jw.ink().pages')).toBe(0);
+  await p.mouse.move(600, 600);
+  for (let i = 0; i < 10; i++) await p.mouse.wheel(-200, 0);   // sideways works on an infinite canvas
+  await p.waitForTimeout(150);
+  await p.screenshot({ path: `${SHOTS}/page-infinite.png` });
+  // the other device gets the meta and shows the same kind
+  await B.page.goto(BASE + noteHash);
+  await expect.poll(() => jw(B.page, 'window.__jw.ink().pages')).toBe(0);
+  await p.reload();
+  await expect.poll(() => jw(p, 'window.__jw.ink().pages')).toBe(0);
+  await p.getByRole('button', { name: 'More' }).click();
+  await expect(p.locator('.menu button', { hasText: 'Dots' })).toHaveAttribute('aria-pressed', 'true');
+  await p.locator('.menu button', { hasText: 'A4 pages' }).click();
+  await expect.poll(() => jw(B.page, 'window.__jw.ink().pages')).toBe(2);
   expect(errors).toEqual([]);
 });
