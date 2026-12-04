@@ -62,16 +62,6 @@ export function bgMenu(anchor: Element, c: LookCtx) {
 
 // ---------- floating palette settings ----------
 
-/** The first time "Hold a finger" is chosen: a one-line tip (the style of the first-open tip). */
-function holdHint() {
-  if (localStorage.getItem('jw-hold-hint')) return;
-  localStorage.setItem('jw-hold-hint', '1');
-  const tip = h('div', { class: 'tip floating', role: 'status', 'data-testid': 'hold-hint' }, 'Hold a finger on the page to open the palette',
-    h('button', { 'aria-label': 'Close tip', onclick: () => tip.remove() }, icon('close')));
-  document.body.append(tip);
-  setTimeout(() => tip.remove(), 8000);
-}
-
 export function paletteMenu(anchor: Element, c: PaletteCtx) {
   const m = popMenu(anchor, [], { stay: true, cls: 'bgmenu palmenu' });
   const draw = () => {
@@ -85,9 +75,7 @@ export function paletteMenu(anchor: Element, c: PaletteCtx) {
     m.replaceChildren(
       h('div', { class: 'menu-head' }, 'Floating palette'),
       toggle('Floating palette', st.on, () => set({ on: !st.on })),
-      h('div', { class: 'menu-head' }, 'Where'),
-      h('div', { class: 'row kinds' }, ...([['fixed', 'Fixed'], ['hold', 'Hold a finger']] as const).map(([k, name]) =>
-        h('button', { class: st.mode === k ? 'on' : '', 'aria-pressed': String(st.mode === k), 'data-testid': 'pal-mode-' + k, onclick: () => { set({ mode: k }); if (k === 'hold') holdHint(); } }, name))),
+      h('div', { class: 'menu-head' }, 'Double tap the page to bring it there.'),
       toggle('Keep open after picking', st.keep, () => set({ keep: !st.keep })),
       h('div', { class: 'menu-head' }, 'Tools in the palette'),
       h('div', { class: 'row paltools' }, ...c.paletteChoices().map(it =>

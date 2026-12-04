@@ -59,8 +59,8 @@ export interface InkHost {
   fingerDraws?(): boolean;
   /** A pen (Pencil) touched the screen. */
   penSeen?(): void;
-  /** A finger was held still (450 ms, under 10 px) at (x, y), or the mouse right-clicked: true if the palette ring opened. */
-  onHold?(x: number, y: number, touch?: boolean): boolean;
+  /** A double tap with one finger, or a double click with the mouse, at (x, y): true if it was used (the palette moved there). */
+  onDoubleTap?(x: number, y: number): boolean;
 }
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -907,17 +907,6 @@ export function createInk(host: InkHost, state: NoteState) {
     return true;
   }
 
-  // ---------- a held finger (palette) ----------
-  let holdT = 0, holdAt = { x: 0, y: 0 };
-  const holdStop = () => { clearTimeout(holdT); holdT = 0; };
-  function holdFire() {
-    holdT = 0;
-    if (!host.onHold!(holdAt.x, holdAt.y, true)) return;
-    // the ring opened: the held finger neither scrolls, draws nor taps any more
-    if (fingerPen) cancelFinger();
-    touches.clear(); gesture = null; tap = null; samples = [];
-  }
-
   // ---------- fingers ----------
   const touches = new Map<number, { x: number; y: number }>();
   // axis: the direction lock of a scroll, decided in its first pixels (y = up/down only, x = sideways only)
@@ -925,6 +914,7 @@ export function createInk(host: InkHost, state: NoteState) {
   let tap: { max: number; t0: number; moved: boolean } | null = null;
   let samples: { t: number; x: number; y: number }[] = [];
   let momentum: { vx: number; vy: number; t: number | null } | null = null;
+  let lastClick: { t: number; x: number; y: number } | null = null;
   let lastTap: { t: number; x: number; y: number } | null = null, lastTouch = { x: 0, y: 0 };
   function centroid() {
     let x = 0, y = 0;
@@ -977,10 +967,10 @@ export function createInk(host: InkHost, state: NoteState) {
       const axis = gesture?.axis;
       if (dt > 0 && now - b.t < 60) momentum = { vx: host.locks().pan || axis === 'y' ? 0 : (b.x - a.x) / dt, vy: axis === 'x' ? 0 : (b.y - a.y) / dt, t: null };
     }
-    // a double tap with one finger: fit the page width, or back to the zoom before
+    // a double tap with one finger: the palette comes there (when it is on)
     if (tap && !tap.moved && tap.max === 1 && now - tap.t0 < 300) {
       const at = samples[0] ?? lastTouch;
-      if (lastTap && now - lastTap.t < 400 && Math.hypot(at.x - lastTap.x, at.y - lastTap.y) < 40) { lastTap = null; toggleFit(at.y); }
+      if (lastTap && now - lastTap.t < 400 && Math.hypot(at.x - lastTap.x, at.y - lastTap.y) < 40) { lastTap = null; host.onDoubleTap?.(at.x, at.y); }
       else lastTap = { t: now, x: at.x, y: at.y };
     } else lastTap = null;
     tap = null; gesture = null; samples = [];
@@ -1006,10 +996,14 @@ export function createInk(host: InkHost, state: NoteState) {
     if (isPen(e)) {
       if (fingerPen) cancelFinger();
       if (e.pointerType === 'pen') host.penSeen?.();
+      if (e.pointerType === 'mouse') {   // a double click moves the palette; a pen double tap is two dots
+        const t = performance.now(), l = lastClick;
+        lastClick = l && t - l.t < 400 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 40 ? null : { t, x: e.clientX, y: e.clientY };
+        if (!lastClick && host.onDoubleTap?.(e.clientX, e.clientY)) return;
+      }
       penDown(e); return;
     }
     if (e.pointerType !== 'touch') return;
-    if (holdT) holdStop();   // a second finger
     if (fingerPen) {
       // a second finger: the finger stroke was the start of a pinch or a tap; both fingers now pan and zoom
       const first = penId!;
@@ -1024,7 +1018,6 @@ export function createInk(host: InkHost, state: NoteState) {
       return;
     }
     momentum = null;
-    if (host.onHold && !touches.size) { holdAt = { x: e.clientX, y: e.clientY }; holdT = window.setTimeout(holdFire, 450); }
     if (!touches.size && host.fingerDraws?.()) {
       fingerPen = true; fingerAt = { x: e.clientX, y: e.clientY }; fingerT0 = performance.now();
       penDown(e);
@@ -1038,7 +1031,6 @@ export function createInk(host: InkHost, state: NoteState) {
     anchor(); samples = [];
   });
   on('pointermove', e => {
-    if (holdT && Math.hypot(e.clientX - holdAt.x, e.clientY - holdAt.y) > 10) holdStop();
     if (e.pointerId === penId) { if (fingerPen) fingerAt = { x: e.clientX, y: e.clientY }; penMove(e); return; }
     const p = touches.get(e.pointerId);
     if (!p || penId !== null) return;
@@ -1047,14 +1039,12 @@ export function createInk(host: InkHost, state: NoteState) {
   });
   for (const type of ['pointerup', 'pointercancel'] as const)
     on(type, e => {
-      if (holdT) holdStop();
       if (e.pointerId === penId) {
         if (fingerPen && type === 'pointercancel') { cancelFinger(); return; }
         penUp(); fingerPen = false; return;
       }
       if (touches.has(e.pointerId)) touchEnd(e.pointerId);
     });
-  on('contextmenu', e => { if (host.onHold?.(e.clientX, e.clientY)) e.preventDefault(); });   // laptop: right-click
   let wheelTimer = 0;
   on('wheel', e => {
     e.preventDefault();
@@ -1075,7 +1065,7 @@ export function createInk(host: InkHost, state: NoteState) {
   window.visualViewport?.addEventListener('resize', resize);
 
   // ---------- fit width and the zoom label ----------
-  /** The view before the last fit to width; a double tap on a fit view goes back to it. */
+  /** The view before the last fit to width; Fit width on a fit view goes back to it. */
   let beforeFit: { s: number; ox: number; oy: number } | null = null;
   /** The view right after the last fit; going back is offered only while the view has not moved. */
   let fitView: { s: number; ox: number; oy: number } | null = null;
@@ -1107,8 +1097,8 @@ export function createInk(host: InkHost, state: NoteState) {
     }
     setView();
   }
-  /** Double tap: fit the width; only right after a fit, with the view not moved since, back to the view before it. */
-  function toggleFit(y: number) {
+  /** Fit width (More menu): fits the width; only right after a fit, with the view not moved since, back to the view before it. */
+  function toggleFit(y = (H + host.topInset) / 2) {
     const still = fitView && Math.abs(fitView.oy - oy) < 2 && Math.abs(fitView.s - s) < 1e-6 && Math.abs(fitView.ox - ox) < 2;
     if (isFit() && beforeFit && still) { ({ s, ox, oy } = beforeFit); beforeFit = null; fitView = null; setView(); }
     else fitWidth(y);
@@ -1206,7 +1196,7 @@ export function createInk(host: InkHost, state: NoteState) {
     request();
   }
   function destroy() {
-    destroyed = true; holdStop();
+    destroyed = true;
     window.removeEventListener('resize', resize);
     window.visualViewport?.removeEventListener('resize', resize);
     c.remove(); ov.remove(); label?.remove();
@@ -1255,6 +1245,7 @@ export function createInk(host: InkHost, state: NoteState) {
     /** Index of the page at the middle of the view (A4 notes). */
     pageInView: () => layout ? Math.min(layout.count - 1, layout.pageAt(toDoc(W / 2, (H + host.topInset) / 2)[1])) : -1,
     fitWidth: () => fitWidth(),
+    toggleFit: () => toggleFit(),
     resetView,
     /** For tests; reading resets the slowest frame time. */
     debug: () => ({ frameMax: (() => { const f = frameMax; frameMax = 0; return f; })(), strokes: strokes.size, remote: remote.size,

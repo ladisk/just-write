@@ -714,8 +714,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     pdfPage: () => Promise.resolve(null),
     topInset: bar.getBoundingClientRect().bottom,   // includes the iPad status bar area
     ended: () => palette?.strokeEnd(),
-    // hold mode: a finger held still opens the palette ring under it
-    onHold: (x, y, touch) => { if (!palSet.on || palSet.mode !== 'hold' || !palette) return false; palette.openAt(x, y, touch); return true; },
+    // a double tap (or double click) brings the palette there (a finger that draws never gets here)
+    onDoubleTap: (x, y) => { if (!palSet.on || !palette) return false; palette.openAt(x, y); return true; },
     fingerDraws, penSeen: sawPen,
   }, state);
   sync.open(noteId, () => state.have());
