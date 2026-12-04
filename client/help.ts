@@ -16,6 +16,7 @@ const TOOLS: [string, string, string][] = [
   ['hand', 'Draw with finger', 'On phones: when pressed, one finger draws and two fingers move the page. On every screen it is also in More > Settings.'],
   ['more', 'More', 'Add (paste, image, pin area, pages), View (fit width, reset, locks, follow), page style, PDF export, and Settings (finger, palette, dim, pens, help, version).'],
   ['palette', 'Floating palette', 'Your tools in a circle. A round button you can drag; tap it to open the circle. Double tap the page to bring it there. More > Settings > Palette chooses what is in it: pens, shapes, laser, undo, redo, image, pin, paste, follow, finger, add page and colour. Hold an item to see its name.'],
+  ['palette', 'Side bar', 'Tools in a slim column on the screen edge away from your writing hand, for the thumb of the free hand: one tap picks. Side bar: More > Settings > Palette > Style. Left is for right-handed writers (Side: Left or Right). Drag the grip at the top to move it; the tab at the bottom hides it to a thin handle.'],
   ['follow', 'Follow', 'Shows what the screen that moved last shows, for example the iPad on a projector.'],
 ];
 
@@ -30,7 +31,7 @@ const GESTURES: [string, string][] = [
   ['Two fingers', 'Move the page, and pinch to zoom.'],
   ['Tap with two fingers', 'Undo.'],
   ['Tap with three fingers', 'Redo.'],
-  ['Double tap the page', 'Brings the palette there (when it is on); with the mouse, a double click. Not with a pen, and not while "Draw with finger" is on (then it is two dots; drag the button instead).'],
+  ['Double tap the page', 'Brings the floating palette there (when it is on in the Floating style; the side bar ignores it); with the mouse, a double click. Not with a pen, and not while "Draw with finger" is on (then it is two dots; drag the button instead).'],
   ['Fit width', 'In the More menu, under View. Fits the page to the screen width; tap it again to go back.'],
   ['Delete or Backspace key', 'Deletes the selection (strokes and images).'],
   ['Hold a button', 'Shows the name of the button.'],

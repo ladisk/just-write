@@ -62,12 +62,12 @@ export function bgMenu(anchor: Element, c: LookCtx, top?: (redraw: () => void) =
   draw();
 }
 
-// ---------- floating palette settings ----------
+// ---------- palette settings ----------
 
 export function paletteMenu(anchor: Element, c: PaletteCtx) {
   const m = popMenu(anchor, [], { stay: true, cls: 'bgmenu palmenu' });
   const draw = () => {
-    const st = c.palette(), ids = c.paletteIds(), off = !st.on;
+    const st = c.palette(), ids = c.paletteIds(), off = !st.on, side = st.style === 'side';
     const set = (change: Partial<PaletteSettings>) => { c.setPalette(change); draw(); };
     const pick = (id: string) => {
       const all = c.paletteChoices().map(x => x.id);
@@ -75,10 +75,20 @@ export function paletteMenu(anchor: Element, c: PaletteCtx) {
       if (next.length) set({ tools: next });
     };
     m.replaceChildren(
-      h('div', { class: 'menu-head' }, 'Floating palette'),
-      toggle('Floating palette', st.on, () => set({ on: !st.on })),
-      h('div', { class: 'menu-head' }, 'Double tap the page to bring it there.'),
-      toggle('Keep open after picking', st.keep, () => set({ keep: !st.keep })),
+      h('div', { class: 'menu-head' }, 'Palette'),
+      toggle(side ? 'Side bar' : 'Floating palette', st.on, () => set({ on: !st.on })),
+      h('div', { class: 'menu-head' }, 'Style'),
+      h('div', { class: 'row kinds', 'data-testid': 'pal-style' }, ...(['float', 'side'] as const).map(k =>
+        h('button', { class: k === st.style ? 'on' : '', 'aria-pressed': String(k === st.style), onclick: () => set({ style: k }) }, k === 'float' ? 'Floating' : 'Side bar'))),
+      ...(side ? [
+        h('div', { class: 'menu-head' }, 'Side'),
+        h('div', { class: 'row kinds', 'data-testid': 'pal-side' }, ...(['left', 'right'] as const).map(k =>
+          h('button', { class: k === st.side ? 'on' : '', 'aria-pressed': String(k === st.side), onclick: () => set({ side: k }) }, k === 'left' ? 'Left' : 'Right'))),
+        h('div', { class: 'menu-head' }, 'Tap a tool on the bar. Drag the grip to move it; the tab hides it. Left is for right-handed writers.'),
+      ] : [
+        h('div', { class: 'menu-head' }, 'Double tap the page to bring it there.'),
+        toggle('Keep open after picking', st.keep, () => set({ keep: !st.keep })),
+      ]),
       h('div', { class: 'menu-head' }, 'Tools in the palette'),
       h('div', { class: 'row paltools' }, ...c.paletteChoices().map(it =>
         h('button', { class: ids.includes(it.id) ? 'on' : '', 'aria-pressed': String(ids.includes(it.id)), 'aria-label': 'In palette: ' + it.label,
