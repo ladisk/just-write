@@ -269,6 +269,9 @@ Pinned areas are per device too, never synced or sent live: localStorage `jw-pin
 `{<note>: [{id, x0, y0, x1, y1, pg?, dy?, wx, wy, ww, collapsed?}, ...]}` (the area in doc
 coordinates; on A4 notes also its page and offset from the page top, so it follows the page; the
 window position and width in CSS px).
+The floating palette is per device: localStorage `jw-palette` holds `{on, keep, follow, radius,
+hand: "left"|"right", tools: ["pen:<preset id>", "shape", "lasso", "eraser", ...]}` and
+`jw-palette-pos` its place `{landscape: {x, y}, portrait: {x, y}}` in CSS px.
 Other per-device settings in localStorage: `jw-shape` (the last used shape: `line`, `arrow`, `rect`,
 `ellipse`), `jw-follow` and `jw-dim` (`on`/`off`; Follow, and whether a follower dims what lies
 outside the followed view; both on by default), `jw-zoom-lock` and `jw-pan-lock`.

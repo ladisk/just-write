@@ -49,11 +49,19 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   startup bundle, and on what live sharing sends. Heavy parts load only when first
   used. A feature that makes these noticeably worse is left out or changed.
 
+## Floating palette (done)
+
+- Option, off by default (More > "Palette..."). A round button with the current tool; the
+  tools you pick (pen and highlighter presets, shape, lasso, eraser) open around it in a
+  full circle. It stays open after a pick unless "Keep open" is switched off. The top bar
+  keeps all tools. Drag the button to move it; the place is kept per device and per
+  screen orientation.
+- "Follow my hand" (off by default): the palette stays put while you write within its
+  circle of influence (default 220 px) and glides beside the hand only when a stroke ends
+  outside it. The left/right hand setting only sets the side it parks on (away from the
+  writing hand).
+- Taps on the palette never draw.
+
 ## Later
 
 - Android, handwriting search, typed text boxes, ruler, partial eraser, pressure.
-- Floating palette (option, off by default): a round button with the current tool; the
-  tools you pick (pens, shapes, lasso, eraser) open around it in a half or full circle
-  and can stay open. The top bar keeps all tools. A switch makes it follow the hand:
-  it stays put while you write within a circle around it and glides to the hand only
-  when a stroke ends outside that circle. Mock-up: mockups/palette-options.html.

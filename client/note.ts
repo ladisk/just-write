@@ -11,6 +11,17 @@ import { nextId, raiseCounter, type Sync } from './sync.ts';
 import { actionBox, alertBox, ask, h, icon, menuClosedBy, optionBox, popMenu, setDot, statusDot } from './ui.ts';
 import type { MenuCtx } from './note-menu.ts';
 import type { Pins } from './pins.ts';
+import type { Palette, PaletteItem, PaletteSettings } from './palette.ts';
+
+const PALETTE = 'jw-palette';
+/** Palette settings of this device; off by default (palette.ts is loaded only when on). */
+function paletteSettings(): PaletteSettings {
+  let v: any = {};
+  try { v = JSON.parse(localStorage.getItem(PALETTE) ?? '{}') ?? {}; } catch { /* defaults */ }
+  return { on: v.on === true, keep: v.keep !== false, follow: v.follow === true,
+    radius: typeof v.radius === 'number' ? Math.min(400, Math.max(80, v.radius)) : 220,
+    hand: v.hand === 'left' ? 'left' : 'right', tools: Array.isArray(v.tools) ? v.tools.filter((t: unknown) => typeof t === 'string') : [] };
+}
 
 /** Whether a note has pinned areas on this device (pins.ts is loaded only then). */
 function hasPins(note: string) {
@@ -396,6 +407,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     for (const b of strip.querySelectorAll<HTMLElement>('.pen'))
       b.classList.toggle('on', b.dataset.preset === activeId && b.dataset.tool === toolKind);
     shapeBtn.replaceChildren(icon(shapeKind));
+    palette?.refresh();
   };
   // Shapes: a tap picks the last used shape; a long press, or a tap while a shape is the tool,
   // opens the menu of shapes. A long press does not also count as a tap.
@@ -461,7 +473,51 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     ink.select([]);
   }
 
+  // ---------- floating palette (palette.ts, loaded only while it is on) ----------
+  let palette: Palette | null = null, paletteP: Promise<void> | null = null;
+  let palSet = paletteSettings();
+  /** Tools the palette can hold: the pens, then shape, lasso and eraser. */
+  function paletteChoices(): PaletteItem[] {
+    const isShape = (SHAPES as string[]).includes(toolKind);
+    return [
+      ...presets.map(p => ({ id: 'pen:' + p.id, label: pens.label(p), icon: pens.penIcon(p),
+        active: activeId === p.id && toolKind === p.tool, pick: () => usePreset(p) })),
+      { id: 'shape', label: SHAPE_NAMES[shapeKind], icon: icon(shapeKind), active: isShape, pick: () => setTool(shapeKind) },
+      { id: 'lasso', label: 'Lasso', icon: icon('lasso'), active: toolKind === 'lasso', pick: () => setTool('lasso') },
+      { id: 'eraser', label: 'Stroke eraser', icon: icon('eraser'), active: toolKind === 'eraser', pick: () => setTool('eraser') },
+    ];
+  }
+  /** The ids in the palette: the chosen ones that still exist, or by default all of them. */
+  const paletteIds = () => {
+    const all = paletteChoices().map(c => c.id), chosen = palSet.tools.filter(t => all.includes(t));
+    return palSet.tools.length ? chosen : all;
+  };
+  function currentIcon(): Node {
+    if (toolKind === 'pen' || toolKind === 'hl') return pens.penIcon(preset());
+    if ((SHAPES as string[]).includes(toolKind)) return icon(shapeKind);
+    return icon(toolKind);
+  }
+  function setPalette(change: Partial<PaletteSettings>) {
+    palSet = { ...palSet, ...change };
+    localStorage.setItem(PALETTE, JSON.stringify(palSet));
+    applyPalette();
+  }
+  function applyPalette() {
+    if (!palSet.on) { palette?.destroy(); palette = null; paletteP = null; return; }
+    if (palette) { palette.refresh(); return; }
+    paletteP ??= import('./palette.ts').then(m => {
+      if (destroyed || !palSet.on || palette) return;
+      palette = m.initPalette({
+        settings: () => ({ ...palSet, tools: paletteIds() }),
+        items: () => { const ids = paletteIds(); return paletteChoices().filter(c => ids.includes(c.id)); },
+        current: currentIcon,
+        topInset: bar.getBoundingClientRect().bottom,
+      });
+    });
+  }
+
   const menuCtx: MenuCtx = {
+    palette: () => palSet, setPalette, paletteChoices, paletteIds,
     state, ink: () => ink, meta: () => meta, whiteboard: noteId === WHITEBOARD, pinArea, pickImage,
     newOp, addItems, did, didAll, setLook, exportPdf,
     title: () => title, rename, paste, canPaste: () => !!clip.get(),
@@ -621,9 +677,11 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     image: asset => assets.fetchAsset(noteId, asset, () => !destroyed).then(row => row ? assets.decode(row) : null),
     pdfPage: () => Promise.resolve(null),
     topInset: bar.getBoundingClientRect().bottom,   // includes the iPad status bar area
+    ended: (x, y) => palette?.strokeEnd(x, y),
   }, state);
   sync.open(noteId, () => state.have());
   if (hasPins(noteId)) pins();
+  if (palSet.on) applyPalette();
   console.debug(`note ${noteId}: ${state.visible().length} strokes in ${(performance.now() - t0).toFixed(0)} ms`);
 
   (window as any).__jw = {
@@ -631,6 +689,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     visibleIds: () => state.visible().map(e => e.id),
     status: () => sync.currentStatus,
     pins: () => pinsApi?.debug() ?? [],
+    palette: () => palette?.debug() ?? null,
   };
 
   return {
@@ -649,7 +708,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
-    destroy() { destroyed = true; document.removeEventListener('paste', onPaste); pinsApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    destroy() { destroyed = true; palette?.destroy(); document.removeEventListener('paste', onPaste); pinsApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 

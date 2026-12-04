@@ -1,0 +1,151 @@
+// Floating palette (an option, off by default): a round button showing the current tool; a tap
+// opens the chosen tools in a full circle around it. Drag the button to move it (the place is kept
+// per device and per screen orientation). With "follow my hand", it glides beside the hand when a
+// stroke ends outside its circle of influence, on the side away from the writing hand. The top bar
+// keeps all tools; the palette holds copies. Loaded only while the palette is switched on.
+// A solid panel: no opacity or blending over the ink. Taps on it never draw (it lies above the
+// ink canvas and takes its own pointer events).
+
+import { h } from './ui.ts';
+
+export interface PaletteSettings {
+  on: boolean;
+  keep: boolean;
+  follow: boolean;
+  /** Circle of influence, CSS px. */
+  radius: number;
+  hand: 'left' | 'right';
+  /** Tools in the palette: "pen:<preset id>", "shape", "lasso", "eraser". */
+  tools: string[];
+}
+export interface PaletteItem { id: string; label: string; icon: Node; active: boolean; pick(): void }
+export interface PaletteHost {
+  settings(): PaletteSettings;
+  items(): PaletteItem[];
+  /** Icon of the current tool. */
+  current(): Node;
+  topInset: number;
+}
+
+const POS = 'jw-palette-pos', HUB = 52, ITEM = 44, GLIDE_MS = 900;
+const orient = () => innerWidth > innerHeight ? 'landscape' : 'portrait';
+
+const CSS = `
+.palette { position: fixed; z-index: 4; width: 0; height: 0; touch-action: none; }
+.palette.glide { transition: left ${GLIDE_MS}ms ease-in-out, top ${GLIDE_MS}ms ease-in-out; }
+.palette button { position: absolute; border-radius: 50%; border: 1px solid #c9ccd2; background: #f4f5f7;
+  box-shadow: 0 3px 10px #0003; display: flex; align-items: center; justify-content: center; padding: 0;
+  color: #1d2026; touch-action: none; }
+.palette .hub { width: ${HUB}px; height: ${HUB}px; left: ${-HUB / 2}px; top: ${-HUB / 2}px; z-index: 2; cursor: grab; }
+.palette .hub.open { box-shadow: 0 0 0 2px #1a56db, 0 3px 10px #0003; }
+.palette .it { width: ${ITEM}px; height: ${ITEM}px; }
+.palette .it.on { background: #dfe7fb; box-shadow: inset 0 0 0 2px #1a56db, 0 3px 10px #0003; }
+.palette .it svg, .palette .hub svg { width: 24px; height: 24px; }
+`;
+
+export function initPalette(host: PaletteHost) {
+  if (!document.getElementById('palette-css')) document.head.append(h('style', { id: 'palette-css' }, CSS));
+  const el = h('div', { class: 'palette floating', 'data-testid': 'palette' });
+  const hub = h('button', { class: 'hub', 'aria-label': 'Palette', 'aria-expanded': 'false', 'data-testid': 'palette-hub' });
+  el.append(hub);
+  document.body.append(el);
+  let open = false, x = 0, y = 0, glideTimer = 0, moves = 0;
+
+  /** Radius of the ring of tools: far enough that the buttons do not touch. */
+  const ringR = (n: number) => Math.max(HUB / 2 + ITEM / 2 + 10, (n * (ITEM + 8)) / (2 * Math.PI));
+  /** Keeps the button (and the open ring) on the screen, below the toolbar. */
+  function clamp() {
+    const m = ringR(host.settings().tools.length) + ITEM / 2 + 6;
+    x = Math.min(Math.max(x, m), innerWidth - m);
+    y = Math.min(Math.max(y, host.topInset + m), innerHeight - m);
+  }
+  function place() { clamp(); el.style.left = x + 'px'; el.style.top = y + 'px'; }
+  function loadPos() {
+    let all: any = {};
+    try { all = JSON.parse(localStorage.getItem(POS) ?? '{}') ?? {}; } catch { /* default */ }
+    const p = all[orient()];
+    if (p && typeof p.x === 'number' && typeof p.y === 'number') { x = p.x; y = p.y; }
+    else { x = host.settings().hand === 'left' ? innerWidth - 90 : 90; y = innerHeight / 2; }
+    place();
+  }
+  function savePos() {
+    let all: any = {};
+    try { all = JSON.parse(localStorage.getItem(POS) ?? '{}') ?? {}; } catch { /* new */ }
+    all[orient()] = { x: Math.round(x), y: Math.round(y) };
+    localStorage.setItem(POS, JSON.stringify(all));
+  }
+
+  function build() {
+    for (const b of el.querySelectorAll('.it')) b.remove();
+    hub.replaceChildren(host.current());
+    hub.classList.toggle('open', open);
+    hub.setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    const items = host.items(), n = items.length, r = ringR(n);
+    items.forEach((it, i) => {
+      const a = (-90 + 360 * i / n) * Math.PI / 180;
+      const b = h('button', { class: 'it' + (it.active ? ' on' : ''), 'aria-label': 'Palette: ' + it.label, title: it.label, 'data-pal': it.id }, it.icon);
+      b.style.left = Math.round(Math.cos(a) * r - ITEM / 2) + 'px';
+      b.style.top = Math.round(Math.sin(a) * r - ITEM / 2) + 'px';
+      b.addEventListener('pointerdown', e => e.stopPropagation());
+      b.addEventListener('click', () => {
+        it.pick();
+        if (!host.settings().keep) open = false;
+        build();
+      });
+      el.append(b);
+    });
+  }
+
+  // the button: a tap opens or closes the ring; a drag moves the palette
+  hub.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    try { hub.setPointerCapture(e.pointerId); } catch { /* gone */ }
+    const id = e.pointerId, sx = e.clientX, sy = e.clientY, ox = x, oy = y;
+    let moved = false;
+    el.classList.remove('glide');
+    const mv = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 8) moved = true;
+      if (moved) { x = ox + ev.clientX - sx; y = oy + ev.clientY - sy; place(); }
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== id) return;
+      hub.removeEventListener('pointermove', mv); hub.removeEventListener('pointerup', up); hub.removeEventListener('pointercancel', up);
+      if (moved) savePos();
+      else if (ev.type === 'pointerup') { open = !open; build(); place(); }
+    };
+    hub.addEventListener('pointermove', mv); hub.addEventListener('pointerup', up); hub.addEventListener('pointercancel', up);
+  });
+
+  const onResize = () => { el.classList.remove('glide'); loadPos(); };
+  addEventListener('resize', onResize);
+  loadPos();
+  build();
+
+  return {
+    /** The tool or the settings changed. */
+    refresh() { build(); place(); },
+    /**
+     * A stroke ended at screen point (sx, sy): with "follow my hand", the palette glides beside it
+     * when it lies outside the circle of influence; inside it stays put.
+     */
+    strokeEnd(sx: number, sy: number) {
+      const st = host.settings();
+      if (!st.on) return;
+      if (open && !st.keep) { open = false; build(); }
+      if (!st.follow || Math.hypot(sx - x, sy - y) <= st.radius) return;
+      const side = st.hand === 'right' ? -1 : 1;   // away from the writing hand
+      x = sx + side * 110; y = sy - 40;
+      el.classList.add('glide');
+      place(); savePos(); moves++;
+      clearTimeout(glideTimer);
+      glideTimer = window.setTimeout(() => el.classList.remove('glide'), GLIDE_MS + 50);
+    },
+    destroy() { removeEventListener('resize', onResize); clearTimeout(glideTimer); el.remove(); },
+    /** For tests. */
+    debug: () => ({ open, x, y, moves }),
+  };
+}
+
+export type Palette = ReturnType<typeof initPalette>;

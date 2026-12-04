@@ -53,6 +53,8 @@ export interface InkHost {
   pdfPage(bg: PageBg, scale: number): Promise<CanvasImageSource | null>;
   /** Height of the toolbar over the top of the canvas, in CSS px. */
   topInset: number;
+  /** A pen, highlighter or shape stroke ended at screen point (x, y), CSS px (the floating palette). */
+  ended?(x: number, y: number): void;
 }
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -406,6 +408,7 @@ export function createInk(host: InkHost, state: NoteState) {
   let penId: number | null = null, penUpAt = 0;
   let cur: number[] | null = null, curId: string | null = null, curInk: Omit<Line, 'p'> = { tool: 'pen', color: '#111111', w: PEN_WIDTH };
   let curLen = 0;   // length of the live stroke so far: the dash phase of its next segments
+  let endX = 0, endY = 0;   // screen point of the pen now (where a stroke ends)
   let erasing: number[] | null = null, erased: string[] = [];
   function viewTransform(g: CanvasRenderingContext2D) { g.setTransform(s * dpr, 0, 0, s * dpr, ox * dpr, oy * dpr); }
   /** Draws the points of r from point index `from`; `phase` is the dash phase there (the length before it). */
@@ -469,6 +472,7 @@ export function createInk(host: InkHost, state: NoteState) {
     penId = e.pointerId; capture(e.pointerId);
     momentum = null; touches.clear(); gesture = null;
     const q = toDoc(e.clientX, e.clientY);
+    endX = e.clientX; endY = e.clientY;
     if (pick) { pick.a = q; pick.b = q; request(); return; }
     // the tool stays as it is: the next stroke with the tip uses it again
     if (tool.kind === 'eraser' || isEraserEnd(e)) { erasing = q; erased = []; eraseAt(erasing); return; }
@@ -496,6 +500,7 @@ export function createInk(host: InkHost, state: NoteState) {
     if (lasso || drag || grab) { lassoMove(coalesced(e).map(ce => toDoc(ce.clientX, ce.clientY))); return; }
     if (laserId) { for (const ce of coalesced(e)) laserAdd(toDoc(ce.clientX, ce.clientY), false); return; }
     if (shape) {
+      endX = e.clientX; endY = e.clientY;
       const [x, y] = toDoc(e.clientX, e.clientY);
       shape.p = shapePoints(shape.kind, shape.a[0], shape.a[1], x, y);
       const { id, kind: _k, a: _a, p, ...ink } = shape;
@@ -504,6 +509,7 @@ export function createInk(host: InkHost, state: NoteState) {
       return;
     }
     if (!cur) return;
+    endX = e.clientX; endY = e.clientY;
     const from = cur.length - 2;
     for (const ce of coalesced(e)) { const [x, y] = toDoc(ce.clientX, ce.clientY); cur.push(x, y); }
     drawLive(from);
@@ -530,6 +536,7 @@ export function createInk(host: InkHost, state: NoteState) {
       const sh = shape; shape = null; request();
       host.live({ t: 'e', id: sh.id });
       if (sh.p.length > 2) host.commit(sh.id, { tool: sh.tool, color: sh.color, w: sh.w, p: roundPts(sh.p), ...(sh.dash && { dash: sh.dash, ...(sh.gap !== undefined && { gap: sh.gap }) }) });
+      host.ended?.(endX, endY);
       return;
     }
     if (!cur) return;
@@ -538,6 +545,7 @@ export function createInk(host: InkHost, state: NoteState) {
     if (curInk.tool === 'hl') { clearOverlay = true; request(); }
     cur = null; curId = null;
     host.commit(id, stroke);   // comes back through apply(), which adds it to the tiles
+    host.ended?.(endX, endY);
   }
 
   // ---------- picking a rectangle (pin an area) ----------

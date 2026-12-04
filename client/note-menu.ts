@@ -9,6 +9,7 @@ import {
 import type { NoteState } from '../shared/state.ts';
 import type { Ink } from './ink.ts';
 import type { Action } from './note.ts';
+import type { PaletteItem, PaletteSettings } from './palette.ts';
 import { h, icon, popMenu } from './ui.ts';
 import { versionRow } from './update.ts';
 
@@ -21,6 +22,10 @@ export interface MenuCtx {
   whiteboard: boolean;
   /** "Pin area": drag a rectangle; it is shown in a floating window. */
   pinArea(): void;
+  palette(): PaletteSettings;
+  setPalette(change: Partial<PaletteSettings>): void;
+  paletteChoices(): PaletteItem[];
+  paletteIds(): string[];
   /** "Insert image": opens the file picker. */
   pickImage(): void;
   newOp(build: (id: string) => Op): string | null;
@@ -132,6 +137,41 @@ function bgMenu(anchor: Element, c: MenuCtx) {
   draw();
 }
 
+// ---------- floating palette settings ----------
+
+function paletteMenu(anchor: Element, c: MenuCtx) {
+  const m = popMenu(anchor, [], { stay: true, cls: 'bgmenu palmenu' });
+  const draw = () => {
+    const st = c.palette(), ids = c.paletteIds(), off = !st.on;
+    const set = (change: Partial<PaletteSettings>) => { c.setPalette(change); draw(); };
+    const pick = (id: string) => {
+      const all = c.paletteChoices().map(x => x.id);
+      const next = ids.includes(id) ? ids.filter(x => x !== id) : all.filter(x => x === id || ids.includes(x));
+      if (next.length) set({ tools: next });
+    };
+    m.replaceChildren(
+      h('div', { class: 'menu-head' }, 'Floating palette'),
+      toggle('Floating palette', st.on, () => set({ on: !st.on })),
+      toggle('Keep open after picking', st.keep, () => set({ keep: !st.keep })),
+      h('div', { class: 'menu-head' }, 'Tools in the palette'),
+      h('div', { class: 'row paltools' }, ...c.paletteChoices().map(it =>
+        h('button', { class: ids.includes(it.id) ? 'on' : '', 'aria-pressed': String(ids.includes(it.id)), 'aria-label': 'In palette: ' + it.label,
+          title: it.label, onclick: () => pick(it.id) }, it.icon))),
+      h('hr'),
+      toggle('Follow my hand', st.follow, () => set({ follow: !st.follow })),
+      h('div', { class: 'stepper' + (st.follow ? '' : ' off') }, h('span', { class: 'st-label' }, 'Circle of influence'),
+        h('button', { 'aria-label': 'Circle smaller', disabled: !st.follow, onclick: () => set({ radius: Math.max(80, st.radius - 20) }) }, '−'),
+        h('span', { class: 'st-value', 'data-testid': 'pal-radius' }, `${st.radius} px`),
+        h('button', { 'aria-label': 'Circle larger', disabled: !st.follow, onclick: () => set({ radius: Math.min(400, st.radius + 20) }) }, '+')),
+      h('div', { class: 'row kinds' }, ...(['left', 'right'] as const).map(k =>
+        h('button', { class: st.hand === k ? 'on' : '', 'aria-pressed': String(st.hand === k), onclick: () => set({ hand: k }) },
+          k === 'left' ? 'Left hand' : 'Right hand'))),
+    );
+    m.classList.toggle('pal-off', off);
+  };
+  draw();
+}
+
 // ---------- the menu ----------
 
 export function openMore(anchor: Element, c: MenuCtx) {
@@ -158,6 +198,7 @@ export function openMore(anchor: Element, c: MenuCtx) {
     item('A4 pages', pages === 'a4', () => c.setLook({ pages: 'a4' })),
     item('Infinite canvas', pages === 'infinite', () => c.setLook({ pages: 'infinite' })),
     btn('Background…', () => bgMenu(anchor, c), {}, 'lined'),
+    btn('Palette…', () => paletteMenu(anchor, c), { 'data-testid': 'palette-menu' }, 'palette'),
     h('hr'),
     btn('Export PDF', () => c.exportPdf(), {}, 'pdf'),
     h('hr'),

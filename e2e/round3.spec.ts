@@ -253,3 +253,104 @@ test('insert an image: shown, moved with the lasso, kept after reload, on the ot
   await A.ctx.close();
   expect(errors).toEqual([]);
 });
+
+const pal = (p: Page) => jw(p, 'window.__jw.palette()') as Promise<{ open: boolean; x: number; y: number; moves: number } | null>;
+
+test('floating palette: off by default, loaded when on, picks tools, follows the hand outside its circle', async ({ browser }) => {
+  A = await device(browser, 'ipad');
+  const p = A.page;
+  const scripts: string[] = [];
+  p.on('request', r => { if (r.url().endsWith('.js')) scripts.push(r.url()); });
+  await p.goto(BASE + noteHash);
+  await expect.poll(() => visible(p)).toBeGreaterThan(0);
+  const n0 = await visible(p);
+  await expect(p.getByTestId('palette')).toHaveCount(0);
+  expect(scripts.some(u => /\/palette-[\w-]+\.js$/.test(u))).toBe(false);
+
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.getByTestId('palette-menu').click();
+  await p.getByRole('switch', { name: 'Floating palette' }).click();
+  await expect(p.getByTestId('palette')).toHaveCount(1);
+  expect(scripts.some(u => /\/palette-[\w-]+\.js$/.test(u))).toBe(true);
+  await p.getByRole('switch', { name: 'Follow my hand' }).click();
+  await expect(p.getByTestId('pal-radius')).toHaveText('220 px');
+  await p.getByTestId('status').click();   // closes the menu
+
+  // a tap on the button opens the ring; picking a tool keeps it open; nothing is drawn
+  const hub = p.getByTestId('palette-hub');
+  await hub.click();
+  expect((await pal(p))!.open).toBe(true);
+  await p.locator('.palette [data-pal="lasso"]').click();
+  await expect(p.getByRole('button', { name: 'Lasso', exact: true })).toHaveClass(/on/);
+  expect((await pal(p))!.open).toBe(true);
+  await p.screenshot({ path: `${SHOTS}/palette-open-1366x1024.png` });
+  const pen = p.locator('.palette .it').first();
+  await pen.click();
+  await expect(p.locator('.toolbar .pen.on')).toHaveCount(1);
+  expect(await visible(p)).toBe(n0);
+  await hub.click();
+  expect((await pal(p))!.open).toBe(false);
+
+  // drag the button: it moves and keeps the place
+  const b0 = (await hub.boundingBox())!;
+  await p.mouse.move(b0.x + 26, b0.y + 26); await p.mouse.down();
+  await p.mouse.move(b0.x + 326, b0.y + 126, { steps: 6 }); await p.mouse.up();
+  const at = (await pal(p))!;
+  expect(Math.round(at.x)).toBe(Math.round(b0.x + 26 + 300));
+  expect(await visible(p)).toBe(n0);
+  expect(JSON.parse(await p.evaluate(() => localStorage.getItem('jw-palette-pos')!)).landscape).toEqual({ x: Math.round(at.x), y: Math.round(at.y) });
+
+  // a stroke ending inside the circle of influence: the palette stays
+  await draw(p, at.x - 200, at.y + 20);   // ends about 100 px from the button
+  await expect.poll(() => visible(p)).toBe(n0 + 1);
+  expect((await pal(p))!.moves).toBe(0);
+  // outside: it glides beside the end of the stroke, away from the (right) hand
+  await draw(p, 900, 300);
+  await expect.poll(() => visible(p)).toBe(n0 + 2);
+  const after = (await pal(p))!;
+  expect(after.moves).toBe(1);
+  expect(after.x).toBeLessThan(996);   // left of the stroke end (996, ~300)
+  expect(Math.abs(after.y - 300)).toBeLessThan(80);
+  await p.waitForTimeout(1000);   // the glide
+  const end = (await hub.boundingBox())!;
+  expect(Math.abs(end.x + 26 - after.x)).toBeLessThan(2);
+
+  // switched off: gone
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.getByTestId('palette-menu').click();
+  await p.getByRole('switch', { name: 'Floating palette' }).click();
+  await expect(p.getByTestId('palette')).toHaveCount(0);
+  await p.getByTestId('status').click();
+  await A.ctx.close();
+  expect(errors).toEqual([]);
+});
+
+test('screens at 820x1180: pin, image selected, palette open, palette settings', async ({ browser }) => {
+  const P = await device(browser, 'ipad', { width: 820, height: 1180 });
+  const p = P.page;
+  await newNote(p);
+  for (let i = 0; i < 4; i++) await draw(p, 120, 300 + i * 30);
+  await p.getByRole('button', { name: 'More' }).click();
+  const chooser = p.waitForEvent('filechooser');
+  await p.getByRole('button', { name: 'Insert image' }).click();
+  await (await chooser).setFiles({ name: 'pic.png', mimeType: 'image/png', buffer: await png(800, 500, [40, 120, 200]) });
+  await expect.poll(() => jw(p, 'window.__jw.ink().images')).toBe(1);
+  await p.screenshot({ path: `${SHOTS}/image-selected-820x1180.png` });
+  await p.getByRole('button', { name: 'Deselect' }).click();
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.getByRole('button', { name: 'Pin area' }).click();
+  await p.mouse.move(100, 280); await p.mouse.down(); await p.mouse.move(260, 410, { steps: 4 }); await p.mouse.up();
+  await expect(p.getByTestId('pin')).toHaveCount(1);
+  await p.screenshot({ path: `${SHOTS}/pin-820x1180.png` });
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.getByTestId('palette-menu').click();
+  await p.getByRole('switch', { name: 'Floating palette' }).click();
+  const menu = (await p.locator('.palmenu').boundingBox())!;
+  expect(menu.x + menu.width).toBeLessThanOrEqual(820);
+  await p.screenshot({ path: `${SHOTS}/palette-settings-820x1180.png` });
+  await p.getByTestId('status').click();
+  await p.getByTestId('palette-hub').click();
+  await p.screenshot({ path: `${SHOTS}/palette-open-820x1180.png` });
+  await P.ctx.close();
+  expect(errors).toEqual([]);
+});
