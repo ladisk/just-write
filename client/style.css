@@ -156,10 +156,7 @@ ul.notes li.folder .title .ico { color: var(--muted); }
 .stepper .st-label { flex: 1; }
 .stepper .st-value { min-width: 56px; text-align: center; font-variant-numeric: tabular-nums; }
 .stepper button { width: 44px; justify-content: center !important; font-size: 20px; border: 1px solid var(--line) !important; }
-.stepper.off, .slide.off { color: var(--muted); }
-.slide { padding: 0 10px; }
-.slide .top { display: flex; justify-content: space-between; padding-top: 6px; }
-.slide input { width: 100%; height: 36px; margin: 0; }
+.stepper.off { color: var(--muted); }
 .stepper button:disabled { opacity: .35; }
 .menu button.small { font-size: 14px; color: var(--muted); }
 /* zoom level while pinching: a small label, in the page only while shown */

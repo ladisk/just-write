@@ -1,8 +1,7 @@
-// Floating palette (an option, off by default): a round button showing the current tool; a tap
-// opens the chosen tools in a full circle around it. Drag the button to move it (the place is kept
-// per device and per screen orientation). With "follow my hand", it glides next to the hand when a
-// stroke ends more than `radius` px from the button: to `dist` px from the stroke end, on the side
-// where it was (so it keeps its side of the hand). The top bar
+// Floating palette (an option, off by default): the chosen tools in a full circle around a centre
+// button showing the current tool. Two modes. Fixed: a round button that stays where you drag it
+// (kept per device and per screen orientation); a tap opens the ring. Hold a finger: no button; a
+// finger held still on the page opens the ring centred on it (the note calls openAt). The top bar
 // keeps all tools; the palette holds copies. Loaded only while the palette is switched on.
 // A solid panel: no opacity or blending over the ink. Taps on it never draw (it lies above the
 // ink canvas and takes its own pointer events).
@@ -13,12 +12,8 @@ import { h, menuClosedBy, popMenu } from './ui.ts';
 export interface PaletteSettings {
   on: boolean;
   keep: boolean;
-  follow: boolean;
-  /** With follow: how far (CSS px) a stroke may end from the button before the palette moves. */
-  radius: number;
-  /** With follow: how far from the end of the stroke the palette lands. */
-  dist: number;
-  hand: 'left' | 'right';
+  /** Where the palette is: a button that stays in place, or a ring opened by a held finger. */
+  mode: 'fixed' | 'hold';
   /** Tools and actions in the palette: "pen:<preset id>", "shape", "lasso", "eraser", and the optional ones (see device.ts). */
   tools: string[];
 }
@@ -35,7 +30,7 @@ export interface PaletteHost {
   longPressed?(): boolean;
 }
 
-const POS = 'jw-palette-pos', HUB = 52, ITEM = 44, GLIDE_MS = 300;
+const POS = 'jw-palette-pos', HUB = 52, ITEM = 44;
 const CELL = ITEM + 6;
 /** The rings for n items: one up to 13 items, else an inner and an outer ring (a full circle each). */
 function rings(n: number): { r: number; n: number }[] {
@@ -50,31 +45,27 @@ const orient = () => innerWidth > innerHeight ? 'landscape' : 'portrait';
 
 const CSS = `
 .palette { position: fixed; z-index: 4; width: 0; height: 0; touch-action: none; }
-.palette.glide { transition: left ${GLIDE_MS}ms ease-out, top ${GLIDE_MS}ms ease-out; }
+/* hold mode: no button until the ring is open */
+.palette.hold:not(.opened) .hub { display: none; }
+.palette.hold .hub { cursor: pointer; }
 .palette button { position: absolute; border-radius: 50%; border: 1px solid #c9ccd2; background: #f4f5f7;
   box-shadow: 0 3px 10px #0003; display: flex; align-items: center; justify-content: center; padding: 0;
   color: #1d2026; touch-action: none; }
 .palette .hub { width: ${HUB}px; height: ${HUB}px; left: ${-HUB / 2}px; top: ${-HUB / 2}px; z-index: 2; cursor: grab; }
 .palette .hub.open { box-shadow: 0 0 0 2px #1a56db, 0 3px 10px #0003; }
 .palette .it { width: ${ITEM}px; height: ${ITEM}px; }
-.palette .it.on { background: #dfe7fb; box-shadow: inset 0 0 0 2px #1a56db, 0 3px 10px #0003; }
+.palette .it.on, .palette .it.hot { background: #dfe7fb; box-shadow: inset 0 0 0 2px #1a56db, 0 3px 10px #0003; }
 .palette .it svg, .palette .hub svg { width: 24px; height: 24px; }
-/* the preview of the two follow circles: one box clipped to the screen, border-only circles */
-.pal-preview { position: fixed; z-index: 3; overflow: hidden; pointer-events: none; }
-.pal-preview .ring { position: absolute; border-radius: 50%; border: 2px dashed #1a56db; box-sizing: border-box; }
-.pal-preview .ring.d { border-color: #8fa9e8; }
-.pal-preview .ring span { position: absolute; transform: translate(-50%, -50%); background: #fff; color: #1a56db; border-radius: 8px;
-  padding: 1px 6px; font: 600 12px system-ui, sans-serif; white-space: nowrap; }
-.pal-preview .ring.d span { color: #5b73b8; }
 `;
 
 export function initPalette(host: PaletteHost) {
   if (!document.getElementById('palette-css')) document.head.append(h('style', { id: 'palette-css' }, CSS));
+  const slots: { b: HTMLElement; r: number; a: number; act(): void }[] = [];
   const el = h('div', { class: 'palette floating', 'data-testid': 'palette' });
   const hub = h('button', { class: 'hub', 'aria-label': 'Palette', 'aria-expanded': 'false', 'data-testid': 'palette-hub' });
   el.append(hub);
   document.body.append(el);
-  let open = false, x = 0, y = 0, glideTimer = 0, moves = 0, pv: HTMLElement | null = null, pvTimer = 0;
+  let open = false, x = 0, y = 0, mode = host.settings().mode;
 
   /** Distance from the centre to the outside of the open rings. */
   const extent = (n: number) => rings(n).at(-1)!.r + ITEM / 2 + 6;
@@ -90,7 +81,7 @@ export function initPalette(host: PaletteHost) {
     try { all = JSON.parse(localStorage.getItem(POS) ?? '{}') ?? {}; } catch { /* default */ }
     const p = all[orient()];
     if (p && typeof p.x === 'number' && typeof p.y === 'number') { x = p.x; y = p.y; }
-    else { x = host.settings().hand === 'left' ? innerWidth - 90 : 90; y = innerHeight / 2; }
+    else { x = 90; y = innerHeight / 2; }
     place();
   }
   function savePos() {
@@ -102,8 +93,10 @@ export function initPalette(host: PaletteHost) {
 
   function build() {
     for (const b of el.querySelectorAll('.it')) b.remove();
+    slots.length = 0;
     hub.replaceChildren(host.current());
     hub.classList.toggle('open', open);
+    el.classList.toggle('hold', mode === 'hold'); el.classList.toggle('opened', open);
     hub.setAttribute('aria-expanded', String(open));
     if (!open) return;
     const items = host.items(), rs = rings(items.length), at = items.map((_, i) => {
@@ -117,12 +110,14 @@ export function initPalette(host: PaletteHost) {
       b.style.left = Math.round(Math.cos(a) * r - ITEM / 2) + 'px';
       b.style.top = Math.round(Math.sin(a) * r - ITEM / 2) + 'px';
       b.addEventListener('pointerdown', e => e.stopPropagation());
-      b.addEventListener('click', () => {
+      const act = () => {
         if (it.id === 'color') { if (!menuClosedBy(b)) colors(b); return; }
         it.pick();
         if (!host.settings().keep) open = false;
         build();
-      });
+      };
+      b.addEventListener('click', act);
+      slots.push({ b, r, a, act });
       el.append(b);
     });
   }
@@ -160,81 +155,91 @@ export function initPalette(host: PaletteHost) {
     try { hub.setPointerCapture(e.pointerId); } catch { /* gone */ }
     const id = e.pointerId, sx = e.clientX, sy = e.clientY, ox = x, oy = y;
     let moved = false;
-    el.classList.remove('glide');
     const mv = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
       if (Math.hypot(ev.clientX - sx, ev.clientY - sy) > 8) moved = true;
-      if (moved) { x = ox + ev.clientX - sx; y = oy + ev.clientY - sy; place(); }
+      if (moved && mode === 'fixed') { x = ox + ev.clientX - sx; y = oy + ev.clientY - sy; place(); }
     };
     const up = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
       hub.removeEventListener('pointermove', mv); hub.removeEventListener('pointerup', up); hub.removeEventListener('pointercancel', up);
-      if (moved) savePos();
+      if (moved) { if (mode === 'fixed') savePos(); }
       else if (ev.type === 'pointerup' && !host.longPressed?.()) { open = !open; build(); place(); }
     };
     hub.addEventListener('pointermove', mv); hub.addEventListener('pointerup', up); hub.addEventListener('pointercancel', up);
   });
 
-  const onResize = () => { el.classList.remove('glide'); loadPos(); };
+  // hold mode: a tap on the page outside the ring or a stroke outside it closes the ring
+  const outside = (e: PointerEvent) => {
+    if (open && mode === 'hold' && !(e.target as Element).closest?.('.palette, .menu')) { open = false; build(); }
+  };
+  document.addEventListener('pointerdown', outside, true);
+  // hold and slide: the finger that opened the ring slides toward a tool and lifts to pick it. The
+  // item in the finger's direction (nearest angle on the nearest ring) is lit; under 30 px from the
+  // centre nothing is. The canvas has the finger captured, so the events are read on the document.
+  let slideOff: (() => void) | null = null;
+  function slide(fx: number, fy: number) {
+    slideOff?.();
+    let hot: typeof slots[number] | null = null, went = false;
+    const pick = (px: number, py: number) => {
+      const dx = px - x, dy = py - y, d = Math.hypot(dx, dy);
+      let best: typeof slots[number] | null = null;
+      if (d >= 30) {
+        const a = Math.atan2(dy, dx), rs = [...new Set(slots.map(t => t.r))];
+        const r = rs.reduce((m, v) => Math.abs(v - d) < Math.abs(m - d) ? v : m, rs[0]);
+        let bd = 9;
+        for (const t of slots) if (t.r === r) { const k = Math.abs(Math.atan2(Math.sin(t.a - a), Math.cos(t.a - a))); if (k < bd) { bd = k; best = t; } }
+      }
+      return best;
+    };
+    const mv = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return;
+      if (Math.hypot(e.clientX - fx, e.clientY - fy) > 10) went = true;
+      const t = went ? pick(e.clientX, e.clientY) : null;
+      if (t !== hot) { hot?.b.classList.remove('hot'); hot = t; hot?.b.classList.add('hot'); }
+    };
+    const end = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch' && e.type !== 'pointerdown') return;
+      const t = e.type === 'pointerup' ? hot : null;
+      off();
+      t?.act();
+    };
+    const off = () => {
+      hot?.b.classList.remove('hot');
+      document.removeEventListener('pointermove', mv, true); document.removeEventListener('pointerup', end, true);
+      document.removeEventListener('pointercancel', end, true); document.removeEventListener('pointerdown', end, true);
+      slideOff = null;
+    };
+    document.addEventListener('pointermove', mv, true); document.addEventListener('pointerup', end, true);
+    document.addEventListener('pointercancel', end, true); document.addEventListener('pointerdown', end, true);
+    slideOff = off;
+  }
+  const onResize = () => { if (mode === 'hold') { open = false; build(); } else loadPos(); };
   addEventListener('resize', onResize);
   loadPos();
   build();
 
   return {
     /** The tool or the settings changed. */
-    refresh() { build(); place(); },
-    /**
-     * A stroke ended at screen point (sx, sy). With "follow my hand", distances count from the
-     * palette's edge (its open ring), not its centre. It moves when the stroke ends more than
-     * `radius` from the edge, on or right next to the palette, or on the far side of it (the palette
-     * would then be on the writing hand's side). It lands `dist` from the stroke end, edge to hand,
-     * in the direction it was, but never on the writing hand's side.
-     */
-    strokeEnd(sx: number, sy: number) {
-      const st = host.settings();
-      if (!st.on) return;
-      if (open && !st.keep) { open = false; build(); }
-      if (!st.follow) return;
-      const E = extent(host.items().length), d = Math.hypot(sx - x, sy - y);
-      const handSide = st.hand === 'right' ? x > sx : x < sx;
-      if (d - E <= st.radius && d >= E + 20 && !handSide) return;
-      let ux = x - sx, uy = y - sy;
-      const n = Math.hypot(ux, uy);
-      if (n) { ux /= n; uy /= n; } else { ux = 0; uy = -1; }
-      // never on the writing hand's side: left of a right hand, right of a left hand
-      if (st.hand === 'right' ? ux > 0 : ux < 0) ux = -ux;
-      x = sx + ux * (st.dist + E); y = sy + uy * (st.dist + E);
-      el.classList.add('glide');
-      place(); savePos(); moves++;
-      clearTimeout(glideTimer);
-      glideTimer = window.setTimeout(() => el.classList.remove('glide'), GLIDE_MS + 50);
+    refresh() {
+      const m = host.settings().mode;
+      if (m !== mode) { mode = m; open = false; slideOff?.(); if (m === 'fixed') loadPos(); }
+      build(); place();
     },
-    /**
-     * Shows the two follow circles around the palette while a slider moves, and for 1.2 s after:
-     * the circle of influence and the distance from the hand, both counted from the palette's edge.
-     */
-    preview() {
-      const st = host.settings();
-      if (!st.on) return;
-      const E = extent(host.items().length), R = E + Math.max(st.radius, st.dist);
-      const l = Math.max(0, x - R), t = Math.max(0, y - R), r = Math.min(innerWidth, x + R), b = Math.min(innerHeight, y + R);
-      if (!pv) { pv = h('div', { class: 'pal-preview', 'data-testid': 'pal-preview' }); document.body.append(pv); }
-      const ring = (cls: string, v: number, a: number) => {
-        const c = h('div', { class: 'ring ' + cls, 'data-testid': 'pal-preview-' + (cls === 'r' ? 'radius' : 'dist') }, h('span', {}, v + ' px'));
-        const w = E + v;   // counted from the palette's edge
-        c.style.cssText = `width:${2 * w}px;height:${2 * w}px;left:${x - w - l}px;top:${y - w - t}px`;
-        const s = c.firstElementChild as HTMLElement, rad = a * Math.PI / 180;
-        s.style.left = w + w * Math.cos(rad) + 'px'; s.style.top = w + w * Math.sin(rad) + 'px';
-        return c;
-      };
-      pv.style.cssText = `left:${l}px;top:${t}px;width:${r - l}px;height:${b - t}px`;
-      pv.replaceChildren(ring('d', st.dist, 225), ring('r', st.radius, 45));
-      clearTimeout(pvTimer);
-      pvTimer = window.setTimeout(() => { pv?.remove(); pv = null; }, 1200);
+    /** Hold mode: opens the ring centred on screen point (px, py), kept inside the screen. */
+    openAt(px: number, py: number, touch = false) {
+      if (mode !== 'hold') return;
+      x = px; y = py; open = true; build(); place();
+      if (touch) slide(px, py);
     },
-    destroy() { removeEventListener('resize', onResize); clearTimeout(glideTimer); clearTimeout(pvTimer); pv?.remove(); el.remove(); },
+    /** A stroke ended: a ring left open by "keep open" off closes (fixed mode). */
+    strokeEnd() {
+      const st = host.settings();
+      if (st.on && open && !st.keep) { open = false; build(); }
+    },
+    destroy() { slideOff?.(); removeEventListener('resize', onResize); document.removeEventListener('pointerdown', outside, true); el.remove(); },
     /** For tests. */
-    debug: () => ({ open, x, y, moves, edge: extent(host.items().length) }),
+    debug: () => ({ open, x, y, edge: extent(host.items().length), mode }),
   };
 }
 

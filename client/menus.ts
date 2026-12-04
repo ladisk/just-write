@@ -62,6 +62,16 @@ export function bgMenu(anchor: Element, c: LookCtx) {
 
 // ---------- floating palette settings ----------
 
+/** The first time "Hold a finger" is chosen: a one-line tip (the style of the first-open tip). */
+function holdHint() {
+  if (localStorage.getItem('jw-hold-hint')) return;
+  localStorage.setItem('jw-hold-hint', '1');
+  const tip = h('div', { class: 'tip floating', role: 'status', 'data-testid': 'hold-hint' }, 'Hold a finger on the page to open the palette',
+    h('button', { 'aria-label': 'Close tip', onclick: () => tip.remove() }, icon('close')));
+  document.body.append(tip);
+  setTimeout(() => tip.remove(), 8000);
+}
+
 export function paletteMenu(anchor: Element, c: PaletteCtx) {
   const m = popMenu(anchor, [], { stay: true, cls: 'bgmenu palmenu' });
   const draw = () => {
@@ -72,28 +82,17 @@ export function paletteMenu(anchor: Element, c: PaletteCtx) {
       const next = ids.includes(id) ? ids.filter(x => x !== id) : all.filter(x => x === id || ids.includes(x));
       if (next.length) set({ tools: next });
     };
-    // a slider does not redraw the menu while it moves (that would end the drag)
-    const slider = (label: string, key: 'radius' | 'dist', min: number, max: number, id: string) => {
-      const val = h('span', { class: 'st-value', 'data-testid': id }, `${st[key]} px`);
-      const inp = h('input', { type: 'range', min, max, step: 10, value: st[key], 'aria-label': label, disabled: !st.follow }) as HTMLInputElement;
-      inp.addEventListener('input', () => { c.setPalette({ [key]: +inp.value }); val.textContent = `${inp.value} px`; });
-      return h('div', { class: 'slide' + (st.follow ? '' : ' off') }, h('div', { class: 'top' }, h('span', {}, label), val), inp);
-    };
     m.replaceChildren(
       h('div', { class: 'menu-head' }, 'Floating palette'),
       toggle('Floating palette', st.on, () => set({ on: !st.on })),
+      h('div', { class: 'menu-head' }, 'Where'),
+      h('div', { class: 'row kinds' }, ...([['fixed', 'Fixed'], ['hold', 'Hold a finger']] as const).map(([k, name]) =>
+        h('button', { class: st.mode === k ? 'on' : '', 'aria-pressed': String(st.mode === k), 'data-testid': 'pal-mode-' + k, onclick: () => { set({ mode: k }); if (k === 'hold') holdHint(); } }, name))),
       toggle('Keep open after picking', st.keep, () => set({ keep: !st.keep })),
       h('div', { class: 'menu-head' }, 'Tools in the palette'),
       h('div', { class: 'row paltools' }, ...c.paletteChoices().map(it =>
         h('button', { class: ids.includes(it.id) ? 'on' : '', 'aria-pressed': String(ids.includes(it.id)), 'aria-label': 'In palette: ' + it.label,
           title: it.label, onclick: () => pick(it.id) }, it.icon, it.label))),
-      h('hr'),
-      toggle('Follow my hand', st.follow, () => set({ follow: !st.follow })),
-      slider('Circle of influence', 'radius', 100, 600, 'pal-radius'),
-      slider('Distance from hand', 'dist', 80, 400, 'pal-dist'),
-      h('div', { class: 'row kinds' }, ...(['left', 'right'] as const).map(k =>
-        h('button', { class: st.hand === k ? 'on' : '', 'aria-pressed': String(st.hand === k), onclick: () => set({ hand: k }) },
-          k === 'left' ? 'Left-handed' : 'Right-handed'))),
     );
     m.classList.toggle('pal-off', off);
   };

@@ -521,7 +521,6 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     palSet = { ...palSet, ...change };
     dev.savePalette(palSet);
     applyPalette();
-    if ('radius' in change || 'dist' in change) palette?.preview();
   }
   function applyPalette() {
     if (!palSet.on) { palette?.destroy(); palette = null; paletteP = null; return; }
@@ -714,7 +713,9 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     image: asset => assets.fetchAsset(noteId, asset, () => !destroyed).then(row => row ? assets.decode(row) : null),
     pdfPage: () => Promise.resolve(null),
     topInset: bar.getBoundingClientRect().bottom,   // includes the iPad status bar area
-    ended: (x, y) => palette?.strokeEnd(x, y),
+    ended: () => palette?.strokeEnd(),
+    // hold mode: a finger held still opens the palette ring under it
+    onHold: (x, y, touch) => { if (!palSet.on || palSet.mode !== 'hold' || !palette) return false; palette.openAt(x, y, touch); return true; },
     fingerDraws, penSeen: sawPen,
   }, state);
   sync.open(noteId, () => state.have());
