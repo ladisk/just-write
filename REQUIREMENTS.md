@@ -15,6 +15,8 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
 - Write on the iPad or on the laptop.
 - The laptop/projector shows exactly the iPad's view (page, scroll, zoom),
   drawn from the strokes, not from video. Tested: feels live.
+- Pinned areas of the iPad show on the projector too, live, read-only, in the same place of
+  the view and with the same content. Nothing is sent while there are no pins.
 - Live sharing goes through the VPS; no device connects to the laptop.
 - Optional later: a native iPad helper that casts the screen over USB, for
   rooms without internet.

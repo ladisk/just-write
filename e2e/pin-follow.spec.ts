@@ -1,0 +1,107 @@
+// Pinned areas reach a follower: the iPad (Follow off) pins, the laptop (Follow on) sees the same
+// areas read-only at the matching place in its letterboxed copy of the iPad's view.
+import { expect, test, type Page } from '@playwright/test';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const PORT = 20000 + Math.floor(Math.random() * 20000);
+const BASE = `http://127.0.0.1:${PORT}/write/`;
+const SHOTS = 'test-results/screens';
+let dir: string, server: ChildProcess;
+const links: Record<string, string> = {};
+
+test.beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'jw-e2e-pf-'));
+  mkdirSync(SHOTS, { recursive: true });
+  for (const n of ['ipad', 'laptop'])
+    links[n] = execFileSync(process.execPath, ['scripts/key.ts', n], { env: { ...process.env, DATA_DIR: dir, PUBLIC_URL: BASE } }).toString().trim();
+  server = spawn(process.execPath, ['server/main.ts'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, BASE_PATH: '/write' } });
+  await new Promise<void>(res => server.stdout!.on('data', d => { if (String(d).includes('just-write on')) res(); }));
+});
+test.afterAll(() => { server?.kill(); rmSync(dir, { recursive: true, force: true }); });
+
+const jw = (p: Page, expr: string) => p.evaluate(`window.__jw ? (${expr}) : null`) as Promise<any>;
+
+test('a follower sees the presenter\'s pins read-only, at the same place, and they go away', async ({ browser }) => {
+  const mk = async (name: string, viewport: { width: number; height: number }, follow: 'on' | 'off') => {
+    const ctx = await browser.newContext({ viewport });
+    await ctx.addInitScript(f => localStorage.setItem('jw-follow', f), follow);
+    const page = await ctx.newPage();
+    await page.goto(links[name]);
+    await expect(page.getByTestId('status')).toHaveClass(/synced/);
+    return page;
+  };
+  const A = await mk('ipad', { width: 1366, height: 1024 }, 'off');
+  const B = await mk('laptop', { width: 1100, height: 700 }, 'on');
+  await A.getByRole('button', { name: '+ New note' }).click();
+  await expect(A).toHaveURL(/#n=/);
+  await B.goto(BASE + new URL(A.url()).hash);
+  await expect.poll(() => jw(B, 'window.__jw.ink().pages')).toBeGreaterThan(0);
+  for (const [x, y] of [[260, 280], [300, 330]]) {
+    await A.mouse.move(x, y); await A.mouse.down();
+    for (let i = 1; i <= 10; i++) await A.mouse.move(x + i * 9, y + Math.sin(i) * 12);
+    await A.mouse.up();
+  }
+  await A.mouse.wheel(0, 40);   // the iPad's view moves, so the laptop follows it
+  await expect.poll(async () => (await jw(B, 'window.__jw.ink()')).oy).toBeDefined();
+
+  await A.getByRole('button', { name: 'More' }).click();
+  await A.getByRole('button', { name: 'Pin area' }).click();
+  await A.mouse.move(240, 200); await A.mouse.down();
+  await A.mouse.move(460, 380, { steps: 5 }); await A.mouse.up();
+  await expect(A.getByTestId('pin')).toHaveCount(1);
+
+  const remote = () => jw(B, 'window.__jw.remotePins()') as Promise<{ id: string; area: number[]; rect: number[]; events: string; buttons: number }[]>;
+  await expect.poll(async () => (await remote()).length).toBe(1);
+  // the iPad never shows the laptop's pins (the laptop has none to send, and Follow is off)
+  expect(await jw(A, 'window.__jw.remotePins().length')).toBe(0);
+
+  // where it must be: the iPad's window as fractions of its view, in the laptop's letterboxed copy
+  const expected = async () => {
+    const cv = (await A.getByTestId('pin').locator('canvas').boundingBox())!;
+    const top = (await A.locator('header.toolbar').boundingBox())!.height, vh = 1024 - top;
+    const lt = (await B.locator('header.toolbar').boundingBox())!.height, lh = 700 - lt;
+    const w = Math.min(1100, lh * 1366 / vh), h = w * vh / 1366, x0 = (1100 - w) / 2, y0 = lt + (lh - h) / 2;
+    return [x0 + cv.x / 1366 * w, y0 + (cv.y - top) / vh * h, cv.width / 1366 * w, cv.width / 1366 * w * cv.height / cv.width];
+  };
+  const near = (a: number[], b: number[]) => a.forEach((v, i) => expect(Math.abs(v - b[i])).toBeLessThan(3));
+  let r = (await remote())[0];
+  near(r.rect, await expected());
+  expect(r.events).toBe('none');
+  expect(r.buttons).toBe(0);
+  near(r.area, (await jw(A, 'window.__jw.pins()'))[0].area);
+  await expect.poll(() => B.evaluate(() => {
+    const cv = document.querySelector('[data-testid=pin-remote] canvas') as HTMLCanvasElement;
+    const d = cv.getContext('2d')!.getImageData(0, 0, cv.width, cv.height).data;
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 128) return true;
+    return false;
+  })).toBe(true);   // the strokes of the area are drawn
+  await B.screenshot({ path: `${SHOTS}/pin-follow-laptop.png` });
+
+  // move it on the iPad: it moves on the laptop
+  const bb = (await A.getByTestId('pin').boundingBox())!;
+  await A.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await A.mouse.down();
+  await A.mouse.move(bb.x + bb.width / 2 - 250, bb.y + bb.height / 2 + 250, { steps: 6 }); await A.mouse.up();
+  await expect.poll(async () => (await remote())[0].rect[0]).not.toBeCloseTo(r.rect[0], 0);
+  await expect.poll(async () => { r = (await remote())[0]; const e = await expected(); return Math.max(...r.rect.map((v, i) => Math.abs(v - e[i]))); }).toBeLessThan(3);
+  await A.screenshot({ path: `${SHOTS}/pin-follow-ipad.png` });
+
+  // the laptop taking the lead removes them; the iPad's next move brings them back
+  await B.mouse.move(600, 400); await B.mouse.wheel(0, 40);
+  await expect.poll(async () => (await remote()).length).toBe(0);
+  await A.mouse.move(900, 600); await A.mouse.wheel(0, 40);
+  await expect.poll(async () => (await remote()).length).toBe(1);
+
+  // Follow off on the laptop removes them
+  await B.getByTestId('follow').click();
+  await expect.poll(async () => (await remote()).length).toBe(0);
+  await B.getByTestId('follow').click();
+  await A.mouse.move(900, 600); await A.mouse.wheel(0, 40);
+  await expect.poll(async () => (await remote()).length).toBe(1);
+
+  // closing the pin removes it on the laptop
+  await A.getByTestId('pin').getByRole('button', { name: 'Close pin' }).click();
+  await expect.poll(async () => (await remote()).length).toBe(0);
+});

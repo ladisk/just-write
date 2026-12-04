@@ -163,6 +163,11 @@ export interface NoteMeta {
   bgGap?: number;
   /** Line width (dot size / 2) of the background in pt; absent = a thin line (1 device px on screen, 0.5 pt in a PDF). */
   bgW?: number;
+  /** The user who owns the note; absent = "owner", the first user. */
+  owner?: string;
+  /** Sent by the server to a user who does not own the note: the share's mode, and the owner's name. */
+  access?: 'read' | 'write';
+  ownerName?: string;
 }
 
 /** Id of the one whiteboard note (an infinite canvas reached from the notes list). */
@@ -198,9 +203,21 @@ export type LiveMsg =
   | { t: 'e'; id: string }
   /** The stroke was dropped (a finger stroke that became a pinch): remove it now. */
   | { t: 'x'; id: string }
-  | { t: 'v'; x0: number; y0: number; w: number; h: number }
+  | { t: 'v'; x0: number; y0: number; w: number; h: number; d?: string }
   /** Laser pointer: points of one trail; `id` groups the points of one trail. */
-  | { t: 'l'; id: string; p: number[] };
+  | { t: 'l'; id: string; p: number[] }
+  /**
+   * The sender's pinned areas (all of them; an empty list removes them), shown read-only by a screen
+   * that follows the sender. The server adds `d`, the sender's device, to `v` and `n` messages.
+   */
+  | { t: 'n'; pins: LivePin[]; d?: string };
+
+/**
+ * A pinned area as shared: the area in page coordinates (x0..y1), and where its window shows on the
+ * sender's screen as fractions of the sender's viewport below the toolbar: left x, top y, width w
+ * (the height follows from the area's aspect). `c` = collapsed.
+ */
+export interface LivePin { id: string; x0: number; y0: number; x1: number; y1: number; x: number; y: number; w: number; c?: 1 }
 
 export type Have = Record<string, number>;
 

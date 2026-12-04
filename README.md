@@ -29,7 +29,7 @@ the laptop and other devices, with your own server for sync.
   offline and uploaded when online; moved, resized and rotated with the lasso.
 - **Pinned areas:** "Pin area" (More menu) or "Pin selection" shows part of the note live
   in a small floating window that stays while you scroll and write elsewhere. Drag it,
-  resize it, collapse it to a tab on the screen edge, jump to the area. Per device.
+  resize it, collapse it to a tab on the screen edge, jump to the area. Per device; a screen that follows yours (Follow on) shows them read-only in the same place.
 - **Palette (option):** More > Settings > Palette turns on a round button with the
   current tool; a tap opens the tools you chose in a circle around it (two rings when there
   are many). Besides the pens and tools it can hold laser, single shapes, undo, redo, image,

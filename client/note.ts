@@ -1,6 +1,6 @@
 // Note view: toolbar plus the ink view, wired to the note state, the local store and sync.
 
-import { WHITEBOARD, applyM, invM, round2, type Dash, type Img, type LiveMsg, type Matrix, type NoteMeta, type Op, type Stroke } from '../shared/ops.ts';
+import { WHITEBOARD, applyM, invM, round2, type Dash, type Img, type LiveMsg, type LivePin, type Matrix, type NoteMeta, type Op, type Stroke } from '../shared/ops.ts';
 import { NoteState } from '../shared/state.ts';
 import * as assets from './assets.ts';
 import * as clip from './clipboard.ts';
@@ -13,7 +13,7 @@ import { initPressNames } from './press-name.ts';
 import { nextId, raiseCounter, type Sync } from './sync.ts';
 import { alertBox, ask, h, icon, menuClosedBy, popMenu, setDot, statusDot } from './ui.ts';
 import type { MenuCtx } from './note-menu.ts';
-import type { Pins } from './pins.ts';
+import type { Pins, RemotePins } from './pins.ts';
 import type { PaletteHost, PaletteItem, PaletteSettings } from './palette.ts';
 
 /** Whether a note has pinned areas on this device (pins.ts is loaded only then). */
@@ -444,10 +444,24 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   // ---------- pinned areas (pins.ts, loaded on first use) ----------
   let pinsP: Promise<Pins> | null = null, pinsApi: Pins | null = null, destroyed = false;
   const pins = () => pinsP ??= import('./pins.ts').then(m => {
-    pinsApi = m.initPins({ note: noteId, ink, topInset: bar.getBoundingClientRect().bottom });
+    pinsApi = m.initPins({ note: noteId, ink, topInset: bar.getBoundingClientRect().bottom,
+      send: list => sync.live(noteId, { t: 'n', pins: list }) });
     if (destroyed) pinsApi.destroy();
     return pinsApi;
   });
+  // the pins of the screen being followed (read-only); the module loads when the first message comes
+  let remoteP: Promise<RemotePins> | null = null, remoteApi: RemotePins | null = null, remoteList: LivePin[] = [];
+  let lead: string | undefined;   // the device whose view is followed
+  const pinsBy = new Map<string | undefined, LivePin[]>();
+  function remotePins(list: LivePin[]) {
+    remoteList = list;
+    if (!remoteP && !list.length) return;
+    (remoteP ??= import('./pins.ts').then(m => {
+      remoteApi = m.initRemotePins(ink);
+      if (destroyed) remoteApi.destroy();
+      return remoteApi;
+    })).then(r => { if (!destroyed) r.set(remoteList); });
+  }
   let pickHint: HTMLElement | null = null;
   /** "Pin area": the next pen or mouse drag marks the area. */
   function pinArea() {
@@ -582,7 +596,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     follow = on;
     localStorage.setItem('jw-follow', follow ? 'on' : 'off');
     followBtn.setAttribute('aria-pressed', String(follow));
-    if (!follow) ink.stopFollowing();
+    if (!follow) { ink.stopFollowing(); lead = undefined; remotePins([]); }
     palette?.refresh();
   }
   followBtn.addEventListener('click', () => setFollow(!follow));
@@ -754,6 +768,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     visibleIds: () => state.visible().map(e => e.id),
     status: () => sync.currentStatus,
     pins: () => pinsApi?.debug() ?? [],
+    remotePins: () => remoteApi?.debug() ?? [],
     palette: () => palette?.debug() ?? null,
   };
 
@@ -762,7 +777,14 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     live(note: string, m: LiveMsg) {
       if (note !== noteId) return;
       if (m.t === 'v' && !follow) return;
+      if (m.t === 'n') {   // pins of device m.d; shown while that device's view is the one followed
+        if (!Array.isArray(m.pins)) return;
+        if (m.pins.length) pinsBy.set(m.d, m.pins); else pinsBy.delete(m.d);
+        if (follow && m.d === lead) remotePins(m.pins);
+        return;
+      }
       ink.receiveLive(m);
+      if (m.t === 'v' && m.d !== lead) { lead = m.d; remotePins(pinsBy.get(lead) ?? []); }
     },
     status(s: string) { setDot(dot, s); },
     meta(m: NoteMeta) {
@@ -773,7 +795,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
-    destroy() { destroyed = true; press.destroy(); tip?.remove(); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    destroy() { destroyed = true; press.destroy(); tip?.remove(); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); remoteApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 

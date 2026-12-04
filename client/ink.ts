@@ -255,7 +255,8 @@ export function createInk(host: InkHost, state: NoteState) {
   }
   function setBase(v: number) { base = v; for (const t of tiles.values()) pool.push(t); tiles = new Map(); }
   const toDoc = (x: number, y: number): [number, number] => [(x - ox) / s, (y - oy) / s];
-  function localView() { follow = null; viewDirty = true; }
+  function localView() { if (follow) { follow = null; followCb?.(); } viewDirty = true; }
+  let followCb: (() => void) | null = null;
 
   // ---------- images and PDF pages (decoded once, drawn into tiles) ----------
   const bitmaps = new Map<string, CanvasImageSource | 'loading' | 'failed'>();
@@ -1120,7 +1121,7 @@ export function createInk(host: InkHost, state: NoteState) {
     if (penId !== null || touches.size) return;
     const top = host.topInset, ns = Math.min(W / v.w, (H - top) / v.h);
     s = ns; ox = (W - v.w * s) / 2 - v.x0 * s; oy = top + (H - top - v.h * s) / 2 - v.y0 * s;
-    momentum = null; follow = v;
+    momentum = null; follow = v; followCb?.();
     if (s !== base) {
       clearTimeout(baseTimer);
       baseTimer = window.setTimeout(() => { setBase(s); snap(); request(true); }, 150);
@@ -1208,7 +1209,19 @@ export function createInk(host: InkHost, state: NoteState) {
 
   return {
     apply, unhide, receiveLive, destroy,
-    stopFollowing() { follow = null; request(); },
+    stopFollowing() { follow = null; followCb?.(); request(); },
+    /** Calls fn when the followed view changes or ends. */
+    onFollow(fn: () => void) { followCb = fn; },
+    /** Where the followed screen's view lies on this screen, px; null when not following. */
+    followRect: () => follow ? { x: follow.x0 * s + ox, y: follow.y0 * s + oy, w: follow.w * s, h: follow.h * s } : null,
+    /** Width and height of the view below the toolbar, px. */
+    viewport: () => ({ w: W, h: H - host.topInset }),
+    /** Zooms by factor f about the middle of the view. */
+    zoomBy(f: number) {
+      const ns = Math.min(Math.max(s * f, 0.3), 8), cx = W / 2, cy = (H + host.topInset) / 2;
+      ox = cx - (cx - ox) * ns / s; oy = cy - (cy - oy) * ns / s; s = ns;
+      setView(); zoomLabel();
+    },
     /** Draws the view again (a display setting changed). */
     redraw: () => request(),
     /** Selects items (for example pasted ones). */

@@ -265,6 +265,21 @@ points of a laser pointer trail. A screen draws them and fades them out in about
 two-finger tap); a screen removes it at once. It is followed by `{t: "e", id}`, so older screens,
 which ignore `x`, remove it after their usual 10 s wait for the op.
 
+`{t: "n", pins: [{id, x0, y0, x1, y1, x, y, w, c?}, ...], d}`: the pinned areas of the sending
+screen. `x0..y1` is the area in page coordinates; `x`, `y`, `w` are the left, top and width of the
+window's content (below its head) as fractions of the sender's view (its width, and its height
+below the toolbar); the height follows from the aspect of the area; `c: 1` = collapsed. It always
+holds all pins, and an empty list removes them. Every screen sends it, when its pins change (a
+drag or a resize is throttled to one message per 80 ms; same list, no message); a screen with no
+pins sends nothing, and one empty list when it closes the last pin or leaves the note. The server
+adds `d`, the sender's device, to `n` and to `v` messages, and keeps the last `n` of each device
+with the last `v` for a screen that joins. A screen with Follow on shows the `n` pins of the device
+of the `v` it follows: read-only, no head, buttons or pointer events, at the same place in the
+followed view (scaled into this screen's letterboxed copy of it), painted from its own copy of the
+note. They go away when the screen turns Follow off, takes the lead by moving its own view, or
+follows another device; they are never stored. Collapsed pins are not shown. `pins.ts` loads on a
+follower only when the first `n` message with a pin arrives.
+
 The notes list keeps its sort per device in localStorage `jw-sort` (`edit-desc`, `edit-asc`,
 `name-asc`, `name-desc`). Search compares titles folded to plain lower-case letters (`fold` in
 `shared/ops.ts`: no accents, đ = d, ß = ss), so "Analiticna" finds "Analitična". The whiteboard
@@ -281,7 +296,7 @@ reply, then sends `close`, so the export has the latest ops without opening the 
 Pen presets are kept per device, not synced: localStorage `jw-pens` holds
 `[{id, tool: "pen"|"hl", color, w, dash?, gap?}, ...]`, `jw-pen` the id of the active one and
 `jw-recent-colors` up to 8 recently used colours.
-Pinned areas are per device too, never synced or sent live: localStorage `jw-pins` holds
+Pinned areas are per device too, never synced (the `n` live message above only shows them to a follower): localStorage `jw-pins` holds
 `{<note>: [{id, x0, y0, x1, y1, pg?, dy?, wx, wy, ww, collapsed?}, ...]}` (the area in doc
 coordinates; on A4 notes also its page and offset from the page top, so it follows the page; the
 window position and width in CSS px).
