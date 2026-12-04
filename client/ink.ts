@@ -59,6 +59,8 @@ export interface InkHost {
   fingerDraws?(): boolean;
   /** A pen (Pencil) touched the screen. */
   penSeen?(): void;
+  /** A finger was held still (450 ms, under 10 px) at (x, y), or the mouse right-clicked: true if the palette ring opened. */
+  onHold?(x: number, y: number, touch?: boolean): boolean;
 }
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -905,6 +907,17 @@ export function createInk(host: InkHost, state: NoteState) {
     return true;
   }
 
+  // ---------- a held finger (palette) ----------
+  let holdT = 0, holdAt = { x: 0, y: 0 };
+  const holdStop = () => { clearTimeout(holdT); holdT = 0; };
+  function holdFire() {
+    holdT = 0;
+    if (!host.onHold!(holdAt.x, holdAt.y, true)) return;
+    // the ring opened: the held finger neither scrolls, draws nor taps any more
+    if (fingerPen) cancelFinger();
+    touches.clear(); gesture = null; tap = null; samples = [];
+  }
+
   // ---------- fingers ----------
   const touches = new Map<number, { x: number; y: number }>();
   // axis: the direction lock of a scroll, decided in its first pixels (y = up/down only, x = sideways only)
@@ -996,6 +1009,7 @@ export function createInk(host: InkHost, state: NoteState) {
       penDown(e); return;
     }
     if (e.pointerType !== 'touch') return;
+    if (holdT) holdStop();   // a second finger
     if (fingerPen) {
       // a second finger: the finger stroke was the start of a pinch or a tap; both fingers now pan and zoom
       const first = penId!;
@@ -1010,6 +1024,7 @@ export function createInk(host: InkHost, state: NoteState) {
       return;
     }
     momentum = null;
+    if (host.onHold && !touches.size) { holdAt = { x: e.clientX, y: e.clientY }; holdT = window.setTimeout(holdFire, 450); }
     if (!touches.size && host.fingerDraws?.()) {
       fingerPen = true; fingerAt = { x: e.clientX, y: e.clientY }; fingerT0 = performance.now();
       penDown(e);
@@ -1023,6 +1038,7 @@ export function createInk(host: InkHost, state: NoteState) {
     anchor(); samples = [];
   });
   on('pointermove', e => {
+    if (holdT && Math.hypot(e.clientX - holdAt.x, e.clientY - holdAt.y) > 10) holdStop();
     if (e.pointerId === penId) { if (fingerPen) fingerAt = { x: e.clientX, y: e.clientY }; penMove(e); return; }
     const p = touches.get(e.pointerId);
     if (!p || penId !== null) return;
@@ -1031,12 +1047,14 @@ export function createInk(host: InkHost, state: NoteState) {
   });
   for (const type of ['pointerup', 'pointercancel'] as const)
     on(type, e => {
+      if (holdT) holdStop();
       if (e.pointerId === penId) {
         if (fingerPen && type === 'pointercancel') { cancelFinger(); return; }
         penUp(); fingerPen = false; return;
       }
       if (touches.has(e.pointerId)) touchEnd(e.pointerId);
     });
+  on('contextmenu', e => { if (host.onHold?.(e.clientX, e.clientY)) e.preventDefault(); });   // laptop: right-click
   let wheelTimer = 0;
   on('wheel', e => {
     e.preventDefault();
@@ -1188,7 +1206,7 @@ export function createInk(host: InkHost, state: NoteState) {
     request();
   }
   function destroy() {
-    destroyed = true;
+    destroyed = true; holdStop();
     window.removeEventListener('resize', resize);
     window.visualViewport?.removeEventListener('resize', resize);
     c.remove(); ov.remove(); label?.remove();
