@@ -114,6 +114,13 @@ test('lasso selects, moves, recolours and deletes; the other device follows', as
   await expect.poll(() => visible(B.page)).toBe(1);
   await A.page.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(() => visible(B.page)).toBe(2);
+  // the Delete key deletes the selection too
+  await loop(A.page, 280, 270, 420, 340);
+  await expect.poll(() => jw(A.page, 'window.__jw.ink().selected')).toBe(1);
+  await A.page.keyboard.press('Delete');
+  await expect.poll(() => visible(B.page)).toBe(1);
+  await A.page.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(() => visible(B.page)).toBe(2);
   expect(errors).toEqual([]);
 });
 

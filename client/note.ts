@@ -294,6 +294,14 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     insertImages(files);
   };
   document.addEventListener('paste', onPaste);
+  // the Delete or Backspace key deletes the selection (strokes and images)
+  const onKey = (e: KeyboardEvent) => {
+    if ((e.key !== 'Delete' && e.key !== 'Backspace') || !ink.selection().length) return;
+    if ((e.target as Element)?.closest?.('input, textarea, [contenteditable]')) return;
+    e.preventDefault();
+    deleteSelection();
+  };
+  document.addEventListener('keydown', onKey);
 
   // ---------- toolbar ----------
   // a small title in the bottom-left corner (the pen passes through it), and at the top of the More menu
@@ -719,7 +727,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
-    destroy() { destroyed = true; press.destroy(); tip?.remove(); palette?.destroy(); document.removeEventListener('paste', onPaste); pinsApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    destroy() { destroyed = true; press.destroy(); tip?.remove(); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 

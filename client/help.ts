@@ -30,6 +30,7 @@ const GESTURES: [string, string][] = [
   ['Tap with two fingers', 'Undo.'],
   ['Tap with three fingers', 'Redo.'],
   ['Double tap with one finger', 'Fits the page to the screen width; double tap again to go back.'],
+  ['Delete or Backspace key', 'Deletes the selection (strokes and images).'],
   ['Hold a button', 'Shows the name of the button.'],
 ];
 
