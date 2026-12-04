@@ -423,3 +423,21 @@ test('the note title shows small in the bottom-left corner and follows a rename'
   expect(await t.evaluate(e => getComputedStyle(e).pointerEvents)).toBe('none');   // the pen passes through
   await P.ctx.close();
 });
+
+test('Esc closes the menu and a dialog', async ({ browser }) => {
+  const P = await device(browser, 'laptop');
+  await P.page.goto(BASE + noteHash);
+  await expect(P.page.getByTestId('status')).toHaveClass(/synced/);
+  await P.page.getByRole('button', { name: 'More' }).click();
+  await expect(P.page.locator('.menu')).toHaveCount(1);
+  await P.page.keyboard.press('Escape');
+  await expect(P.page.locator('.menu')).toHaveCount(0);
+  // the rename dialog opens from the menu; Esc cancels it
+  await P.page.getByRole('button', { name: 'More' }).click();
+  await P.page.getByTestId('title').click();
+  await expect(P.page.locator('.modal')).toHaveCount(1);
+  await P.page.keyboard.press('Escape');
+  await expect(P.page.locator('.modal')).toHaveCount(0);
+  await P.ctx.close();
+  expect(errors).toEqual([]);
+});

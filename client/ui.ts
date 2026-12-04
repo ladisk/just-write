@@ -16,7 +16,10 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
 function modal(build: (close: (v: unknown) => void) => Node[]): Promise<unknown> {
   return new Promise(res => {
     const back = h('div', { class: 'modal-back' });
-    const close = (v: unknown) => { back.remove(); res(v); };
+    // Esc cancels; caught first (window, capture) so a menu under the dialog stays open
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(null); } };
+    const close = (v: unknown) => { back.remove(); removeEventListener('keydown', esc, true); res(v); };
+    addEventListener('keydown', esc, true);
     back.addEventListener('pointerdown', e => { if (e.target === back) close(null); });
     back.append(h('div', { class: 'modal' }, ...build(close)));
     document.body.append(back);
@@ -62,7 +65,8 @@ export function popMenu(anchor: Element, items: (HTMLElement | null)[], opts: { 
   const r = anchor.getBoundingClientRect();
   const m = h('div', { class: 'menu bar' + (opts.cls ? ' ' + opts.cls : '') }, ...items.filter((x): x is HTMLElement => !!x));
   m.style.top = r.bottom + 6 + 'px';
-  const close = () => { m.remove(); document.removeEventListener('pointerdown', off, true); };
+  const close = () => { m.remove(); document.removeEventListener('pointerdown', off, true); document.removeEventListener('keydown', esc); };
+  const esc = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; if (m.isConnected) { e.preventDefault(); close(); } else document.removeEventListener('keydown', esc); };
   const off = (e: Event) => {
     if (!m.isConnected) { document.removeEventListener('pointerdown', off, true); return; }
     if (m.contains(e.target as Node)) return;
@@ -72,6 +76,7 @@ export function popMenu(anchor: Element, items: (HTMLElement | null)[], opts: { 
   // a button closes the menu; a switch (role="switch") keeps it open
   if (!opts.stay) m.addEventListener('click', e => { const b = (e.target as Element).closest('button'); if (b && b.getAttribute('role') !== 'switch') close(); });
   setTimeout(() => document.addEventListener('pointerdown', off, true));
+  document.addEventListener('keydown', esc);   // Esc closes the menu
   document.body.append(m);
   m.style.left = Math.max(6, Math.min(r.left, innerWidth - m.offsetWidth - 6)) + 'px';
   // near the bottom of the screen (a row of the notes list) the menu opens upwards
