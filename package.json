@@ -11,6 +11,7 @@
     "build": "vite build",
     "start": "node server/main.ts",
     "key": "node scripts/key.ts",
+    "pair": "node scripts/pair.ts",
     "check": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "vite build && playwright test",
