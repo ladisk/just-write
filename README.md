@@ -21,7 +21,7 @@ the laptop and other devices, with your own server for sync.
 - **Pages:** A4 pages that grow as you write, or an infinite canvas. Blank, lined,
   grid or dot backgrounds.
 - **Page tools:** insert, duplicate, delete and clear pages (all undoable), line
-  spacing and width of the background, fit page width, reset view, zoom lock and
+  spacing and width of the background, fit width, reset view, zoom lock and
   up-down scroll.
 - **Notes:** folders, copy and paste between notes, PDF export (vector strokes and images).
 - **Images:** insert from the More menu (on the iPad: camera, photos or files) or paste
@@ -33,10 +33,8 @@ the laptop and other devices, with your own server for sync.
 - **Floating palette (option):** More > "Palette..." turns on a round button with the
   current tool; a tap opens the tools you chose in a circle around it (two rings when there
   are many). Besides the pens and tools it can hold laser, single shapes, undo, redo, image,
-  pin, paste, follow, finger drawing, add page and a colour chooser. Drag it anywhere in Fixed mode.
-  "Where" chooses Fixed (the round button stays where you drag it) or Hold a finger: no
-  button; hold one finger still on the page and the tools open in a circle under it. Hold a
-  finger, slide to a tool, lift to pick it, or tap a tool. A laptop opens it with a right-click.
+  pin, paste, follow, finger drawing, add page and a colour chooser. Drag it anywhere, or double tap the
+  page (double click with a mouse) to bring it there, with its ring open. Fit width is in the More menu.
 - **Notes list:** search over all folders (accents ignored), sort, recent notes,
   select several notes to move or delete, move and delete folders, a trash (30
   days, restore), and a whiteboard. A gear button (Settings) opens the settings of this

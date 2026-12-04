@@ -36,6 +36,12 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   Two-finger tap undo, three-finger tap redo. Fingers never draw, unless "Draw with
   finger" is on (per device; on by default only on a device that has never used a pen).
   Then one finger draws and two fingers pan and zoom; a stroke that becomes a pinch is dropped.
+- A double tap with one finger (a double click with the mouse) brings the floating palette to
+  that point and opens it, when the palette is on; with it off, nothing happens. It never draws,
+  scrolls or undoes. A pen double tap does nothing special (two dots), and with "Draw with
+  finger" on a finger double tap is two dots, so it does not move the palette. Fit width is a
+  button in the More menu: it fits the page width, and a second press goes back to the view
+  before (only while the view has not moved since).
 - Easy copy and paste between notes.
 
 ## Notes and storage
@@ -76,23 +82,13 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   the current pen, or of the selection. Saved palettes keep their items. It stays open after a pick unless "Keep open" is switched off. The top bar
   keeps all tools. Drag the button to move it; the place is kept per device and per
   screen orientation.
-- Where (More > Palette > Where), per device: "Fixed" or "Hold a finger" (default Fixed). Old
-  "follow my hand" settings are ignored.
-  - Fixed: the round button stays where you drag it; a tap opens the ring.
-  - Hold a finger: no button. One finger held still on the page (450 ms, under 10 px) opens the
-    ring centred on the finger, kept inside the screen below the toolbar, with the current tool in
-    the middle. The held finger does not scroll, draw, undo or count as a tap. Moving before 450 ms
-    is a normal scroll (or a stroke with finger drawing); a second finger before 450 ms cancels the
-    hold; with finger drawing on, the dot of the held finger is dropped, never saved. A pen or
-    mouse press never opens it; on a laptop a right-click on the page opens it at the cursor.
-  - Pick by tap (Pencil, mouse, finger), or hold, slide and lift: the finger that opened the ring
-    slides toward a tool and lifts. From 30 px off the centre the item in that direction (nearest
-    angle, on the nearest ring) is lit and picked on lift, without hitting it exactly. Lifting
-    near the centre picks nothing and leaves the ring open. Items keep fixed places.
-  - A pick closes the ring unless "Keep open after picking" is on; then it closes on a tap on
-    the hub, a tap on the page outside it, or a stroke starting outside it.
-  - The first time it is chosen, a one-line tip: "Hold a finger on the page to open the
-    palette". The Help page has a line.
+- Place: the round button stays where you drag it, or where you double tap the page (a double
+  click with the mouse; not a pen, and not with "Draw with finger" on). The ring opens centred
+  on the tap, kept inside the screen below the toolbar, with no glide; the place is saved like a
+  drag. With the palette off a double tap does nothing. The palette menu says "Double tap the
+  page to bring it there." Old "Where" and "Hold a finger" settings are ignored.
+- A pick closes the ring unless "Keep open after picking" is on. A ring opened by a double tap
+  closes on a tap on the hub, a tap on the page outside it, or a stroke starting outside it.
 - Taps on the palette never draw.
 
 ## Later
