@@ -1,10 +1,13 @@
 // The "Note actions" menu of a row in the notes list: rename, move, delete, page kind,
 // background and PDF export. Changes go through the same meta messages as in the note itself
-// (note-meta.ts), so other devices see them live. Loaded on first tap on a ⋯ button.
+// (note-meta.ts), so other devices see them live. With more than one user, "Share…" opens the share
+// dialog (list-share.ts); a note shared with this user has only Export PDF (only the owner changes
+// it). Loaded on first tap on a ⋯ button.
 
 import { NoteState } from '../shared/state.ts';
 import type { NoteMeta, PageKind } from '../shared/ops.ts';
 import * as db from './db.ts';
+import { me } from './sync.ts';
 import { bgMenu, btn, type LookCtx } from './menus.ts';
 import { saveLook, saveTitle } from './note-meta.ts';
 import { deleteNote, moveNote, type ListCtx } from './list-more.ts';
@@ -34,8 +37,14 @@ export function noteMenu(anchor: Element, c: ListCtx, n: NoteMeta, folders: stri
     const on = (cur.pages ?? 'a4') === pages;
     return h('button', { class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => { look.setLook({ pages }); } }, label);
   };
+  const pdf = btn('Export PDF', async () => {
+    (await import('./pdf-export.ts')).exportNote({ id: n.id, title: cur.title, meta: cur, state: () => latestState(c, n.id) });
+  }, { 'data-testid': 'export-pdf' }, 'pdf');
+  if (n.access) return popMenu(anchor, [h('div', { class: 'menu-head nt' }, n.title),
+    h('div', { class: 'menu-head' }, `${n.ownerName ?? ''}, ${n.access === 'read' ? 'read only' : 'you can write'}`), pdf]);
   popMenu(anchor, [
     h('div', { class: 'menu-head nt' }, n.title),
+    me().n > 1 ? btn('Share…', () => { import('./list-share.ts').then(m => m.shareDialog(c.sync, 'note', n.id, cur.title)); }, {}, 'share') : null,
     btn('Rename', async () => {
       const t = await ask('Rename note', n.title);
       if (!t || t === n.title) return;
@@ -49,8 +58,6 @@ export function noteMenu(anchor: Element, c: ListCtx, n: NoteMeta, folders: stri
     kind('Infinite canvas', 'infinite'),
     btn('Background…', () => bgMenu(anchor, look), {}, 'lined'),
     h('hr'),
-    btn('Export PDF', async () => {
-      (await import('./pdf-export.ts')).exportNote({ id: n.id, title: cur.title, meta: cur, state: () => latestState(c, n.id) });
-    }, { 'data-testid': 'export-pdf' }, 'pdf'),
+    pdf,
   ]);
 }

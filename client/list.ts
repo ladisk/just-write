@@ -7,7 +7,7 @@
 
 import { WHITEBOARD, fold, type NoteMeta } from '../shared/ops.ts';
 import * as db from './db.ts';
-import { knownFolders, type Sync } from './sync.ts';
+import { knownFolders, me, type Sync } from './sync.ts';
 import { versionRow } from './update.ts';
 import { alertBox, ask, h, icon, menuClosedBy, statusDot } from './ui.ts';
 import type * as More from './list-more.ts';
@@ -49,15 +49,17 @@ function sortNotes(notes: NoteMeta[], key: SortKey) {
   return notes.sort(key.endsWith('desc') ? (a, b) => cmp(b, a) : cmp);
 }
 
-export interface ListLoc { folder: string; view: 'folder' | 'recent' | 'trash' }
+export interface ListLoc { folder: string; view: 'folder' | 'recent' | 'trash' | 'shared' }
 
 let more: Promise<typeof More> | null = null;
 /** The rarely used parts of the list (loaded once, on first use). */
 const loadMore = () => more ??= import('./list-more.ts');
 
 export function renderList(root: HTMLElement, sync: Sync, loc: ListLoc, openNote: (id: string) => void,
-  openFolder: (f: string) => void, setView: (v: '' | 'recent' | 'trash') => void) {
+  openFolder: (f: string) => void, setView: (v: '' | 'recent' | 'trash' | 'shared') => void) {
   const { folder, view } = loc;
+  // each user has a whiteboard; the first user's keeps the old id
+  const { id: uid, n: users } = me(), board = uid === 'owner' ? WHITEBOARD : WHITEBOARD + '-' + uid;
   const list = h('ul', { class: 'notes scroll with-tools' });
   let query = '';
   let selecting = false;
@@ -75,15 +77,15 @@ export function renderList(root: HTMLElement, sync: Sync, loc: ListLoc, openNote
     openNote(id);
   };
   const openWhiteboard = async () => {
-    const m = await db.getNote(WHITEBOARD), now = Date.now();
+    const m = await db.getNote(board), now = Date.now();
     if (!m) {
-      await db.putNotes([{ id: WHITEBOARD, title: 'Whiteboard', created: now, changed: now, pages: 'infinite' }]);
-      await sync.saveMeta({ note: WHITEBOARD, title: 'Whiteboard', pages: 'infinite' });
+      await db.putNotes([{ id: board, title: 'Whiteboard', created: now, changed: now, pages: 'infinite' }]);
+      await sync.saveMeta({ note: board, title: 'Whiteboard', pages: 'infinite' });
     } else if (m.deleted) {
       await db.putNotes([{ ...m, deleted: undefined }]);
-      await sync.saveMeta({ note: WHITEBOARD, deleted: false });
+      await sync.saveMeta({ note: board, deleted: false });
     }
-    openNote(WHITEBOARD);
+    openNote(board);
   };
   const createFolder = async () => {
     const name = (await ask('New folder', ''))?.replace(/\//g, '-');
@@ -131,11 +133,12 @@ export function renderList(root: HTMLElement, sync: Sync, loc: ListLoc, openNote
   let drawing = 0;
   async function draw() {
     const seq = ++drawing;
-    const every = (await db.getNotes()).filter(n => n.id !== WHITEBOARD);
+    const every = (await db.getNotes()).filter(n => n.id !== board);
     const m = view === 'trash' ? await loadMore() : null;
+    const sh = view === 'shared' ? await import('./list-share.ts') : null;
     if (seq !== drawing) return;
-    const all = every.filter(n => !n.deleted);
-    const folders = allFolders(all);
+    const all = every.filter(n => !n.deleted), own = all.filter(n => !n.access), shared = all.length - own.length;
+    const folders = allFolders(own);
     const sort = getSort();
     const rows: HTMLElement[] = [];
     for (const id of [...picked]) if (!all.some(n => n.id === id)) picked.delete(id);
@@ -151,14 +154,18 @@ export function renderList(root: HTMLElement, sync: Sync, loc: ListLoc, openNote
       for (const n of [...all].sort((a, b) => b.changed - a.changed).slice(0, RECENT)) rows.push(row(n, folders, true));
       if (!all.length) rows.push(h('li', { class: 'empty' }, 'No notes yet.'));
     } else if (m) {
-      rows.push(viewHead('Trash'), ...m.trashRows(ctx, every));
+      rows.push(viewHead('Trash'), ...m.trashRows(ctx, every.filter(n => !n.access)));
+    } else if (sh) {
+      rows.push(viewHead('Shared with me'), ...sh.sharedRows(sortNotes(all.filter(n => n.access), sort), n => row(n, folders, true)));
     } else {
       if (folder && !folders.includes(folder)) { openFolder(parentOf(folder)); return; }
       const subs = folders.filter(f => parentOf(f) === folder && f !== folder);
       if (sort === 'name-desc') subs.reverse();
-      const notes = sortNotes(all.filter(n => (n.folder ?? '') === folder), sort);
+      const notes = sortNotes(own.filter(n => (n.folder ?? '') === folder), sort);
       if (folder) rows.push(crumbs());
-      for (const f of subs) rows.push(folderRow(f, all, folders));
+      else if (shared) rows.push(h('li', { class: 'folder' }, h('button', { class: 'open', onclick: () => setView('shared') },
+        h('span', { class: 'title' }, icon('share'), ' Shared with me'), h('span', { class: 'date' }, shared + (shared === 1 ? ' note' : ' notes')))));
+      for (const f of subs) rows.push(folderRow(f, own, folders));
       for (const n of notes) rows.push(row(n, folders, false));
       if (!subs.length && !notes.length) rows.push(h('li', { class: 'empty' }, folder ? 'This folder is empty.' : 'No notes yet.'));
     }
@@ -187,6 +194,7 @@ export function renderList(root: HTMLElement, sync: Sync, loc: ListLoc, openNote
       h('button', { class: 'open', onclick: () => openFolder(f) },
         h('span', { class: 'title' }, icon('folder'), ' ', nameOf(f)), h('span', { class: 'date' }, n === 1 ? '1 note' : `${n} notes`)),
       ...(selecting ? [] : [
+        ...(users > 1 ? [h('button', { class: 'icon', title: 'Share folder', 'aria-label': 'Share folder', onclick: () => { import('./list-share.ts').then(m => m.shareDialog(sync, 'folder', f, nameOf(f))); } }, icon('share'))] : []),
         h('button', { class: 'icon', title: 'Move folder', 'aria-label': 'Move folder', onclick: withMore(m => m.moveFolder(ctx, f, folders)) }, icon('move')),
         h('button', { class: 'icon', title: 'Rename folder', 'aria-label': 'Rename folder', onclick: withMore(m => m.renameFolder(ctx, f, folders)) }, icon('pencil')),
         h('button', { class: 'icon', title: 'Delete folder', 'aria-label': 'Delete folder', onclick: withMore(m => m.deleteFolder(ctx, f, n, folders)) }, icon('trash'))]));

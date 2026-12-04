@@ -6,6 +6,7 @@
 import * as dev from './device.ts';
 import { btn, paletteMenu, toggle, type PaletteCtx } from './menus.ts';
 import * as pens from './pens.ts';
+import { me } from './sync.ts';
 import { h, popMenu } from './ui.ts';
 import { versionRow } from './update.ts';
 
@@ -59,8 +60,10 @@ export function openSettings(anchor: Element, hooks?: SettingsHooks) {
   const finger = () => hooks ? hooks.finger() : dev.fingerDraws();
   const setFinger = (on: boolean) => hooks ? hooks.setFinger(on) : dev.setFinger(on);
   const setDim = (on: boolean) => hooks ? hooks.setDim(on) : dev.setDim(on);
+  const user = me();
   const items = () => [
     h('div', { class: 'menu-head' }, 'Settings of this device'),
+    ...(user.n > 1 ? [h('div', { class: 'menu-head', 'data-testid': 'signed-in' }, 'Signed in as ' + user.name)] : []),
     btn('Pens…', () => pensMenu(anchor, () => hooks?.pensChanged()), { 'data-testid': 'pens-menu' }, 'pencil'),
     toggle('Draw with finger', finger(), () => { setFinger(!finger()); m.replaceChildren(...items()); }),
     btn('Palette…', () => paletteMenu(anchor, palette), { 'data-testid': 'palette-menu' }, 'palette'),
