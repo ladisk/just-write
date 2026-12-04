@@ -1,5 +1,7 @@
 // Notes on disk: data/notes/<note>/note.json and ops/<device>.jsonl (append only).
 // Each note is loaded into memory on first use, so `open` answers without disk reads.
+// Folders are per user: a user's folders are the explicit ones in folders.json and those of the
+// user's notes. folders.json: {folders: [...], users?: {<user>: [...]}}; `folders` are the owner's.
 
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,6 +9,7 @@ import {
   BG_GAP_MAX, BG_GAP_MIN, BG_KINDS, BG_W_MAX, BG_W_MIN, DAY_MS, NAME_RE, TRASH_DAYS, cleanBgNum, cleanFolder, parseId, validOp,
   type Have, type NoteMeta, type Op,
 } from '../shared/ops.ts';
+import { OWNER, ownerOf } from './users.ts';
 
 interface NoteIndex {
   meta: NoteMeta;
@@ -19,8 +22,8 @@ export class Storage {
   private notes = new Map<string, NoteIndex>();
   private root: string;
   private foldersFile: string;
-  /** Folders made explicitly (they may be empty); folders that hold notes exist anyway. */
-  private folderSet: Set<string>;
+  /** Folders made explicitly, per user (they may be empty); folders that hold notes exist anyway. */
+  private folderSets = new Map<string, Set<string>>();
 
   constructor(dataDir: string, now = Date.now()) {
     this.root = join(dataDir, 'notes');
@@ -29,46 +32,61 @@ export class Storage {
     // notes deleted by an older version have no time: their 30 days in the trash start now
     for (const idx of this.notes.values()) if (idx.meta.deleted === true) { idx.meta.deleted = now; this.writeMeta(idx); }
     this.foldersFile = join(dataDir, 'folders.json');
-    this.folderSet = new Set(existsSync(this.foldersFile) ? JSON.parse(readFileSync(this.foldersFile, 'utf8')).folders ?? [] : []);
+    const ff = existsSync(this.foldersFile) ? JSON.parse(readFileSync(this.foldersFile, 'utf8')) : {};
+    this.folderSets.set(OWNER, new Set(ff.folders ?? []));
+    for (const [u, list] of Object.entries(ff.users ?? {})) if (NAME_RE.test(u) && Array.isArray(list)) this.folderSets.set(u, new Set(list));
+  }
+
+  private folderSet(user: string) {
+    let s = this.folderSets.get(user);
+    if (!s) this.folderSets.set(user, s = new Set());
+    return s;
   }
 
   private writeFolders() {
-    writeFileSync(this.foldersFile + '.tmp', JSON.stringify({ folders: [...this.folderSet].sort() }, null, 2) + '\n');
+    const users: Record<string, string[]> = {};
+    for (const [u, set] of this.folderSets) if (u !== OWNER && set.size) users[u] = [...set].sort();
+    const data = { folders: [...this.folderSet(OWNER)].sort(), ...(Object.keys(users).length && { users }) };
+    writeFileSync(this.foldersFile + '.tmp', JSON.stringify(data, null, 2) + '\n');
     renameSync(this.foldersFile + '.tmp', this.foldersFile);
   }
 
-  /** Every folder: the explicit ones, those that hold notes, and their parents. */
-  folders(): string[] {
+  /** The notes of one user. */
+  private own(user: string) { return [...this.notes.values()].filter(n => ownerOf(n.meta) === user); }
+
+  /** Every folder of a user: the explicit ones, those that hold the user's notes, and their parents. */
+  folders(user = OWNER): string[] {
     const out = new Set<string>();
     const addWithParents = (f: string) => {
       const parts = f.split('/');
       for (let i = 1; i <= parts.length; i++) out.add(parts.slice(0, i).join('/'));
     };
-    for (const f of this.folderSet) addWithParents(f);
-    for (const n of this.notes.values()) if (n.meta.folder && !n.meta.deleted) addWithParents(n.meta.folder);
+    for (const f of this.folderSet(user)) addWithParents(f);
+    for (const n of this.own(user)) if (n.meta.folder && !n.meta.deleted) addWithParents(n.meta.folder);
     return [...out].sort();
   }
 
-  addFolder(path: unknown): boolean {
+  addFolder(path: unknown, user = OWNER): boolean {
     const f = cleanFolder(path);
     if (!f) return false;
-    this.folderSet.add(f);
+    this.folderSet(user).add(f);
     this.writeFolders();
     return true;
   }
 
   /** Renames a folder and everything in it; returns the metas of moved notes, or null if not possible. */
-  renameFolder(path: unknown, to: unknown, now = Date.now()): NoteMeta[] | null {
+  renameFolder(path: unknown, to: unknown, now = Date.now(), user = OWNER): NoteMeta[] | null {
     const from = cleanFolder(path), dest = cleanFolder(to);
     if (!from || !dest || dest === from || dest.startsWith(from + '/')) return null;
     // a folder of that name is there already: refuse, rather than mix two folders
-    if (this.folders().includes(dest)) return null;
+    if (this.folders(user).includes(dest)) return null;
     const move = (f: string) => f === from ? dest : f.startsWith(from + '/') ? dest + f.slice(from.length) : null;
-    for (const f of [...this.folderSet]) { const m = move(f); if (m !== null) { this.folderSet.delete(f); this.folderSet.add(m); } }
-    this.folderSet.add(dest);
+    const set = this.folderSet(user);
+    for (const f of [...set]) { const m = move(f); if (m !== null) { set.delete(f); set.add(m); } }
+    set.add(dest);
     this.writeFolders();
     const changed: NoteMeta[] = [];
-    for (const idx of this.notes.values()) {
+    for (const idx of this.own(user)) {
       const m = idx.meta.folder ? move(idx.meta.folder) : null;
       if (m === null) continue;
       idx.meta.folder = m;
@@ -80,13 +98,13 @@ export class Storage {
   }
 
   /** Deletes a folder that holds no notes and no other folders. */
-  deleteFolder(path: unknown): boolean {
+  deleteFolder(path: unknown, user = OWNER): boolean {
     const f = cleanFolder(path);
     if (!f) return false;
     const inside = (x: string) => x === f || x.startsWith(f + '/');
-    if ([...this.notes.values()].some(n => !n.meta.deleted && n.meta.folder && inside(n.meta.folder))) return false;
-    if (this.folders().some(x => x.startsWith(f + '/'))) return false;
-    this.folderSet.delete(f);
+    if (this.own(user).some(n => !n.meta.deleted && n.meta.folder && inside(n.meta.folder))) return false;
+    if (this.folders(user).some(x => x.startsWith(f + '/'))) return false;
+    this.folderSet(user).delete(f);
     this.writeFolders();
     return true;
   }
@@ -95,15 +113,16 @@ export class Storage {
    * Deletes a folder, its subfolders and every note in them: the notes go to the trash (their
    * folder stays in the meta, so a restore puts them back). Returns the changed metas, or null.
    */
-  deleteFolderAll(path: unknown, now = Date.now()): NoteMeta[] | null {
+  deleteFolderAll(path: unknown, now = Date.now(), user = OWNER): NoteMeta[] | null {
     const f = cleanFolder(path);
     if (!f) return null;
     const inside = (x: string) => x === f || x.startsWith(f + '/');
-    if (!this.folders().includes(f)) return null;
-    for (const x of [...this.folderSet]) if (inside(x)) this.folderSet.delete(x);
+    if (!this.folders(user).includes(f)) return null;
+    const set = this.folderSet(user);
+    for (const x of [...set]) if (inside(x)) set.delete(x);
     this.writeFolders();
     const changed: NoteMeta[] = [];
-    for (const idx of this.notes.values()) {
+    for (const idx of this.own(user)) {
       if (idx.meta.deleted || !idx.meta.folder || !inside(idx.meta.folder)) continue;
       idx.meta.deleted = now;
       idx.meta.changed = Math.max(idx.meta.changed, now);
@@ -165,13 +184,13 @@ export class Storage {
   list(): NoteMeta[] { return [...this.notes.values()].map(n => n.meta); }
   meta(note: string): NoteMeta | undefined { return this.notes.get(note)?.meta; }
 
-  /** Creates the note if needed and applies the given fields. */
+  /** Creates the note if needed (owned by `owner`) and applies the given fields. */
   setMeta(note: string, fields: { title?: unknown; deleted?: unknown; folder?: unknown; pages?: unknown; bg?: unknown; bgGap?: unknown; bgW?: unknown },
-    now = Date.now()): NoteMeta {
+    now = Date.now(), owner = OWNER): NoteMeta {
     if (!NAME_RE.test(note)) throw new Error('bad note id');
     let idx = this.notes.get(note);
     if (!idx) {
-      idx = { meta: { id: note, title: 'Untitled', created: now, changed: now }, ops: new Map(), ids: new Set() };
+      idx = { meta: { id: note, title: 'Untitled', created: now, changed: now, ...(owner !== OWNER && { owner }) }, ops: new Map(), ids: new Set() };
       this.notes.set(note, idx);
     }
     if (typeof fields.title === 'string') idx.meta.title = fields.title.slice(0, 200);
@@ -193,9 +212,9 @@ export class Storage {
   }
 
   /** Appends new ops of one device; returns those that were not stored before. */
-  append(note: string, device: string, ops: Op[], now = Date.now()): Op[] {
+  append(note: string, device: string, ops: Op[], now = Date.now(), owner = OWNER): Op[] {
     if (!NAME_RE.test(note) || !NAME_RE.test(device)) throw new Error('bad name');
-    const idx = this.notes.get(note) ?? (this.setMeta(note, {}, now), this.notes.get(note)!);
+    const idx = this.notes.get(note) ?? (this.setMeta(note, {}, now, owner), this.notes.get(note)!);
     const fresh = ops.filter(op => !idx.ids.has(op.id) && parseId(op.id)?.device === device);
     if (!fresh.length) return [];
     const opsDir = join(this.dir(note), 'ops');

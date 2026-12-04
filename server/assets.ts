@@ -8,8 +8,9 @@ import { createReadStream, existsSync, mkdirSync, openSync, readSync, closeSync,
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { NAME_RE, SHA_RE } from '../shared/ops.ts';
-import { checkKey } from './keys.ts';
+import { findKey } from './keys.ts';
 import type { Storage } from './storage.ts';
+import { OWNER, Users, access, canWrite } from './users.ts';
 
 export const MAX_ASSET = 10 * 1024 * 1024;
 const TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'] as const;
@@ -31,14 +32,17 @@ function head(file: string): Uint8Array {
   return b;
 }
 
-/** The file of an asset: in the note's folder, or else in any note's folder (an image pasted from another note). */
-function findAsset(dataDir: string, note: string, sha: string): string | null {
+/**
+ * The file of an asset: in the note's folder, or else in the folder of another note the user may
+ * read (an image pasted from another note).
+ */
+function findAsset(dataDir: string, note: string, sha: string, readable: (n: string) => boolean): string | null {
   const own = join(dataDir, 'notes', note, 'assets', sha);
   if (existsSync(own)) return own;
   const root = join(dataDir, 'notes');
   for (const n of existsSync(root) ? readdirSync(root) : []) {
     const f = join(root, n, 'assets', sha);
-    if (NAME_RE.test(n) && existsSync(f)) return f;
+    if (NAME_RE.test(n) && readable(n) && existsSync(f)) return f;
   }
   return null;
 }
@@ -49,15 +53,21 @@ const send = (res: ServerResponse, code: number, text = '') =>
 /**
  * Handles a request whose app path starts with /api/assets/. `path` is the path inside the app.
  */
-export function handleAssets(req: IncomingMessage, res: ServerResponse, path: string, dataDir: string, store: Storage) {
+export function handleAssets(req: IncomingMessage, res: ServerResponse, path: string, dataDir: string, store: Storage,
+  users: Users = new Users(dataDir)) {
   const m = /^\/api\/assets\/([^/]+)\/([^/]+)$/.exec(path);
   if (!m || !NAME_RE.test(m[1]) || !SHA_RE.test(m[2])) return send(res, 404, 'not found');
   const [, note, sha] = m;
   const auth = /^Bearer (.+)$/.exec(req.headers.authorization ?? '');
-  if (!auth || !checkKey(dataDir, auth[1])) return send(res, 401, 'bad key');
+  const entry = auth ? findKey(dataDir, auth[1]) : null;
+  if (!entry) return send(res, 401, 'bad key');
+  const user = entry.user ?? OWNER;
+  const may = (n: string) => access(user, store.meta(n), users.shares());
 
   if (req.method === 'GET' || req.method === 'HEAD') {
-    const f = findAsset(dataDir, note, sha);
+    // a note the user may not read answers as a missing one, so its existence is not told
+    if (!may(note)) return send(res, 404, 'not found');
+    const f = findAsset(dataDir, note, sha, n => !!may(n));
     if (!f) return send(res, 404, 'not found');
     res.writeHead(200, {
       'Content-Type': sniff(head(f)) ?? 'application/octet-stream', 'Content-Length': statSync(f).size,
@@ -70,7 +80,9 @@ export function handleAssets(req: IncomingMessage, res: ServerResponse, path: st
 
   if (req.method !== 'PUT') return send(res, 405, 'method not allowed');
   // the note must exist (its meta comes over the WebSocket; a device retries an early upload)
-  if (!store.meta(note)) return send(res, 404, 'no such note');
+  const a = may(note);
+  if (!store.meta(note) || !a) { req.resume(); return send(res, 404, 'no such note'); }
+  if (!canWrite(a)) { req.resume(); return send(res, 403, 'read only'); }
   const type = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
   if (!(TYPES as readonly string[]).includes(type)) return send(res, 415, 'type not allowed');
   const len = Number(req.headers['content-length']);
