@@ -265,7 +265,7 @@ test('button names on long press, the help page and the first-open tip', async (
     await p.getByTestId('help-menu').click();
     const help = p.getByTestId('help');
     await expect(help).toBeVisible();
-    for (const t of ['Stroke eraser', 'Lasso', 'Laser pointer', 'Follow', 'Tap with two fingers', 'Double tap with one finger'])
+    for (const t of ['Stroke eraser', 'Lasso', 'Laser pointer', 'Follow', 'Tap with two fingers', 'Double tap the page', 'Fit width'])
       await expect(help.getByText(t, { exact: true }).first()).toBeVisible();
     await p.screenshot({ path: `${SHOTS}/help-${tag}.png` });
     await p.getByRole('button', { name: 'Close help' }).click();

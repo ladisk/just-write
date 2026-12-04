@@ -137,18 +137,18 @@ test('a stroke drawn on an inserted page stays there on both devices', async () 
   expect(onB).toBeCloseTo(op.y, 1);
 });
 
-test('fit page width, double tap back, and the view locks', async () => {
+test('fit width, back, and the view locks', async () => {
   const p = A.page;
   const W = (await jw(p, 'window.__jw.ink()')).W;
   await p.getByRole('button', { name: 'More' }).click();
-  await p.getByRole('button', { name: 'Fit page width' }).click();
+  await p.getByRole('button', { name: 'Fit width' }).click();
   await expect.poll(() => jw(p, 'window.__jw.ink().s')).toBeCloseTo(W / 595, 3);
-  // a double tap with a finger goes back to the zoom before, and again to fit width
+  // Fit width again goes back to the zoom before, and once more to fit width
   const before = await jw(p, 'window.__jw.ink().s');
-  await p.touchscreen.tap(600, 600); await p.waitForTimeout(600);   // the first touch in a page is slow in Chromium
-  await p.touchscreen.tap(600, 600); await p.waitForTimeout(80); await p.touchscreen.tap(600, 600);
+  const fitBtn = async () => { await p.getByRole('button', { name: 'More' }).click(); await p.getByRole('button', { name: 'Fit width' }).click(); };
+  await fitBtn();
   await expect.poll(() => jw(p, 'window.__jw.ink().s')).not.toBeCloseTo(before, 3);
-  await p.touchscreen.tap(600, 600); await p.waitForTimeout(80); await p.touchscreen.tap(600, 600);
+  await fitBtn();
   await expect.poll(() => jw(p, 'window.__jw.ink().s')).toBeCloseTo(W / 595, 3);
 
   // zoom lock: Ctrl + wheel does not zoom; pan lock: no sideways scroll
