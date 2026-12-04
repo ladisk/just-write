@@ -24,8 +24,9 @@ function serviceWorker(): Plugin {
 // The app version shown in the app: package.json version + short git commit, and the build time.
 function appVersion() {
   const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
-  let commit = '';
-  try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { /* no git */ }
+  // APP_COMMIT is set by a deploy that copies the files without the git folder
+  let commit = process.env.APP_COMMIT ?? '';
+  if (!commit) try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* no git */ }
   return commit ? `${pkg.version}+${commit}` : pkg.version;
 }
 

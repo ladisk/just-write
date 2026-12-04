@@ -36,7 +36,7 @@ PrivateTmp=true
 WantedBy=multi-user.target
 ```
 
-To update: `git pull && npm ci && npm run build && systemctl restart just-write`.
+To update: `git pull && npm ci && npm run build && systemctl restart just-write`. A copy without the git folder sets `APP_COMMIT=<short commit>` for `npm run build`, so the app shows its version.
 Devices pick up the new app on their next start (the service worker updates in the background).
 
 Back up `DATA_DIR`: the notes are plain JSON files there.
