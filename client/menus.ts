@@ -72,6 +72,13 @@ export function paletteMenu(anchor: Element, c: PaletteCtx) {
       const next = ids.includes(id) ? ids.filter(x => x !== id) : all.filter(x => x === id || ids.includes(x));
       if (next.length) set({ tools: next });
     };
+    // a slider does not redraw the menu while it moves (that would end the drag)
+    const slider = (label: string, key: 'radius' | 'dist', min: number, max: number, id: string) => {
+      const val = h('span', { class: 'st-value', 'data-testid': id }, `${st[key]} px`);
+      const inp = h('input', { type: 'range', min, max, step: 10, value: st[key], 'aria-label': label, disabled: !st.follow }) as HTMLInputElement;
+      inp.addEventListener('input', () => { c.setPalette({ [key]: +inp.value }); val.textContent = `${inp.value} px`; });
+      return h('div', { class: 'slide' + (st.follow ? '' : ' off') }, h('div', { class: 'top' }, h('span', {}, label), val), inp);
+    };
     m.replaceChildren(
       h('div', { class: 'menu-head' }, 'Floating palette'),
       toggle('Floating palette', st.on, () => set({ on: !st.on })),
@@ -81,11 +88,9 @@ export function paletteMenu(anchor: Element, c: PaletteCtx) {
         h('button', { class: ids.includes(it.id) ? 'on' : '', 'aria-pressed': String(ids.includes(it.id)), 'aria-label': 'In palette: ' + it.label,
           title: it.label, onclick: () => pick(it.id) }, it.icon, it.label))),
       h('hr'),
-      toggle('Follow my writing (up and down)', st.follow, () => set({ follow: !st.follow })),
-      h('div', { class: 'stepper' + (st.follow ? '' : ' off') }, h('span', { class: 'st-label' }, 'Moves when writing is this far away'),
-        h('button', { 'aria-label': 'Move sooner', disabled: !st.follow, onclick: () => set({ dist: Math.max(100, st.dist - 50) }) }, '−'),
-        h('span', { class: 'st-value', 'data-testid': 'pal-dist' }, `${st.dist} px`),
-        h('button', { 'aria-label': 'Move later', disabled: !st.follow, onclick: () => set({ dist: Math.min(800, st.dist + 50) }) }, '+')),
+      toggle('Follow my hand', st.follow, () => set({ follow: !st.follow })),
+      slider('Circle of influence', 'radius', 100, 600, 'pal-radius'),
+      slider('Distance from hand', 'dist', 80, 400, 'pal-dist'),
     );
     m.classList.toggle('pal-off', off);
   };

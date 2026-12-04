@@ -521,6 +521,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     palSet = { ...palSet, ...change };
     dev.savePalette(palSet);
     applyPalette();
+    if ('radius' in change || 'dist' in change) palette?.preview();
   }
   function applyPalette() {
     if (!palSet.on) { palette?.destroy(); palette = null; paletteP = null; return; }

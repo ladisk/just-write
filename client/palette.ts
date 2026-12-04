@@ -1,8 +1,8 @@
 // Floating palette (an option, off by default): a round button showing the current tool; a tap
 // opens the chosen tools in a full circle around it. Drag the button to move it (the place is kept
-// per device and per screen orientation). With "follow my writing", it keeps its column and glides
-// up or down to the height of the writing when a stroke ends more than `dist` px above or below it,
-// so it never comes in beside the hand but does not stay behind at the top of the page. The top bar
+// per device and per screen orientation). With "follow my hand", it glides next to the hand when a
+// stroke ends more than `radius` px from the button: to `dist` px from the stroke end, on the side
+// where it was (so it keeps its side of the hand). The top bar
 // keeps all tools; the palette holds copies. Loaded only while the palette is switched on.
 // A solid panel: no opacity or blending over the ink. Taps on it never draw (it lies above the
 // ink canvas and takes its own pointer events).
@@ -14,7 +14,9 @@ export interface PaletteSettings {
   on: boolean;
   keep: boolean;
   follow: boolean;
-  /** With follow: how far (CSS px, up or down) the writing may get before the palette moves. */
+  /** With follow: how far (CSS px) a stroke may end from the button before the palette moves. */
+  radius: number;
+  /** With follow: how far from the end of the stroke the palette lands. */
   dist: number;
   hand: 'left' | 'right';
   /** Tools and actions in the palette: "pen:<preset id>", "shape", "lasso", "eraser", and the optional ones (see device.ts). */
@@ -33,7 +35,7 @@ export interface PaletteHost {
   longPressed?(): boolean;
 }
 
-const POS = 'jw-palette-pos', HUB = 52, ITEM = 44, GLIDE_MS = 900;
+const POS = 'jw-palette-pos', HUB = 52, ITEM = 44, GLIDE_MS = 300;
 const CELL = ITEM + 6;
 /** The rings for n items: one up to 13 items, else an inner and an outer ring (a full circle each). */
 function rings(n: number): { r: number; n: number }[] {
@@ -48,7 +50,7 @@ const orient = () => innerWidth > innerHeight ? 'landscape' : 'portrait';
 
 const CSS = `
 .palette { position: fixed; z-index: 4; width: 0; height: 0; touch-action: none; }
-.palette.glide { transition: left ${GLIDE_MS}ms ease-in-out, top ${GLIDE_MS}ms ease-in-out; }
+.palette.glide { transition: left ${GLIDE_MS}ms ease-out, top ${GLIDE_MS}ms ease-out; }
 .palette button { position: absolute; border-radius: 50%; border: 1px solid #c9ccd2; background: #f4f5f7;
   box-shadow: 0 3px 10px #0003; display: flex; align-items: center; justify-content: center; padding: 0;
   color: #1d2026; touch-action: none; }
@@ -57,6 +59,13 @@ const CSS = `
 .palette .it { width: ${ITEM}px; height: ${ITEM}px; }
 .palette .it.on { background: #dfe7fb; box-shadow: inset 0 0 0 2px #1a56db, 0 3px 10px #0003; }
 .palette .it svg, .palette .hub svg { width: 24px; height: 24px; }
+/* the preview of the two follow circles: one box clipped to the screen, border-only circles */
+.pal-preview { position: fixed; z-index: 3; overflow: hidden; pointer-events: none; }
+.pal-preview .ring { position: absolute; border-radius: 50%; border: 2px dashed #1a56db; box-sizing: border-box; }
+.pal-preview .ring.d { border-color: #8fa9e8; }
+.pal-preview .ring span { position: absolute; transform: translate(-50%, -50%); background: #fff; color: #1a56db; border-radius: 8px;
+  padding: 1px 6px; font: 600 12px system-ui, sans-serif; white-space: nowrap; }
+.pal-preview .ring.d span { color: #5b73b8; }
 `;
 
 export function initPalette(host: PaletteHost) {
@@ -65,7 +74,7 @@ export function initPalette(host: PaletteHost) {
   const hub = h('button', { class: 'hub', 'aria-label': 'Palette', 'aria-expanded': 'false', 'data-testid': 'palette-hub' });
   el.append(hub);
   document.body.append(el);
-  let open = false, x = 0, y = 0, glideTimer = 0, moves = 0;
+  let open = false, x = 0, y = 0, glideTimer = 0, moves = 0, pv: HTMLElement | null = null, pvTimer = 0;
 
   /** Distance from the centre to the outside of the open rings. */
   const extent = (n: number) => rings(n).at(-1)!.r + ITEM / 2 + 6;
@@ -183,14 +192,40 @@ export function initPalette(host: PaletteHost) {
       const st = host.settings();
       if (!st.on) return;
       if (open && !st.keep) { open = false; build(); }
-      if (!st.follow || Math.abs(sy - y) <= st.dist) return;
-      y = sy;
+      if (!st.follow || Math.hypot(sx - x, sy - y) <= st.radius) return;
+      // to `dist` from the stroke end, on the side the palette was (straight up if it was on the end)
+      let ux = x - sx, uy = y - sy;
+      const n = Math.hypot(ux, uy);
+      if (n) { ux /= n; uy /= n; } else { ux = 0; uy = -1; }
+      x = sx + ux * st.dist; y = sy + uy * st.dist;
       el.classList.add('glide');
       place(); savePos(); moves++;
       clearTimeout(glideTimer);
       glideTimer = window.setTimeout(() => el.classList.remove('glide'), GLIDE_MS + 50);
     },
-    destroy() { removeEventListener('resize', onResize); clearTimeout(glideTimer); el.remove(); },
+    /**
+     * Shows the two follow circles around the button while a slider moves, and for 1.2 s after:
+     * the circle of influence and the distance from the hand (dashed outlines with their values).
+     */
+    preview() {
+      const st = host.settings();
+      if (!st.on) return;
+      const R = Math.max(st.radius, st.dist);
+      const l = Math.max(0, x - R), t = Math.max(0, y - R), r = Math.min(innerWidth, x + R), b = Math.min(innerHeight, y + R);
+      if (!pv) { pv = h('div', { class: 'pal-preview', 'data-testid': 'pal-preview' }); document.body.append(pv); }
+      const ring = (cls: string, v: number, a: number) => {
+        const c = h('div', { class: 'ring ' + cls, 'data-testid': 'pal-preview-' + (cls === 'r' ? 'radius' : 'dist') }, h('span', {}, v + ' px'));
+        c.style.cssText = `width:${2 * v}px;height:${2 * v}px;left:${x - v - l}px;top:${y - v - t}px`;
+        const s = c.firstElementChild as HTMLElement, rad = a * Math.PI / 180;
+        s.style.left = v + v * Math.cos(rad) + 'px'; s.style.top = v + v * Math.sin(rad) + 'px';
+        return c;
+      };
+      pv.style.cssText = `left:${l}px;top:${t}px;width:${r - l}px;height:${b - t}px`;
+      pv.replaceChildren(ring('d', st.dist, 225), ring('r', st.radius, 45));
+      clearTimeout(pvTimer);
+      pvTimer = window.setTimeout(() => { pv?.remove(); pv = null; }, 1200);
+    },
+    destroy() { removeEventListener('resize', onResize); clearTimeout(glideTimer); clearTimeout(pvTimer); pv?.remove(); el.remove(); },
     /** For tests. */
     debug: () => ({ open, x, y, moves }),
   };

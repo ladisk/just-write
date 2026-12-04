@@ -272,8 +272,21 @@ test('floating palette: off by default, loaded when on, picks tools, follows the
   await p.getByRole('switch', { name: 'Floating palette' }).click();
   await expect(p.getByTestId('palette')).toHaveCount(1);
   expect(scripts.some(u => /\/palette-[\w-]+\.js$/.test(u))).toBe(true);
-  await p.getByRole('switch', { name: 'Follow my writing (up and down)' }).click();
-  await expect(p.getByTestId('pal-dist')).toHaveText('300 px');
+  await p.getByRole('switch', { name: 'Follow my hand' }).click();
+  await expect(p.getByTestId('pal-radius')).toHaveText('250 px');
+  await expect(p.getByTestId('pal-dist')).toHaveText('180 px');
+  await expect(p.getByTestId('pal-preview')).toHaveCount(0);
+  // the preview while a slider moves: dashed circles of the right size, gone after about 1.5 s
+  await p.getByRole('slider', { name: 'Circle of influence' }).fill('300');
+  await expect(p.getByTestId('pal-radius')).toHaveText('300 px');
+  expect((await p.getByTestId('pal-preview-radius').boundingBox())!.width).toBe(600);
+  expect((await p.getByTestId('pal-preview-dist').boundingBox())!.width).toBe(360);
+  await p.getByRole('slider', { name: 'Distance from hand' }).fill('100');
+  expect((await p.getByTestId('pal-preview-dist').boundingBox())!.width).toBe(200);
+  await expect(p.getByTestId('pal-preview')).toHaveCount(0, { timeout: 2500 });
+  await p.getByRole('slider', { name: 'Circle of influence' }).fill('250');
+  await p.getByRole('slider', { name: 'Distance from hand' }).fill('180');
+  await expect(p.getByTestId('pal-preview')).toHaveCount(0, { timeout: 2500 });
   await p.getByTestId('status').click();   // closes the menu
 
   // a tap on the button opens the ring; picking a tool keeps it open; nothing is drawn
@@ -300,18 +313,21 @@ test('floating palette: off by default, loaded when on, picks tools, follows the
   expect(await visible(p)).toBe(n0);
   expect(JSON.parse(await p.evaluate(() => localStorage.getItem('jw-palette-pos')!)).landscape).toEqual({ x: Math.round(at.x), y: Math.round(at.y) });
 
-  // a stroke ending less than 300 px above or below: the palette stays, even far to the side
-  await draw(p, 700, at.y + 150);
+  // a stroke ending inside the circle of influence (250 px): the palette stays
+  await draw(p, at.x - 60, at.y + 100);
   await expect.poll(() => visible(p)).toBe(n0 + 1);
   expect((await pal(p))!.moves).toBe(0);
-  // further up or down: it glides to the height of the stroke end and keeps its column
-  await draw(p, 300, at.y - 450);
+  // outside it: it lands 180 px from the stroke end, on the side it was
+  const sx = at.x + 100, sy = at.y - 450, e = [sx + 96, sy + Math.sin(12) * 10];
+  await draw(p, sx, sy);
   await expect.poll(() => visible(p)).toBe(n0 + 2);
   const after = (await pal(p))!;
   expect(after.moves).toBe(1);
-  expect(after.x).toBe(at.x);
-  expect(Math.abs(after.y - (at.y - 450))).toBeLessThan(40);
-  await p.waitForTimeout(1000);   // the glide
+  const want = [at.x - e[0], at.y - e[1]], len = Math.hypot(want[0], want[1]);
+  expect(Math.abs(Math.hypot(after.x - e[0], after.y - e[1]) - 180)).toBeLessThan(4);
+  expect(Math.abs((after.x - e[0]) / 180 - want[0] / len)).toBeLessThan(0.03);
+  expect(Math.abs((after.y - e[1]) / 180 - want[1] / len)).toBeLessThan(0.03);
+  await p.waitForTimeout(500);   // the glide
   const end = (await hub.boundingBox())!;
   expect(Math.abs(end.x + 26 - after.x)).toBeLessThan(2);
 
@@ -450,6 +466,9 @@ test('screens at 820x1180: pin, image selected, palette open, palette settings',
   await p.getByRole('button', { name: 'More' }).click();
   await p.getByTestId('palette-menu').click();
   await p.getByRole('switch', { name: 'Floating palette' }).click();
+  await p.getByRole('switch', { name: 'Follow my hand' }).click();
+  await p.getByRole('slider', { name: 'Circle of influence' }).fill('300');
+  await p.screenshot({ path: `${SHOTS}/palette-preview-820x1180.png` });
   const menu = (await p.locator('.palmenu').boundingBox())!;
   expect(menu.x + menu.width).toBeLessThanOrEqual(820);
   await p.screenshot({ path: `${SHOTS}/palette-settings-820x1180.png` });

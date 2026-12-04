@@ -32,7 +32,8 @@ export function paletteSettings(): PaletteSettings {
   let v: any = {};
   try { v = JSON.parse(localStorage.getItem(PALETTE) ?? '{}') ?? {}; } catch { /* defaults */ }
   return { on: v.on === true, keep: v.keep !== false, follow: v.follow === true,
-    dist: typeof v.dist === 'number' ? Math.min(800, Math.max(100, v.dist)) : 300,
+    radius: typeof v.radius === 'number' ? Math.min(600, Math.max(100, v.radius)) : 250,
+    dist: typeof v.dist === 'number' ? Math.min(400, Math.max(80, v.dist)) : 180,
     hand: v.hand === 'left' ? 'left' : 'right', tools: Array.isArray(v.tools) ? v.tools.filter((t: unknown) => typeof t === 'string') : [] };
 }
 export const savePalette = (s: PaletteSettings) => localStorage.setItem(PALETTE, JSON.stringify(s));
