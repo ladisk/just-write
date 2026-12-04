@@ -73,7 +73,10 @@ export function popMenu(anchor: Element, items: (HTMLElement | null)[], opts: { 
   setTimeout(() => document.addEventListener('pointerdown', off, true));
   document.body.append(m);
   m.style.left = Math.max(6, Math.min(r.left, innerWidth - m.offsetWidth - 6)) + 'px';
-  m.style.maxHeight = Math.max(160, innerHeight - r.bottom - 16) + 'px';
+  // near the bottom of the screen (a row of the notes list) the menu opens upwards
+  const below = innerHeight - r.bottom - 16, above = r.top - 16;
+  if (below < 320 && above > below) { m.style.top = 'auto'; m.style.bottom = innerHeight - r.top + 6 + 'px'; }
+  m.style.maxHeight = Math.max(160, below < 320 && above > below ? above : below) + 'px';
   return m;
 }
 
@@ -155,6 +158,7 @@ const ICONS: Record<string, string> = {
   target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.6v.6"/><path d="M12 17.2v.1"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M10.3 3.5h3.4l.5 2.3 1.7 1 2.2-.8 1.7 3-1.7 1.5v2l1.7 1.5-1.7 3-2.2-.8-1.7 1-.5 2.3h-3.4l-.5-2.3-1.7-1-2.2.8-1.7-3 1.7-1.5v-2L4.2 9.9l1.7-3 2.2.8 1.7-1z"/>',
   hand: '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10.5V4a1.5 1.5 0 0 1 3 0v6.5"/><path d="M14 10.5V5.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a6 6 0 0 1-4.6-2.2L3.3 16a1.6 1.6 0 0 1 2.4-2.1L8 16"/>',
 };
 export function icon(name: string) {

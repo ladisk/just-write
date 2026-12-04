@@ -1,12 +1,12 @@
 // Button names on touch screens, which have no hover tooltips: holding a button of the toolbar,
-// the floating palette or the selection bar for about half a second shows its name in a small
+// the floating palette, the selection bar or the notes list for about half a second shows its name in a small
 // solid label beside it, and the release does not press the button. Buttons whose long press
 // already does something (the shape button opens its menu) carry data-own-press and are left out.
 
 import { h } from './ui.ts';
 
 export const PRESS_MS = 500;
-const SEL = '.toolbar button, .palette button, .selbar button';
+const SEL = '.toolbar button, .palette button, .selbar button, .listtools button, ul.notes .icon, header.bar button[aria-label]';
 
 /** The name of a button as shown: its label, and its tooltip when that says more. */
 function nameOf(b: HTMLElement): [string, string] {

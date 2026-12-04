@@ -51,6 +51,7 @@ export class Sync {
   private queue: Promise<void> = Promise.resolve();
   private openNote: { note: string; have: () => Have } | null = null;
   private status: Status = 'offline';
+  private pulls = new Map<string, () => void>();
   private folderWaits: { act: string; path: string; res: (ok: boolean) => void }[] = [];
   private h: SyncHandlers;
 
@@ -146,6 +147,7 @@ export class Sync {
         raiseCounter(m.ops.reduce((a: number, o: Op) => Math.max(a, Number(o.id.split(':').pop()) || 0), 0));
         this.h.ops(m.note, m.ops);
         await db.saveRemoteOps(m.note, m.ops);
+        this.pulls.get(m.note)?.();
         break;
       case 'ack':
         for (const id of m.ids) this.inFlight.delete(id);
@@ -211,6 +213,15 @@ export class Sync {
   open(note: string, have: () => Have) {
     this.openNote = { note, have };
     if (this.authed) this.send({ t: 'open', note, have: have() });
+  }
+  /** Fetches the ops of a note that this device lacks, without opening it; false when offline or no answer in 8 s. */
+  pull(note: string, have: Have): Promise<boolean> {
+    if (!this.authed || !this.send({ t: 'open', note, have })) return Promise.resolve(false);
+    return new Promise(res => {
+      const end = (ok: boolean) => { clearTimeout(timer); this.pulls.delete(note); this.send({ t: 'close' }); res(ok); };
+      const timer = setTimeout(end, 8000, false);
+      this.pulls.set(note, () => end(true));
+    });
   }
   close() {
     if (this.openNote && this.authed) this.send({ t: 'close' });
