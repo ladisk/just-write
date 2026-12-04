@@ -25,8 +25,9 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => { server?.kill(); rmSync(dir, { recursive: true, force: true }); });
 
-async function device(browser: Browser, name: string, viewport = { width: 1366, height: 1024 }) {
-  const ctx = await browser.newContext({ viewport, acceptDownloads: true });
+async function device(browser: Browser, name: string, viewport = { width: 1366, height: 1024 }, opts: { touch?: boolean; init?: Record<string, string> } = {}) {
+  const ctx = await browser.newContext({ viewport, acceptDownloads: true, hasTouch: opts.touch ?? false });
+  if (opts.init) await ctx.addInitScript(kv => { for (const [k, v] of Object.entries(kv)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v); }, opts.init);
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(`${name}: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') errors.push(`${name}: ${m.text()}`); });
@@ -256,7 +257,7 @@ test('insert an image: shown, moved with the lasso, kept after reload, on the ot
 
 const pal = (p: Page) => jw(p, 'window.__jw.palette()') as Promise<{ open: boolean; x: number; y: number; moves: number; edge: number } | null>;
 
-test('floating palette: off by default, loaded when on, picks tools, follows the writing up and down', async ({ browser }) => {
+test('floating palette: off by default, loaded when on, picks tools, moves by drag', async ({ browser }) => {
   A = await device(browser, 'ipad');
   const p = A.page;
   const scripts: string[] = [];
@@ -272,23 +273,7 @@ test('floating palette: off by default, loaded when on, picks tools, follows the
   await p.getByRole('switch', { name: 'Floating palette' }).click();
   await expect(p.getByTestId('palette')).toHaveCount(1);
   expect(scripts.some(u => /\/palette-[\w-]+\.js$/.test(u))).toBe(true);
-  await p.getByRole('switch', { name: 'Follow my hand' }).click();
-  await expect(p.getByTestId('pal-radius')).toHaveText('250 px');
-  await expect(p.getByTestId('pal-dist')).toHaveText('180 px');
-  await expect(p.getByTestId('pal-preview')).toHaveCount(0);
-  // the preview while a slider moves: dashed circles of the right size, gone after about 1.5 s
-  await p.getByRole('slider', { name: 'Circle of influence' }).fill('300');
-  await expect(p.getByTestId('pal-radius')).toHaveText('300 px');
-  // both circles count from the palette's edge (its open ring), not its centre
-  const E0 = (await pal(p))!.edge;
-  expect((await p.getByTestId('pal-preview-radius').boundingBox())!.width).toBeCloseTo(2 * (E0 + 300), 0);
-  expect((await p.getByTestId('pal-preview-dist').boundingBox())!.width).toBeCloseTo(2 * (E0 + 180), 0);
-  await p.getByRole('slider', { name: 'Distance from hand' }).fill('100');
-  expect((await p.getByTestId('pal-preview-dist').boundingBox())!.width).toBeCloseTo(2 * (E0 + 100), 0);
-  await expect(p.getByTestId('pal-preview')).toHaveCount(0, { timeout: 2500 });
-  await p.getByRole('slider', { name: 'Circle of influence' }).fill('250');
-  await p.getByRole('slider', { name: 'Distance from hand' }).fill('180');
-  await expect(p.getByTestId('pal-preview')).toHaveCount(0, { timeout: 2500 });
+  await expect(p.getByTestId('pal-mode-fixed')).toHaveAttribute('aria-pressed', 'true');
   await p.getByTestId('status').click();   // closes the menu
 
   // a tap on the button opens the ring; picking a tool keeps it open; nothing is drawn
@@ -315,42 +300,10 @@ test('floating palette: off by default, loaded when on, picks tools, follows the
   expect(await visible(p)).toBe(n0);
   expect(JSON.parse(await p.evaluate(() => localStorage.getItem('jw-palette-pos')!)).landscape).toEqual({ x: Math.round(at.x), y: Math.round(at.y) });
 
-  // a stroke ending right of the palette, within 250 px of its edge: the palette stays
+  // a stroke next to the palette: it stays where it is
   await draw(p, at.x + 104, at.y + 50);
   await expect.poll(() => visible(p)).toBe(n0 + 1);
-  expect((await pal(p))!.moves).toBe(0);
-  // outside it: it lands 180 px (edge to hand) from the stroke end, on the side it was
-  const sx = at.x + 100, sy = at.y - 450, e = [sx + 96, sy + Math.sin(12) * 10];
-  await draw(p, sx, sy);
-  await expect.poll(() => visible(p)).toBe(n0 + 2);
-  const after = (await pal(p))!;
-  expect(after.moves).toBe(1);
-  const want = [at.x - e[0], at.y - e[1]], len = Math.hypot(want[0], want[1]);
-  const D = 180 + after.edge;
-  expect(Math.abs(Math.hypot(after.x - e[0], after.y - e[1]) - D)).toBeLessThan(4);
-  expect(Math.abs((after.x - e[0]) / D - want[0] / len)).toBeLessThan(0.03);
-  expect(Math.abs((after.y - e[1]) / D - want[1] / len)).toBeLessThan(0.03);
-  await p.waitForTimeout(500);   // the glide
-  const end = (await hub.boundingBox())!;
-  expect(Math.abs(end.x + 26 - after.x)).toBeLessThan(2);
-  // a stroke ending left of the palette: it never lands on the right of a right hand
-  await draw(p, 100, 800);
-  await expect.poll(() => visible(p)).toBe(n0 + 3);
-  const after2 = (await pal(p))!;
-  expect(after2.moves).toBe(2);
-  expect(after2.x).toBeLessThan(196);
-  await p.waitForTimeout(500);
-  // writing close to the palette but left of it: it moves to the left of the hand
-  const b1 = (await hub.boundingBox())!;
-  await p.mouse.move(b1.x + 26, b1.y + 26); await p.mouse.down();
-  await p.mouse.move(800, 500, { steps: 6 }); await p.mouse.up();
-  const at3 = (await pal(p))!;
-  await draw(p, at3.x - at3.edge - 150, at3.y);   // ends about 54 px left of the edge
-  await expect.poll(() => visible(p)).toBe(n0 + 4);
-  const after3 = (await pal(p))!;
-  expect(after3.moves).toBe(3);
-  expect(after3.x).toBeLessThan(at3.x - at3.edge - 54 - after3.edge);
-  await p.waitForTimeout(500);
+  expect(await pal(p)).toMatchObject({ x: at.x, y: at.y });
 
   // switched off: gone
   await p.getByRole('button', { name: 'More' }).click();
@@ -487,9 +440,6 @@ test('screens at 820x1180: pin, image selected, palette open, palette settings',
   await p.getByRole('button', { name: 'More' }).click();
   await p.getByTestId('palette-menu').click();
   await p.getByRole('switch', { name: 'Floating palette' }).click();
-  await p.getByRole('switch', { name: 'Follow my hand' }).click();
-  await p.getByRole('slider', { name: 'Circle of influence' }).fill('300');
-  await p.screenshot({ path: `${SHOTS}/palette-preview-820x1180.png` });
   const menu = (await p.locator('.palmenu').boundingBox())!;
   expect(menu.x + menu.width).toBeLessThanOrEqual(820);
   await p.screenshot({ path: `${SHOTS}/palette-settings-820x1180.png` });
@@ -497,5 +447,160 @@ test('screens at 820x1180: pin, image selected, palette open, palette settings',
   await p.getByTestId('palette-hub').click();
   await p.screenshot({ path: `${SHOTS}/palette-open-820x1180.png` });
   await P.ctx.close();
+  expect(errors).toEqual([]);
+});
+
+// ---------- hold a finger ----------
+
+async function holdSetup(browser: Browser, init: Record<string, string>, viewport = { width: 820, height: 1180 }) {
+  const P = await device(browser, 'ipad', viewport, { touch: true, init: { 'jw-tip-seen': '1', 'jw-finger': 'off', ...init } });
+  await newNote(P.page);
+  const cdp = await P.ctx.newCDPSession(P.page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', pts: { x: number; y: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  // the first touch in a page is slow in Chromium: a two-finger tap first
+  await touch('touchStart', [{ x: 150, y: 600 }, { x: 220, y: 600 }]); await touch('touchEnd', []); await P.page.waitForTimeout(600);
+  return { ...P, touch };
+}
+const holdPal = (mode: string, keep = false) => ({ 'jw-palette': JSON.stringify({ on: true, keep, mode, tools: ['lasso', 'eraser'] }) });
+
+test('hold a finger: the button is hidden; 500 ms opens the ring under the finger; no scroll, no stroke; a pick closes it', async ({ browser }) => {
+  const { ctx, page: p, touch } = await holdSetup(browser, holdPal('hold'));
+  await expect(p.getByTestId('palette')).toHaveCount(1);
+  await expect(p.getByTestId('palette-hub')).toBeHidden();
+  const o0 = await jw(p, 'JSON.stringify([window.__jw.ink().ox, window.__jw.ink().oy])');
+  const n0 = await visible(p);
+  await touch('touchStart', [{ x: 400, y: 600 }]);
+  await p.waitForTimeout(500);
+  await touch('touchEnd', []);
+  await expect.poll(async () => (await pal(p))!.open).toBe(true);
+  const at = (await pal(p))!;
+  expect(Math.abs(at.x - 400)).toBeLessThan(2); expect(Math.abs(at.y - 600)).toBeLessThan(2);
+  await expect(p.getByTestId('palette-hub')).toBeVisible();
+  await p.screenshot({ path: `${SHOTS}/palette-hold-820x1180.png` });
+  expect(await jw(p, 'JSON.stringify([window.__jw.ink().ox, window.__jw.ink().oy])')).toBe(o0);
+  expect(await visible(p)).toBe(n0);
+  // picking closes the ring and sets the tool
+  await p.locator('.palette [data-pal="eraser"]').tap();
+  await expect(p.getByRole('button', { name: 'Stroke eraser', exact: true })).toHaveClass(/on/);
+  expect((await pal(p))!.open).toBe(false);
+  await expect(p.getByTestId('palette-hub')).toBeHidden();
+  // a hold near the top-left corner stays on the screen, below the toolbar
+  const top = await p.evaluate(() => document.querySelector('.toolbar')!.getBoundingClientRect().bottom);
+  await touch('touchStart', [{ x: 5, y: top + 8 }]); await p.waitForTimeout(500); await touch('touchEnd', []);
+  await expect.poll(async () => (await pal(p))!.open).toBe(true);
+  const c = (await pal(p))!;
+  expect(c.x).toBeGreaterThanOrEqual(c.edge - 1); expect(c.y).toBeGreaterThanOrEqual(top + c.edge - 1);
+  // a tap on the hub closes it
+  await p.getByTestId('palette-hub').tap();
+  expect((await pal(p))!.open).toBe(false);
+  await ctx.close();
+  expect(errors).toEqual([]);
+});
+
+test('hold a finger: a quick swipe still scrolls and opens nothing; a second finger cancels the hold', async ({ browser }) => {
+  const { ctx, page: p, touch } = await holdSetup(browser, holdPal('hold'));
+  const oy = () => jw(p, 'window.__jw.ink().oy') as Promise<number>;
+  const y0 = await oy();
+  await touch('touchStart', [{ x: 400, y: 800 }]);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', [{ x: 400, y: 800 - i * 25 }]);
+  await p.waitForTimeout(550);   // held after moving: still nothing
+  await touch('touchEnd', []);
+  expect((await pal(p))!.open).toBe(false);
+  expect(await oy()).toBeLessThan(y0 - 50);
+  // a second finger before 450 ms: no ring
+  await touch('touchStart', [{ x: 400, y: 600 }]); await p.waitForTimeout(200);
+  await touch('touchStart', [{ x: 400, y: 600 }, { x: 460, y: 600 }]); await p.waitForTimeout(500);
+  await touch('touchEnd', []);
+  expect((await pal(p))!.open).toBe(false);
+  // a pen or mouse press never opens it
+  await p.mouse.move(300, 500); await p.mouse.down(); await p.waitForTimeout(550); await p.mouse.up();
+  expect((await pal(p))!.open).toBe(false);
+  await ctx.close();
+  expect(errors).toEqual([]);
+});
+
+test('hold a finger: with finger drawing on, a hold opens the ring and saves no stroke; a swipe still draws', async ({ browser }) => {
+  const { ctx, page: p, touch } = await holdSetup(browser, { ...holdPal('hold'), 'jw-finger': 'on' });
+  const n0 = await visible(p);
+  await touch('touchStart', [{ x: 300, y: 500 }]);
+  await touch('touchMove', [{ x: 303, y: 502 }]);
+  await p.waitForTimeout(500);
+  await touch('touchEnd', []);
+  await expect.poll(async () => (await pal(p))!.open).toBe(true);
+  await p.waitForTimeout(300);
+  expect(await visible(p)).toBe(n0);
+  // a stroke outside the ring closes it, and draws
+  await touch('touchStart', [{ x: 700, y: 1000 }]);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', [{ x: 700 + i * 12, y: 1000 + Math.sin(i) * 10 }]);
+  await touch('touchEnd', []);
+  await expect.poll(() => visible(p)).toBe(n0 + 1);
+  expect((await pal(p))!.open).toBe(false);
+  await ctx.close();
+  expect(errors).toEqual([]);
+});
+
+test('hold mode on a laptop: right-click opens the ring; "keep open" holds it until the hub is tapped; settings switch modes', async ({ browser }) => {
+  const P = await device(browser, 'laptop', { width: 1366, height: 1024 });
+  const p = P.page;
+  await newNote(p);
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.getByTestId('palette-menu').click();
+  await p.getByRole('switch', { name: 'Floating palette' }).click();
+  await expect(p.getByTestId('palette-hub')).toBeVisible();   // fixed by default
+  await p.getByTestId('pal-mode-hold').click();
+  await expect(p.getByTestId('hold-hint')).toHaveText('Hold a finger on the page to open the palette');
+  expect(JSON.parse(await p.evaluate(() => localStorage.getItem('jw-palette')!)).mode).toBe('hold');
+  await expect(p.getByTestId('palette-hub')).toBeHidden();
+  await p.getByTestId('status').click();
+  await p.mouse.click(600, 500, { button: 'right' });
+  await expect.poll(async () => (await pal(p))!.open).toBe(true);
+  expect(Math.abs((await pal(p))!.x - 600)).toBeLessThan(2);
+  const n0 = await visible(p);
+  await p.locator('.palette [data-pal="lasso"]').click();   // keep is on by default: stays open
+  expect((await pal(p))!.open).toBe(true);
+  await p.getByTestId('palette-hub').click();
+  expect((await pal(p))!.open).toBe(false);
+  await p.mouse.click(600, 500, { button: 'right' });
+  await expect.poll(async () => (await pal(p))!.open).toBe(true);
+  await p.locator('.toolbar .pen').first().click();
+  await draw(p, 100, 800);   // a stroke outside closes it
+  expect((await pal(p))!.open).toBe(false);
+  expect(await visible(p)).toBe(n0 + 1);
+  // back to fixed: the button returns, a right-click opens nothing
+  await p.getByRole('button', { name: 'More' }).click();
+  await p.getByTestId('palette-menu').click();
+  await p.getByTestId('pal-mode-fixed').click();
+  await p.getByTestId('status').click();
+  await expect(p.getByTestId('palette-hub')).toBeVisible();
+  await p.mouse.click(600, 500, { button: 'right' });
+  expect((await pal(p))!.open).toBe(false);
+  await P.ctx.close();
+  expect(errors).toEqual([]);
+});
+
+test('hold and slide: slide toward a tool without reaching it and lift to pick; near the centre keeps the ring', async ({ browser }) => {
+  for (const finger of ['off', 'on']) {
+    const { ctx, page: p, touch } = await holdSetup(browser, { ...holdPal('hold'), 'jw-finger': finger });
+    const n0 = await visible(p), view = () => jw(p, 'JSON.stringify([window.__jw.ink().ox, window.__jw.ink().oy])');
+    const v0 = await view();
+    // lift near the centre: nothing picked, the ring stays open
+    await touch('touchStart', [{ x: 400, y: 600 }]); await p.waitForTimeout(500);
+    await touch('touchMove', [{ x: 410, y: 612 }]); await touch('touchEnd', []);
+    await expect.poll(async () => (await pal(p))!.open).toBe(true);
+    await expect(p.locator('.palette .it.on')).toHaveCount(0);
+    await p.getByTestId('palette-hub').tap();
+    // slide up toward the first tool (lasso), short of it, and lift
+    await touch('touchStart', [{ x: 400, y: 600 }]); await p.waitForTimeout(500);
+    await expect.poll(async () => (await pal(p))!.open).toBe(true);
+    for (let i = 1; i <= 4; i++) await touch('touchMove', [{ x: 400 + i * 2, y: 600 - i * 11 }]);
+    await expect(p.locator('.palette .it.hot')).toHaveAttribute('data-pal', 'lasso');
+    await touch('touchEnd', []);
+    await expect(p.getByRole('button', { name: 'Lasso', exact: true })).toHaveClass(/on/);
+    expect((await pal(p))!.open).toBe(false);
+    await p.waitForTimeout(300);
+    expect(await visible(p)).toBe(n0);
+    expect(await view()).toBe(v0);
+    await ctx.close();
+  }
   expect(errors).toEqual([]);
 });

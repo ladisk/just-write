@@ -76,14 +76,23 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   the current pen, or of the selection. Saved palettes keep their items. It stays open after a pick unless "Keep open" is switched off. The top bar
   keeps all tools. Drag the button to move it; the place is kept per device and per
   screen orientation.
-- "Follow my hand" (off by default). Distances count from the palette's edge (its open ring),
-  not its centre. The palette moves when a stroke ends more than the "circle of influence"
-  (100 to 600 px, default 250) from its edge, on or right next to it, or on its far side (so it
-  would be on the writing hand's side). It glides (0.3 s) to "distance from hand" (80 to 400 px,
-  default 180, edge to hand) from the stroke end, in the direction it was, but never on the
-  writing hand's side: left of the hand for a right-handed writer, right of it for a left-handed
-  one (a Left-handed / Right-handed choice, default right). Two sliders set the sizes; while one
-  moves, two dashed circles show them around the palette.
+- Where (More > Palette > Where), per device: "Fixed" or "Hold a finger" (default Fixed). Old
+  "follow my hand" settings are ignored.
+  - Fixed: the round button stays where you drag it; a tap opens the ring.
+  - Hold a finger: no button. One finger held still on the page (450 ms, under 10 px) opens the
+    ring centred on the finger, kept inside the screen below the toolbar, with the current tool in
+    the middle. The held finger does not scroll, draw, undo or count as a tap. Moving before 450 ms
+    is a normal scroll (or a stroke with finger drawing); a second finger before 450 ms cancels the
+    hold; with finger drawing on, the dot of the held finger is dropped, never saved. A pen or
+    mouse press never opens it; on a laptop a right-click on the page opens it at the cursor.
+  - Pick by tap (Pencil, mouse, finger), or hold, slide and lift: the finger that opened the ring
+    slides toward a tool and lifts. From 30 px off the centre the item in that direction (nearest
+    angle, on the nearest ring) is lit and picked on lift, without hitting it exactly. Lifting
+    near the centre picks nothing and leaves the ring open. Items keep fixed places.
+  - A pick closes the ring unless "Keep open after picking" is on; then it closes on a tap on
+    the hub, a tap on the page outside it, or a stroke starting outside it.
+  - The first time it is chosen, a one-line tip: "Hold a finger on the page to open the
+    palette". The Help page has a line.
 - Taps on the palette never draw.
 
 ## Later

@@ -33,10 +33,10 @@ the laptop and other devices, with your own server for sync.
 - **Floating palette (option):** More > "Palette..." turns on a round button with the
   current tool; a tap opens the tools you chose in a circle around it (two rings when there
   are many). Besides the pens and tools it can hold laser, single shapes, undo, redo, image,
-  pin, paste, follow, finger drawing, add page and a colour chooser. Drag it anywhere.
-  "Follow my hand" makes it glide next to the hand when a stroke ends outside a circle around
-  it (counted from its edge), right next to it, or on its far side. It keeps its side of the hand
-  but never sits on the writing hand's side; two sliders set the circle and the distance.
+  pin, paste, follow, finger drawing, add page and a colour chooser. Drag it anywhere in Fixed mode.
+  "Where" chooses Fixed (the round button stays where you drag it) or Hold a finger: no
+  button; hold one finger still on the page and the tools open in a circle under it. Hold a
+  finger, slide to a tool, lift to pick it, or tap a tool. A laptop opens it with a right-click.
 - **Notes list:** search over all folders (accents ignored), sort, recent notes,
   select several notes to move or delete, move and delete folders, a trash (30
   days, restore), and a whiteboard. A gear button (Settings) opens the settings of this
