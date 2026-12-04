@@ -346,3 +346,19 @@ test('app version, check for update, reload; the new version chip waits for the 
   await U.ctx.close();
   expect(errors).toEqual([]);
 });
+
+test('the list opens without its rarely used parts; select mode loads them', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 1024 } });
+  const p = await ctx.newPage();
+  const urls: string[] = [];
+  p.on('request', r => urls.push(r.url()));
+  await p.goto(links.laptop);
+  await expect(p.locator('ul.notes li.footer')).toBeVisible();
+  await expect(p.getByText('Toolbar test')).toBeVisible();
+  expect(urls.some(u => u.includes('list-more'))).toBe(false);
+  await p.getByRole('button', { name: 'Select' }).click();
+  await expect(p.getByTestId('sel-count')).toHaveText('0 selected');
+  expect(urls.some(u => u.includes('list-more'))).toBe(true);
+  await ctx.close();
+  expect(errors).toEqual([]);
+});
