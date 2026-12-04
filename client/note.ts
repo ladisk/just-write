@@ -18,7 +18,7 @@ type Action =
   | { kind: 'recolor'; ids: string[]; from: Record<string, string>; to: string }
   | { kind: 'xform'; ids: string[]; m: Matrix }
   | { kind: 'style'; ids: string[]; from: Record<string, StyleVal>; to: StyleVal };
-type StyleVal = { w?: number; dash?: Dash | null };
+type StyleVal = { w?: number; dash?: Dash | null; gap?: number | null };
 
 let toolKind: ToolKind = 'pen';
 let shapeKind: ShapeKind = 'line';
@@ -96,7 +96,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     const from: Record<string, StyleVal> = {};
     for (const id of ids) {
       const st = state.get(id)!.stroke!;
-      from[id] = { ...(to.w !== undefined && { w: st.w }), ...(to.dash !== undefined && { dash: st.dash ?? null }) };
+      from[id] = { ...(to.w !== undefined && { w: st.w }), ...(to.dash !== undefined && { dash: st.dash ?? null }), ...(to.gap !== undefined && { gap: st.gap ?? null }) };
     }
     if (makeOp(id => ({ id, t: 'style', ids, ...to }))) did({ kind: 'style', ids, from, to });
   }
@@ -211,7 +211,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       onChange(v) {
         const i = presets.findIndex(x => x.id === p.id);
         if (i < 0) return;
-        const next: pens.Preset = { id: p.id, tool: v.tool, color: v.color, w: Math.round(v.w * 10) / 10, ...(v.dash && { dash: v.dash }) };
+        const next: pens.Preset = { id: p.id, tool: v.tool, color: v.color, w: Math.round(v.w * 10) / 10, ...(v.dash && { dash: v.dash, ...(v.gap !== undefined && { gap: v.gap }) }) };
         presets = presets.map(x => x.id === p.id ? next : x); pens.save(presets);
         if (activeId === p.id) toolKind = next.tool;
         paintPen(b, next); markTool();
@@ -352,6 +352,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
         if (field === 'color') { recolor(v.color); renderQuick(); }
         else if (field === 'w') restyle({ w: Math.round(v.w * 10) / 10 });
         else if (field === 'dash') restyle({ dash: v.dash ?? null });
+        else if (field === 'gap') restyle({ gap: v.gap ?? null });
       },
     });
   }
@@ -361,7 +362,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
 
   // ---------- ink ----------
   const ink: Ink = createInk({
-    tool: () => { const p = preset(); return { kind: toolKind, ink: p.tool, color: p.color, w: p.w, ...(p.dash && { dash: p.dash }) }; },
+    tool: () => { const p = preset(); return { kind: toolKind, ink: p.tool, color: p.color, w: p.w, ...(p.dash && { dash: p.dash, ...(p.gap !== undefined && { gap: p.gap }) }) }; },
     newId: nextId,
     commit(id: string, stroke: Stroke) {
       const op: Op = { id, t: 'add', stroke };

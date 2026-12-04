@@ -1,9 +1,9 @@
 // Pen presets: the user's own pens and highlighters, kept per device in localStorage.
 // Also the recently used colours. The editor for them is in style-editor.ts (loaded when opened).
 
-import { DASHES, HL_COLOR, HL_WIDTH, PEN_COLORS, PEN_WIDTH, dashPattern, type Dash, type Tool } from '../shared/ops.ts';
+import { DASHES, HL_COLOR, HL_WIDTH, PEN_COLORS, PEN_WIDTH, cleanGap, dashPattern, type Dash, type Tool } from '../shared/ops.ts';
 
-export interface Preset { id: string; tool: Tool; color: string; w: number; dash?: Dash }
+export interface Preset { id: string; tool: Tool; color: string; w: number; dash?: Dash; gap?: number }
 
 const KEY = 'jw-pens', ACTIVE = 'jw-pen', RECENT = 'jw-recent-colors', RECENT_N = 8;
 export const W_MIN = 0.5, W_MAX = 12;
@@ -22,7 +22,8 @@ export function defaults(): Preset[] {
 
 const valid = (p: any): p is Preset => p && typeof p.id === 'string' && (p.tool === 'pen' || p.tool === 'hl')
   && typeof p.color === 'string' && /^#[0-9a-f]{6}$/i.test(p.color) && typeof p.w === 'number' && p.w > 0 && p.w < 100
-  && (p.dash === undefined || (DASHES as unknown[]).includes(p.dash));
+  && (p.dash === undefined || (DASHES as unknown[]).includes(p.dash))
+  && (p.gap === undefined || cleanGap(p.gap) !== undefined);
 
 export function load(): Preset[] {
   try {
@@ -52,9 +53,9 @@ export function label(p: Preset) {
 }
 
 /** A short line in the preset's colour, width and line type, for its button (SVG, no layout cost). */
-export function sample(p: { tool: Tool; color: string; w: number; dash?: Dash }, len = 26) {
+export function sample(p: { tool: Tool; color: string; w: number; dash?: Dash; gap?: number }, len = 26) {
   const sw = Math.min(12, Math.max(1.5, p.w * 1.3)), pad = sw / 2 + 2;
-  const da = dashPattern(p.dash, Math.max(sw, 2)).join(' ');
+  const da = dashPattern(p.dash, Math.max(sw, 2), p.gap).join(' ');
   const el = document.createElement('span');
   el.className = 'sample';
   el.innerHTML = `<svg width="${len}" height="22" viewBox="0 0 ${len} 22" aria-hidden="true"><path d="M${pad} 11H${len - pad}" `

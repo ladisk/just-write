@@ -3,7 +3,7 @@
 // first opened, so it is not in the startup bundle. It sits in a `.menu.bar` popover, where
 // touchmove is not cancelled (Pencil taps and sliders work).
 
-import { type Dash, type Tool } from '../shared/ops.ts';
+import { GAP_MAX, GAP_MIN, type Dash, type Tool } from '../shared/ops.ts';
 import { W_MAX, W_MIN, addRecent, recent, sample } from './pens.ts';
 import { h, popMenu } from './ui.ts';
 
@@ -16,8 +16,8 @@ const LINES: { dash?: Dash; name: string }[] = [
   { name: 'Solid' }, { dash: 'dash', name: 'Dashed' }, { dash: 'dot', name: 'Dotted' }, { dash: 'dashdot', name: 'Centerline' },
 ];
 
-export interface Style { tool: Tool; color: string; w: number; dash?: Dash }
-export type Field = 'color' | 'w' | 'dash' | 'tool';
+export interface Style { tool: Tool; color: string; w: number; dash?: Dash; gap?: number }
+export type Field = 'color' | 'w' | 'dash' | 'gap' | 'tool';
 
 export interface EditorOpts {
   title: string;
@@ -68,6 +68,12 @@ export function openEditor(anchor: Element, o: EditorOpts) {
   width.addEventListener('input', () => { v.w = +width.value; set('w', false); });
   width.addEventListener('change', () => { v.w = +width.value; set('w', true); });
 
+  const gap = h('input', { type: 'range', min: GAP_MIN, max: GAP_MAX, step: 0.1, value: v.gap ?? 1, 'aria-label': 'Spacing' }) as HTMLInputElement;
+  const gapLabel = h('span', { class: 'wval' });
+  const gapRow = h('div', {}, h('div', { class: 'ed-label' }, 'Spacing ', gapLabel), gap);
+  gap.addEventListener('input', () => { v.gap = +gap.value; set('gap', false); });
+  gap.addEventListener('change', () => { v.gap = +gap.value; set('gap', true); });
+
   const lineBtns = LINES.map(l => {
     const b = h('button', { class: 'line', 'aria-label': l.name, title: l.name });
     b.append(sample({ tool: 'pen', color: '#1d2026', w: 1.6, dash: l.dash }, 40));
@@ -95,6 +101,8 @@ export function openEditor(anchor: Element, o: EditorOpts) {
     for (const [i, b] of lineBtns.entries()) b.classList.toggle('on', LINES[i].dash === v.dash);
     for (const b of kindBtns) b.classList.toggle('on', (b.textContent === 'Pen') === (v.tool === 'pen'));
     wLabel.textContent = v.w.toFixed(1) + ' pt';
+    gapRow.hidden = !v.dash;
+    gapLabel.textContent = (v.gap ?? 1).toFixed(1) + 'x';
   }
 
   const items: HTMLElement[] = [
@@ -109,6 +117,7 @@ export function openEditor(anchor: Element, o: EditorOpts) {
     width,
     h('div', { class: 'ed-label' }, 'Line'),
     h('div', { class: 'lines' }, ...lineBtns),
+    gapRow,
   ];
   if (o.onDelete) {
     const del = h('button', { class: 'ed-del', 'aria-label': 'Delete pen' }, 'Delete pen');

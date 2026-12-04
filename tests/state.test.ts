@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Layout, PAGE_H, makeId, parseId, validOp, type Op } from '../shared/ops.ts';
+import { Layout, PAGE_H, cleanGap, dashPattern, makeId, parseId, validOp, type Op } from '../shared/ops.ts';
 import { NoteState, pageLayout } from '../shared/state.ts';
 
 const add = (id: string, x = 10): Op => ({ id, t: 'add', stroke: { tool: 'pen', color: '#111111', w: 1.6, p: [x, 20, x + 5, 25] } });
@@ -180,7 +180,7 @@ describe('move, recolor, img, page', () => {
 });
 
 const xform = (id: string, ids: string[], m: number[]): Op => ({ id, t: 'xform', ids, m: m as any });
-const style = (id: string, ids: string[], f: { w?: number; dash?: any }): Op => ({ id, t: 'style', ids, ...f });
+const style = (id: string, ids: string[], f: { w?: number; dash?: any; gap?: number | null }): Op => ({ id, t: 'style', ids, ...f });
 const full = (s: NoteState) => s.visible().map(e => [e.id, e.stroke?.w, e.stroke?.dash ?? '', e.stroke?.p.join(','), e.img && JSON.stringify(e.img)]).sort();
 const rot90 = [0, 1, -1, 0, 0, 0];
 
@@ -257,6 +257,40 @@ describe('xform, style, dash', () => {
     expect(validOp({ id: 'a:1', t: 'style', ids: ['b:1'] })).toBeNull();
     expect(validOp({ id: 'a:1', t: 'style', ids: ['b:1'], w: 0 })).toBeNull();
     expect(validOp({ id: 'a:1', t: 'style', ids: ['b:1'], dash: 'x' })).toBeNull();
+  });
+
+  it('dashPattern: gap scales only the gaps; default and 1 are the old pattern', () => {
+    expect(dashPattern('dash', 2)).toEqual([12, 9]);
+    expect(dashPattern('dash', 2, 1)).toEqual([12, 9]);
+    expect(dashPattern('dash', 2, 2)).toEqual([12, 18]);
+    expect(dashPattern('dot', 2, 0.5)).toEqual([0.01, 3.5]);
+    expect(dashPattern('dashdot', 2, 2)).toEqual([12, 14, 0.01, 14]);
+    expect(dashPattern(undefined, 2, 3)).toEqual([]);
+  });
+
+  it('gap: clean, validate, style set / undo / order independence', () => {
+    expect(cleanGap(9)).toBe(4);
+    expect(cleanGap(0.1)).toBe(0.5);
+    expect(cleanGap(1.26)).toBe(1.3);
+    expect(cleanGap('2')).toBeUndefined();
+    const st = { tool: 'pen', color: '#111111', w: 1, p: [1, 2], dash: 'dash' };
+    expect(validOp({ id: 'a:1', t: 'add', stroke: { ...st, gap: 2.04 } })).toMatchObject({ stroke: { gap: 2 } });
+    expect(validOp({ id: 'a:1', t: 'add', stroke: { ...st, gap: 99 } })).toMatchObject({ stroke: { gap: 4 } });
+    expect('gap' in (validOp({ id: 'a:1', t: 'add', stroke: { ...st, gap: 'x' } }) as any).stroke).toBe(false);
+    expect(validOp({ id: 'a:1', t: 'style', ids: ['b:1'], gap: 2 })).toEqual({ id: 'a:1', t: 'style', ids: ['b:1'], gap: 2 });
+    expect(validOp({ id: 'a:1', t: 'style', ids: ['b:1'], gap: null })).toEqual({ id: 'a:1', t: 'style', ids: ['b:1'], gap: null });
+    expect(validOp({ id: 'a:1', t: 'style', ids: ['b:1'], gap: 'x' })).toBeNull();
+    expect(validOp({ id: 'a:1', t: 'style', ids: ['b:1'], gap: 0 })).toMatchObject({ gap: 0.5 });
+
+    const ops = [add('a:1'), style('a:2', ['a:1'], { dash: 'dash', gap: 2 }), style('a:3', ['a:1'], { gap: 3 })];
+    const s = new NoteState(), r = new NoteState();
+    s.applyAll(ops); r.applyAll([...ops].reverse());
+    expect(s.get('a:1')!.stroke!.gap).toBe(3);
+    expect(r.get('a:1')!.stroke!.gap).toBe(3);
+    expect(s.apply(style('b:2', ['a:1'], { gap: 1.5 }))).toEqual([]);   // older than a:3
+    s.apply(style('a:4', ['a:1'], { gap: null }));                      // undo to the default
+    expect('gap' in s.get('a:1')!.stroke!).toBe(false);
+    expect(s.get('a:1')!.stroke!.dash).toBe('dash');
   });
 
   it('xform and style before the stroke arrives still apply', () => {

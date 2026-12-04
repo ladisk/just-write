@@ -53,7 +53,7 @@ function strokeOps(s: Stroke, hlState: PDFName): PDFOperator[] {
   if (s.tool === 'hl') out.push(setGraphicsState(hlState));
   out.push(setStrokingRgbColor(...rgb(s.color)), setLineWidth(s.w),
     setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round));
-  if (s.dash) out.push(setDashPattern(dashPattern(s.dash, s.w), 0));
+  if (s.dash) out.push(setDashPattern(dashPattern(s.dash, s.w, s.gap), 0));
   out.push(moveTo(p[0], p[1]));
   if (p.length === 2) out.push(lineTo(p[0] + 0.01, p[1]));
   for (let i = 2; i < p.length; i += 2) out.push(lineTo(p[i], p[i + 1]));

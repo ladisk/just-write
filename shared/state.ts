@@ -46,6 +46,7 @@ export class NoteState {
   private colors = new Map<string, Lww<string>>();
   private widths = new Map<string, Lww<number>>();
   private dashes = new Map<string, Lww<Dash | null>>();
+  private gaps = new Map<string, Lww<number | null>>();
   private pageH = new Map<number, Lww<number | null>>();
   private pageBg = new Map<number, Lww<PageBg | null>>();
   private cache = new Map<string, StrokeEntry>();
@@ -94,6 +95,7 @@ export class NoteState {
           let ch = false;
           if (op.w !== undefined) ch = this.setLww(this.widths, id, op.id, op.w) || ch;
           if (op.dash !== undefined) ch = this.setLww(this.dashes, id, op.id, op.dash) || ch;
+          if (op.gap !== undefined) ch = this.setLww(this.gaps, id, op.id, op.gap) || ch;
           return ch;
         });
         return this.changed(ids);
@@ -174,6 +176,8 @@ export class NoteState {
       const w = this.widths.get(id)?.v, dash = this.dashes.get(id);
       if (w !== undefined) s.w = w;
       if (dash) { if (dash.v) s.dash = dash.v; else delete s.dash; }
+      const gap = this.gaps.get(id);
+      if (gap) { if (gap.v) s.gap = gap.v; else delete s.gap; }
       e.stroke = s;
     } else if (b.img) {
       const g = b.img;

@@ -86,6 +86,13 @@ describe('buildPdf', () => {
     expect(c).toMatch(/50 210 m/);   // the xform is in the points
   });
 
+  it('stretches only the gaps of the dash pattern by the stroke gap', async () => {
+    const st = (id: string, y: number, dash: any, gap?: number): Op => ({ id, t: 'add', stroke: { tool: 'pen', color: '#111111', w: 2, p: [50, y, 300, y], dash, ...(gap && { gap }) } });
+    const s = note([st('a:1', 100, 'dash', 2), st('a:2', 200, 'dot', 0.5), st('a:3', 300, 'dashdot', 2)]);
+    const c = content((await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4' }))).getPage(0));
+    expect(c.split('\n').filter(l => / d$/.test(l))).toEqual(['[12 18] 0 d', '[0.01 3.5] 0 d', '[12 14 0.01 14] 0 d']);
+  });
+
   it('makes a file name from the title', () => {
     expect(pdfName('VD: vaja 1/2')).toBe('VD- vaja 1-2.pdf');
     expect(pdfName('  ')).toBe('note.pdf');

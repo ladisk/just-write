@@ -10,7 +10,7 @@
 // drawn onto the screen canvas in the frame, without blending and without an extra layer.
 
 import {
-  GRID_GAP, HL_ALPHA, LINE_GAP, Layout, PAGE_H, PAGE_W, PEN_WIDTH, applyM, dashPattern, mulM, round2, roundPts,
+  GRID_GAP, HL_ALPHA, LINE_GAP, Layout, PAGE_H, PAGE_W, PEN_WIDTH, applyM, cleanGap, dashPattern, mulM, round2, roundPts,
   type BgKind, type Dash, type Img, type LiveMsg, type Matrix, type PageBg, type PageKind, type Stroke, type Tool,
 } from '../shared/ops.ts';
 import { pageLayout, type Change, type NoteState } from '../shared/state.ts';
@@ -24,7 +24,7 @@ export const SHAPES: ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse'];
 export type ToolKind = Tool | 'eraser' | 'lasso' | 'laser' | ShapeKind;
 
 /** The current tool; `ink`, `color`, `w` and `dash` are the stroke a pen, highlighter or shape makes. */
-export interface ToolState { kind: ToolKind; ink: Tool; color: string; w: number; dash?: Dash }
+export interface ToolState { kind: ToolKind; ink: Tool; color: string; w: number; dash?: Dash; gap?: number }
 
 export interface InkHost {
   tool(): ToolState;
@@ -54,14 +54,14 @@ export interface InkHost {
 type Box = { x0: number; y0: number; x1: number; y1: number };
 
 interface RStroke extends Box {
-  id: string; seq: number; tool: Tool; color: string; w: number; dash?: Dash;
+  id: string; seq: number; tool: Tool; color: string; w: number; dash?: Dash; gap?: number;
   path: Path2D; pts: number[]; img?: Img;
   /** Lowest point of the ink itself (without the line width). */
   inkY1: number;
 }
 
-interface Remote { p: number[]; tool: Tool; color: string; w: number; dash?: Dash; ended: number; len: number }
-type Line = { p: number[]; tool: Tool; color: string; w: number; dash?: Dash };
+interface Remote { p: number[]; tool: Tool; color: string; w: number; dash?: Dash; gap?: number; ended: number; len: number }
+type Line = { p: number[]; tool: Tool; color: string; w: number; dash?: Dash; gap?: number };
 
 /** Length of the polyline p from point index `from` (an x index) to the end. */
 function polyLen(p: number[], from: number) {
@@ -176,7 +176,7 @@ export function createInk(host: InkHost, state: NoteState) {
       for (let i = 0; i < p.length; i += 2) {
         x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]);
       }
-      st = { id, seq: e.seq, tool: sk.tool, color: sk.color, w: sk.w, dash: sk.dash,
+      st = { id, seq: e.seq, tool: sk.tool, color: sk.color, w: sk.w, dash: sk.dash, gap: sk.gap,
         path: makePath(p), pts: p, x0: x0 - h, y0: y0 - h, x1: x1 + h, y1: y1 + h, inkY1: y1 };
     }
     strokes.set(id, st);
@@ -274,16 +274,16 @@ export function createInk(host: InkHost, state: NoteState) {
   const pdfScale = () => Math.min(4, Math.max(1, 2 ** Math.ceil(Math.log2(base * dpr))));
 
   // ---------- tiles ----------
-  function styleInk(g: CanvasRenderingContext2D, tool: Tool, color: string, w: number, dash?: Dash, phase = 0) {
+  function styleInk(g: CanvasRenderingContext2D, tool: Tool, color: string, w: number, dash?: Dash, phase = 0, gap?: number) {
     g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = color;
     g.globalAlpha = tool === 'hl' ? HL_ALPHA : 1;
-    g.setLineDash(dashPattern(dash, w)); g.lineDashOffset = phase;
+    g.setLineDash(dashPattern(dash, w, gap)); g.lineDashOffset = phase;
   }
   function drawItems(g: CanvasRenderingContext2D, list: RStroke[]) {
     for (const st of list) if (st.img) drawImg(g, st);
     // highlighter beneath pen strokes
     for (const pass of ['hl', 'pen'] as const)
-      for (const st of list) if (!st.img && st.tool === pass) { styleInk(g, st.tool, st.color, st.w, st.dash); g.stroke(st.path); }
+      for (const st of list) if (!st.img && st.tool === pass) { styleInk(g, st.tool, st.color, st.w, st.dash, 0, st.gap); g.stroke(st.path); }
     g.setLineDash([]);
   }
   function renderTile(ix: number, iy: number, into?: HTMLCanvasElement) {
@@ -392,8 +392,8 @@ export function createInk(host: InkHost, state: NoteState) {
   /** Draws the points of r from point index `from`; `phase` is the dash phase there (the length before it). */
   function drawPts(g: CanvasRenderingContext2D, r: Line, from: number, phase = 0) {
     const p = r.p;
-    viewTransform(g); styleInk(g, r.tool, r.color, r.w, r.dash, phase);
-    if (r.dash && p.length - from > 2) { g.setLineDash([]); strokeDashed(g, p, from, phase, dashPattern(r.dash, r.w)); return; }
+    viewTransform(g); styleInk(g, r.tool, r.color, r.w, r.dash, phase, r.gap);
+    if (r.dash && p.length - from > 2) { g.setLineDash([]); strokeDashed(g, p, from, phase, dashPattern(r.dash, r.w, r.gap)); return; }
     g.beginPath();
     g.moveTo(p[from], p[from + 1]);
     if (p.length - from === 2) g.lineTo(p[from] + 0.01, p[from + 1]);
@@ -456,7 +456,7 @@ export function createInk(host: InkHost, state: NoteState) {
     if (tool.kind === 'laser') { laserId = Math.random().toString(36).slice(2, 10); laserAdd(q, true); return; }
     curId = host.newId();
     if (!curId) { penId = null; return; }
-    const ink = { tool: tool.ink, color: tool.color, w: tool.w, ...(tool.dash && { dash: tool.dash }) };
+    const ink = { tool: tool.ink, color: tool.color, w: tool.w, ...(tool.dash && { dash: tool.dash, ...(tool.gap !== undefined && { gap: tool.gap }) }) };
     if (tool.kind === 'pen' || tool.kind === 'hl') {
       curInk = ink;
       cur = q;
@@ -501,7 +501,7 @@ export function createInk(host: InkHost, state: NoteState) {
     if (shape) {
       const sh = shape; shape = null; request();
       host.live({ t: 'e', id: sh.id });
-      if (sh.p.length > 2) host.commit(sh.id, { tool: sh.tool, color: sh.color, w: sh.w, p: roundPts(sh.p), ...(sh.dash && { dash: sh.dash }) });
+      if (sh.p.length > 2) host.commit(sh.id, { tool: sh.tool, color: sh.color, w: sh.w, p: roundPts(sh.p), ...(sh.dash && { dash: sh.dash, ...(sh.gap !== undefined && { gap: sh.gap }) }) });
       return;
     }
     if (!cur) return;
@@ -908,7 +908,7 @@ export function createInk(host: InkHost, state: NoteState) {
         // a shape being dragged sends all its points again each time
         const again = remote.has(m.id);
         const r: Remote = { p: m.p, tool: m.tool === 'hl' ? 'hl' : 'pen', color: m.color ?? '#111111', w: m.w ?? PEN_WIDTH,
-          ...(m.dash && { dash: m.dash }), ended: 0, len: 0 };
+          ...(m.dash && { dash: m.dash, gap: cleanGap(m.gap) }), ended: 0, len: 0 };
         r.len = polyLen(r.p, 0);
         remote.set(m.id, r);
         if (r.tool === 'pen' && !again) drawPts(ctx, r, 0); else request();

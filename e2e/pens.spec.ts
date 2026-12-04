@@ -83,13 +83,15 @@ test('pen presets: default set, add and edit a pen, use it, kept after reload', 
   await editor.getByLabel('Width').fill('4');
   await editor.getByRole('button', { name: 'Dashed' }).click();
   await expect(pens.nth(5)).toHaveAttribute('aria-label', '#7c3aed pen, dashed');
+  await editor.getByLabel('Spacing').fill('2.5');
+  await expect(editor.getByText('2.5x')).toBeVisible();
   await A.page.screenshot({ path: `${SHOTS}/pen-editor.png` });
   await closeMenu(A.page);
   await expect(editor).toHaveCount(0);
 
   await draw(A.page, 300, 300);
   await expect.poll(() => visible(B.page)).toBe(1);
-  expect((await strokes(B.page))[0]).toMatchObject({ tool: 'pen', color: '#7c3aed', w: 4, dash: 'dash' });
+  expect((await strokes(B.page))[0]).toMatchObject({ tool: 'pen', color: '#7c3aed', w: 4, dash: 'dash', gap: 2.5 });
 
   // another pen: tap uses it; a tap on the active pen opens the editor, the next tap closes it
   await A.page.getByRole('button', { name: 'Blue pen' }).click();
@@ -116,7 +118,7 @@ test('pen presets: default set, add and edit a pen, use it, kept after reload', 
   await A.page.getByRole('button', { name: '#7c3aed pen, dashed' }).click();
   await draw(A.page, 300, 600);
   await expect.poll(() => visible(B.page)).toBe(4);
-  expect((await strokes(B.page))[3]).toMatchObject({ color: '#7c3aed', dash: 'dash' });
+  expect((await strokes(B.page))[3]).toMatchObject({ color: '#7c3aed', dash: 'dash', gap: 2.5 });
   await A.page.screenshot({ path: `${SHOTS}/dashed-strokes.png` });
   expect(errors).toEqual([]);
 });

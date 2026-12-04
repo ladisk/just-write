@@ -53,14 +53,21 @@ const isDash = (v: unknown): v is Dash => v === 'dash' || v === 'dot' || v === '
 /**
  * Dash pattern of a line type, in pt, for a line of width `w` with round caps (a round cap adds
  * w/2 at each end of a dash, so a dash looks w longer and a gap w shorter). The same on screen
- * and in the PDF export. A dot is a dash of length 0.01.
+ * and in the PDF export. A dot is a dash of length 0.01. `gap` is a factor on the gaps only
+ * (the odd entries); the dash lengths stay.
  */
-export function dashPattern(dash: Dash | undefined, w: number): number[] {
+export function dashPattern(dash: Dash | undefined, w: number, gap = 1): number[] {
   if (!dash) return [];
   const u = Math.max(w, 1);
-  if (dash === 'dot') return [0.01, 3.5 * u];
-  if (dash === 'dash') return [6 * u, 4.5 * u];
-  return [6 * u, 3.5 * u, 0.01, 3.5 * u];
+  const pat = dash === 'dot' ? [0.01, 3.5 * u] : dash === 'dash' ? [6 * u, 4.5 * u] : [6 * u, 3.5 * u, 0.01, 3.5 * u];
+  return gap === 1 ? pat : pat.map((v, i) => i % 2 ? v * gap : v);
+}
+
+export const GAP_MIN = 0.5, GAP_MAX = 4;
+/** A gap factor from outside: clamped to 0.5..4 and rounded to 0.1; undefined if it is no number. */
+export function cleanGap(v: unknown): number | undefined {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+  return Math.round(Math.min(GAP_MAX, Math.max(GAP_MIN, v)) * 10) / 10;
 }
 
 export interface Stroke {
@@ -71,6 +78,8 @@ export interface Stroke {
   p: number[];
   /** Line type; absent = solid. */
   dash?: Dash;
+  /** Factor on the gaps of the dash pattern, 0.5..4; absent = 1. */
+  gap?: number;
 }
 
 /** Affine matrix [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f (as in canvas). */
@@ -100,7 +109,7 @@ export type Op =
   | { id: string; t: 'move'; ids: string[]; dx: number; dy: number }
   | { id: string; t: 'recolor'; ids: string[]; color: string }
   | { id: string; t: 'xform'; ids: string[]; m: Matrix }
-  | { id: string; t: 'style'; ids: string[]; w?: number; dash?: Dash | null }
+  | { id: string; t: 'style'; ids: string[]; w?: number; dash?: Dash | null; gap?: number | null }
   | { id: string; t: 'page'; page: number; h?: number | null; bg?: PageBg | null };
 
 export type PageKind = 'a4' | 'infinite';
@@ -133,7 +142,7 @@ export function cleanFolder(v: unknown): string | null {
 
 /** A stroke being drawn (not saved) or a view rectangle, passed through the live room. */
 export type LiveMsg =
-  | { t: 'b'; id: string; p: number[]; tool?: Tool; color?: string; w?: number; dash?: Dash }
+  | { t: 'b'; id: string; p: number[]; tool?: Tool; color?: string; w?: number; dash?: Dash; gap?: number }
   | { t: 'p'; id: string; p: number[] }
   | { t: 'e'; id: string }
   | { t: 'v'; x0: number; y0: number; w: number; h: number }
@@ -175,6 +184,8 @@ export function validOp(o: any): Op | null {
     if (!s.p.every((v: unknown) => typeof v === 'number' && Number.isFinite(v))) return null;
     const stroke: Stroke = { tool: s.tool, color: s.color, w: s.w, p: s.p };
     if (isDash(s.dash)) stroke.dash = s.dash;   // an unknown line type is drawn solid
+    const gap = cleanGap(s.gap);
+    if (gap !== undefined) stroke.gap = gap;
     return { id: o.id, t: 'add', stroke };
   }
   if ((o.t === 'del' || o.t === 'undel') && isIdList(o.ids)) return { id: o.id, t: o.t, ids: o.ids };
@@ -192,7 +203,10 @@ export function validOp(o: any): Op | null {
     else if (o.w !== undefined) return null;
     if (o.dash === null || isDash(o.dash)) op.dash = o.dash;
     else if (o.dash !== undefined) return null;
-    return op.w === undefined && op.dash === undefined ? null : op;
+    if (o.gap === null) op.gap = null;
+    else if (cleanGap(o.gap) !== undefined) op.gap = cleanGap(o.gap);
+    else if (o.gap !== undefined) return null;
+    return op.w === undefined && op.dash === undefined && op.gap === undefined ? null : op;
   }
   if (o.t === 'img') {
     const g = o.img;
