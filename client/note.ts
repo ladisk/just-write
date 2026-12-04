@@ -1,28 +1,20 @@
 // Note view: toolbar plus the ink view, wired to the note state, the local store and sync.
 
-import { WHITEBOARD, applyM, invM, round2, type BgKind, type Dash, type Img, type PageKind, type LiveMsg, type Matrix, type NoteMeta, type Op, type Stroke } from '../shared/ops.ts';
+import { WHITEBOARD, applyM, invM, round2, type Dash, type Img, type LiveMsg, type Matrix, type NoteMeta, type Op, type Stroke } from '../shared/ops.ts';
 import { NoteState } from '../shared/state.ts';
 import * as assets from './assets.ts';
 import * as clip from './clipboard.ts';
 import * as db from './db.ts';
+import * as dev from './device.ts';
 import { createInk, SHAPES, type Ink, type ShapeKind, type ToolKind } from './ink.ts';
+import { saveLook, saveTitle, type Look } from './note-meta.ts';
 import * as pens from './pens.ts';
 import { initPressNames } from './press-name.ts';
 import { nextId, raiseCounter, type Sync } from './sync.ts';
-import { actionBox, alertBox, ask, h, icon, menuClosedBy, optionBox, popMenu, setDot, statusDot } from './ui.ts';
+import { alertBox, ask, h, icon, menuClosedBy, popMenu, setDot, statusDot } from './ui.ts';
 import type { MenuCtx } from './note-menu.ts';
 import type { Pins } from './pins.ts';
 import type { Palette, PaletteItem, PaletteSettings } from './palette.ts';
-
-const PALETTE = 'jw-palette';
-/** Palette settings of this device; off by default (palette.ts is loaded only when on). */
-function paletteSettings(): PaletteSettings {
-  let v: any = {};
-  try { v = JSON.parse(localStorage.getItem(PALETTE) ?? '{}') ?? {}; } catch { /* defaults */ }
-  return { on: v.on === true, keep: v.keep !== false, follow: v.follow === true,
-    radius: typeof v.radius === 'number' ? Math.min(400, Math.max(80, v.radius)) : 220,
-    hand: v.hand === 'left' ? 'left' : 'right', tools: Array.isArray(v.tools) ? v.tools.filter((t: unknown) => typeof t === 'string') : [] };
-}
 
 /** Whether a note has pinned areas on this device (pins.ts is loaded only then). */
 function hasPins(note: string) {
@@ -52,9 +44,9 @@ const LOCKS = { zoom: 'jw-zoom-lock', pan: 'jw-pan-lock' } as const;
 
 let toolKind: ToolKind = 'pen';
 /** The last used shape, per device: one tap on the shape button picks it again. */
-let shapeKind: ShapeKind = (SHAPES as string[]).includes(localStorage.getItem('jw-shape') ?? '') ? localStorage.getItem('jw-shape') as ShapeKind : 'line';
+let shapeKind: ShapeKind = dev.lastShape();
 const LONG_PRESS = 400;
-const SHAPE_NAMES: Record<ShapeKind, string> = { line: 'Line', arrow: 'Arrow', rect: 'Rectangle', ellipse: 'Circle or ellipse' };
+const SHAPE_NAMES = dev.SHAPE_NAMES;
 
 export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, back: () => void) {
   const state = new NoteState();
@@ -312,9 +304,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     const t = await ask('Rename note', title);
     if (!t) return;
     title = t; showTitle();
-    const m = await db.getNote(noteId);
-    if (m) await db.putNotes([{ ...m, title: t }]);
-    await sync.saveMeta({ note: noteId, title: t });
+    await saveTitle(sync, noteId, t);
   }
   // ---------- pens ----------
   let presets = pens.load();
@@ -377,7 +367,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       onChange(v) {
         const i = presets.findIndex(x => x.id === p.id);
         if (i < 0) return;
-        const next: pens.Preset = { id: p.id, tool: v.tool, color: v.color, w: Math.round(v.w * 10) / 10, ...(v.dash && { dash: v.dash, ...(v.gap !== undefined && { gap: v.gap }) }) };
+        const next = pens.fromStyle(p.id, v);
         presets = presets.map(x => x.id === p.id ? next : x); pens.save(presets);
         if (activeId === p.id) toolKind = next.tool;
         paintPen(b, next); markTool();
@@ -437,13 +427,9 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     if (menuClosedBy(moreBtn)) return;
     (await import('./note-menu.ts')).openMore(moreBtn, menuCtx);   // menus load on first use
   });
-  async function setLook(change: { pages?: PageKind; bg?: BgKind; bgGap?: number | null; bgW?: number | null }) {
-    const m = await db.getNote(noteId);
-    const next: NoteMeta = { ...(m ?? meta ?? { id: noteId, title: 'Untitled', created: Date.now(), changed: Date.now() }), ...change } as NoteMeta;
-    for (const k of ['bgGap', 'bgW'] as const) if (next[k] == null) delete next[k];
-    await db.putNotes([next]);
-    meta = next; ink.setLook();
-    await sync.saveMeta({ note: noteId, ...change });
+  async function setLook(change: Look) {
+    meta = await saveLook(sync, noteId, change, meta);
+    ink.setLook();
   }
   const lock = (k: keyof typeof LOCKS) => localStorage.getItem(LOCKS[k]) === 'on';
   // ---------- pinned areas (pins.ts, loaded on first use) ----------
@@ -477,23 +463,20 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
 
   // ---------- floating palette (palette.ts, loaded only while it is on) ----------
   let palette: Palette | null = null, paletteP: Promise<void> | null = null;
-  let palSet = paletteSettings();
+  let palSet = dev.paletteSettings();
   /** Tools the palette can hold: the pens, then shape, lasso and eraser. */
   function paletteChoices(): PaletteItem[] {
     const isShape = (SHAPES as string[]).includes(toolKind);
-    return [
-      ...presets.map(p => ({ id: 'pen:' + p.id, label: pens.label(p), icon: pens.penIcon(p),
-        active: activeId === p.id && toolKind === p.tool, pick: () => usePreset(p) })),
-      { id: 'shape', label: SHAPE_NAMES[shapeKind], icon: icon(shapeKind), active: isShape, pick: () => setTool(shapeKind) },
-      { id: 'lasso', label: 'Lasso', icon: icon('lasso'), active: toolKind === 'lasso', pick: () => setTool('lasso') },
-      { id: 'eraser', label: 'Stroke eraser', icon: icon('eraser'), active: toolKind === 'eraser', pick: () => setTool('eraser') },
-    ];
+    const pick: Record<string, [boolean, () => void]> = {
+      shape: [isShape, () => setTool(shapeKind)], lasso: [toolKind === 'lasso', () => setTool('lasso')], eraser: [toolKind === 'eraser', () => setTool('eraser')],
+    };
+    return dev.paletteBase(presets, shapeKind).map(c => {
+      const p = presets.find(x => 'pen:' + x.id === c.id);
+      return p ? { ...c, active: activeId === p.id && toolKind === p.tool, pick: () => usePreset(p) } : { ...c, active: pick[c.id][0], pick: pick[c.id][1] };
+    });
   }
   /** The ids in the palette: the chosen ones that still exist, or by default all of them. */
-  const paletteIds = () => {
-    const all = paletteChoices().map(c => c.id), chosen = palSet.tools.filter(t => all.includes(t));
-    return palSet.tools.length ? chosen : all;
-  };
+  const paletteIds = () => dev.paletteIds(palSet, paletteChoices().map(c => c.id));
   function currentIcon(): Node {
     if (toolKind === 'pen' || toolKind === 'hl') return pens.penIcon(preset());
     if ((SHAPES as string[]).includes(toolKind)) return icon(shapeKind);
@@ -501,7 +484,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   }
   function setPalette(change: Partial<PaletteSettings>) {
     palSet = { ...palSet, ...change };
-    localStorage.setItem(PALETTE, JSON.stringify(palSet));
+    dev.savePalette(palSet);
     applyPalette();
   }
   function applyPalette() {
@@ -522,8 +505,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   // Drawing with a finger: an explicit choice (jw-finger) wins; without one it is on for a device
   // that has never shown a pen, and off once a pen has been seen (jw-pen-seen).
   let penSeen = localStorage.getItem('jw-pen-seen') === '1';
-  const fingerDraws = () => { const c = localStorage.getItem('jw-finger'); return c ? c === 'on' : !penSeen; };
-  function setFinger(on: boolean) { localStorage.setItem('jw-finger', on ? 'on' : 'off'); markFinger(); }
+  const fingerDraws = () => dev.fingerDraws(penSeen);
+  function setFinger(on: boolean) { dev.setFinger(on); markFinger(); }
   function sawPen() { if (!penSeen) { penSeen = true; localStorage.setItem('jw-pen-seen', '1'); markFinger(); } }
 
   const menuCtx: MenuCtx = {
@@ -534,35 +517,13 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     newOp, addItems, did, didAll, setLook, exportPdf,
     title: () => title, rename, paste, canPaste: () => !!clip.get(),
     follow: () => follow, setFollow,
-    dim: () => localStorage.getItem('jw-dim') !== 'off',
-    setDim(on) { localStorage.setItem('jw-dim', on ? 'on' : 'off'); ink.redraw(); },
+    dim: dev.dimOn,
+    setDim(on) { dev.setDim(on); ink.redraw(); },
     locks: () => ({ zoom: lock('zoom'), pan: lock('pan') }),
     setLock(k, on) { localStorage.setItem(LOCKS[k], on ? 'on' : 'off'); },
   };
-  let exporting = false;
-  /** An image file for the PDF: JPEG and PNG as they are, other kinds as PNG; waits at most 15 s for a file. */
-  async function pdfImage(asset: string) {
-    const until = Date.now() + 15_000;
-    const row = await assets.fetchAsset(noteId, asset, () => Date.now() < until);
-    if (!row) return null;
-    if (row.type === 'image/jpeg' || row.type === 'image/png') return { bytes: new Uint8Array(row.bytes), type: row.type as 'image/jpeg' | 'image/png' };
-    if (!row.type.startsWith('image/')) return null;
-    return { bytes: await (await import('./image.ts')).toPng(row.bytes, row.type), type: 'image/png' as const };
-  }
   async function exportPdf() {
-    if (exporting) return;
-    const background = (meta?.bg ?? 'blank') === 'blank' ? true : await optionBox('Export PDF', 'With background', true, 'Export');
-    if (background === null) return;
-    exporting = true;
-    try {
-      const pdf = await import('./pdf.ts');   // pdf-lib only when needed
-      const bytes = await pdf.buildPdf(state, meta, { background, image: pdfImage });
-      await pdf.deliverPdf(bytes, pdf.pdfName(title),
-        share => actionBox('The PDF is ready.', 'Share', () => { share(); }));
-    } catch (e) {
-      console.warn('PDF export:', e);
-      alertBox('The PDF could not be made.');
-    } finally { exporting = false; }
+    (await import('./pdf-export.ts')).exportNote({ id: noteId, title, meta, state: () => state });
   }
   const followBtn = h('button', { class: 'tool follow', title: 'Follow the screen that moved last', 'aria-pressed': String(follow),
     'aria-label': 'Follow', 'data-testid': 'follow' }, icon('follow'));

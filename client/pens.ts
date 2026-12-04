@@ -35,6 +35,9 @@ export function load(): Preset[] {
 export function save(list: Preset[]) { localStorage.setItem(KEY, JSON.stringify(list)); }
 export const loadActive = () => localStorage.getItem(ACTIVE);
 export const saveActive = (id: string) => localStorage.setItem(ACTIVE, id);
+/** A preset from the editor's value (the width rounded to 0.1). */
+export const fromStyle = (id: string, v: { tool: Tool; color: string; w: number; dash?: Dash; gap?: number }): Preset =>
+  ({ id, tool: v.tool, color: v.color, w: Math.round(v.w * 10) / 10, ...(v.dash && { dash: v.dash, ...(v.gap !== undefined && { gap: v.gap }) }) });
 export const copyOf = (p: Preset): Preset => ({ ...p, id: newId() });
 
 export function recent(): string[] {
