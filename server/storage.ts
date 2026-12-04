@@ -3,7 +3,7 @@
 
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { NAME_RE, parseId, validOp, type Have, type NoteMeta, type Op } from '../shared/ops.ts';
+import { BG_KINDS, NAME_RE, cleanFolder, parseId, validOp, type Have, type NoteMeta, type Op } from '../shared/ops.ts';
 
 interface NoteIndex {
   meta: NoteMeta;
@@ -15,11 +15,73 @@ interface NoteIndex {
 export class Storage {
   private notes = new Map<string, NoteIndex>();
   private root: string;
+  private foldersFile: string;
+  /** Folders made explicitly (they may be empty); folders that hold notes exist anyway. */
+  private folderSet: Set<string>;
 
   constructor(dataDir: string) {
     this.root = join(dataDir, 'notes');
     mkdirSync(this.root, { recursive: true });
     for (const name of readdirSync(this.root)) if (NAME_RE.test(name)) this.load(name);
+    this.foldersFile = join(dataDir, 'folders.json');
+    this.folderSet = new Set(existsSync(this.foldersFile) ? JSON.parse(readFileSync(this.foldersFile, 'utf8')).folders ?? [] : []);
+  }
+
+  private writeFolders() {
+    writeFileSync(this.foldersFile + '.tmp', JSON.stringify({ folders: [...this.folderSet].sort() }, null, 2) + '\n');
+    renameSync(this.foldersFile + '.tmp', this.foldersFile);
+  }
+
+  /** Every folder: the explicit ones, those that hold notes, and their parents. */
+  folders(): string[] {
+    const out = new Set<string>();
+    const addWithParents = (f: string) => {
+      const parts = f.split('/');
+      for (let i = 1; i <= parts.length; i++) out.add(parts.slice(0, i).join('/'));
+    };
+    for (const f of this.folderSet) addWithParents(f);
+    for (const n of this.notes.values()) if (n.meta.folder && !n.meta.deleted) addWithParents(n.meta.folder);
+    return [...out].sort();
+  }
+
+  addFolder(path: unknown): boolean {
+    const f = cleanFolder(path);
+    if (!f) return false;
+    this.folderSet.add(f);
+    this.writeFolders();
+    return true;
+  }
+
+  /** Renames a folder and everything in it; returns the metas of moved notes, or null if not possible. */
+  renameFolder(path: unknown, to: unknown, now = Date.now()): NoteMeta[] | null {
+    const from = cleanFolder(path), dest = cleanFolder(to);
+    if (!from || !dest || dest === from || dest.startsWith(from + '/')) return null;
+    const move = (f: string) => f === from ? dest : f.startsWith(from + '/') ? dest + f.slice(from.length) : null;
+    for (const f of [...this.folderSet]) { const m = move(f); if (m !== null) { this.folderSet.delete(f); this.folderSet.add(m); } }
+    this.folderSet.add(dest);
+    this.writeFolders();
+    const changed: NoteMeta[] = [];
+    for (const idx of this.notes.values()) {
+      const m = idx.meta.folder ? move(idx.meta.folder) : null;
+      if (m === null) continue;
+      idx.meta.folder = m;
+      idx.meta.changed = Math.max(idx.meta.changed, now);
+      this.writeMeta(idx);
+      changed.push(idx.meta);
+    }
+    return changed;
+  }
+
+  /** Deletes a folder that holds no notes and no other folders. */
+  deleteFolder(path: unknown): boolean {
+    const f = cleanFolder(path);
+    if (!f) return false;
+    const inside = (x: string) => x === f || x.startsWith(f + '/');
+    if ([...this.notes.values()].some(n => !n.meta.deleted && n.meta.folder && inside(n.meta.folder))) return false;
+    if (this.folders().some(x => x.startsWith(f + '/'))) return false;
+    this.folderSet.delete(f);
+    this.writeFolders();
+    return true;
   }
 
   private dir(note: string) { return join(this.root, note); }
@@ -57,7 +119,8 @@ export class Storage {
   meta(note: string): NoteMeta | undefined { return this.notes.get(note)?.meta; }
 
   /** Creates the note if needed and applies the given fields. */
-  setMeta(note: string, fields: { title?: unknown; deleted?: unknown }, now = Date.now()): NoteMeta {
+  setMeta(note: string, fields: { title?: unknown; deleted?: unknown; folder?: unknown; pages?: unknown; bg?: unknown },
+    now = Date.now()): NoteMeta {
     if (!NAME_RE.test(note)) throw new Error('bad note id');
     let idx = this.notes.get(note);
     if (!idx) {
@@ -66,6 +129,10 @@ export class Storage {
     }
     if (typeof fields.title === 'string') idx.meta.title = fields.title.slice(0, 200);
     if (typeof fields.deleted === 'boolean') idx.meta.deleted = fields.deleted;
+    const folder = cleanFolder(fields.folder);
+    if (folder !== null) idx.meta.folder = folder;
+    if (fields.pages === 'a4' || fields.pages === 'infinite') idx.meta.pages = fields.pages;
+    if (BG_KINDS.includes(fields.bg as any)) idx.meta.bg = fields.bg as NoteMeta['bg'];
     idx.meta.changed = Math.max(idx.meta.changed, now);
     this.writeMeta(idx);
     return idx.meta;

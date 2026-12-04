@@ -1,7 +1,7 @@
 // One WebSocket per device, for sync and live sharing (see "Protocol" in ARCHITECTURE.md).
 
 import type { WebSocket } from 'ws';
-import { NAME_RE, parseId, validOp, type Op } from '../shared/ops.ts';
+import { NAME_RE, parseId, validOp, type NoteMeta, type Op } from '../shared/ops.ts';
 import { checkKey } from './keys.ts';
 import type { Storage } from './storage.ts';
 
@@ -58,10 +58,28 @@ export class Hub {
     }
     switch (m.t) {
       case 'list':
+        this.send(c, { t: 'folders', folders: this.store.folders() });
         return this.send(c, { t: 'notes', notes: this.store.list() });
+      case 'folder': {
+        let ok = false, moved: NoteMeta[] = [];
+        if (m.act === 'add') ok = this.store.addFolder(m.path);
+        else if (m.act === 'del') ok = this.store.deleteFolder(m.path);
+        else if (m.act === 'rename') { const r = this.store.renameFolder(m.path, m.to); ok = !!r; moved = r ?? []; }
+        this.send(c, { t: 'folderAck', ok, act: m.act, path: m.path });
+        if (!ok) return;
+        const msg = JSON.stringify({ t: 'folders', folders: this.store.folders() });
+        const notes = moved.length ? JSON.stringify({ t: 'notes', notes: moved }) : null;
+        for (const o of this.clients) if (o.device) { if (notes) this.send(o, notes); this.send(o, msg); }
+        return;
+      }
       case 'meta': {
         if (typeof m.note !== 'string' || !NAME_RE.test(m.note)) return;
-        const meta = this.store.setMeta(m.note, { title: m.title, deleted: m.deleted });
+        const before = this.store.folders().join('\n');
+        const meta = this.store.setMeta(m.note, { title: m.title, deleted: m.deleted, folder: m.folder, pages: m.pages, bg: m.bg });
+        if (this.store.folders().join('\n') !== before) {
+          const fm = JSON.stringify({ t: 'folders', folders: this.store.folders() });
+          for (const o of this.clients) if (o.device) this.send(o, fm);
+        }
         const msg = JSON.stringify({ t: 'notes', notes: [meta] });
         for (const o of this.clients) if (o.device) this.send(o, msg);
         return;

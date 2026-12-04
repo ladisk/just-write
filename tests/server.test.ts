@@ -73,6 +73,53 @@ describe('Storage', () => {
   });
 });
 
+describe('folders', () => {
+  it('stores folder, page kind and background in the meta; ignores bad values', () => {
+    const st = new Storage(dir);
+    st.setMeta('n1', { title: 'A', folder: ' VD / vaja 1 ', pages: 'infinite', bg: 'grid' });
+    expect(st.meta('n1')).toMatchObject({ folder: 'VD/vaja 1', pages: 'infinite', bg: 'grid' });
+    st.setMeta('n1', { folder: '../x', pages: 'scroll', bg: 'stripes' });
+    expect(st.meta('n1')).toMatchObject({ folder: 'VD/vaja 1', pages: 'infinite', bg: 'grid' });
+    st.setMeta('n1', { bg: 'dots', folder: '' });
+    expect(st.meta('n1')).toMatchObject({ folder: '', bg: 'dots' });
+  });
+
+  it('lists explicit folders, folders of notes and their parents', () => {
+    const st = new Storage(dir);
+    st.setMeta('n1', { folder: 'VD/vaja 1' });
+    st.addFolder('Empty');
+    st.setMeta('n2', { folder: 'Gone', deleted: true });
+    expect(st.folders()).toEqual(['Empty', 'VD', 'VD/vaja 1']);
+    expect(new Storage(dir).folders()).toEqual(['Empty', 'VD', 'VD/vaja 1']);
+  });
+
+  it('renames a folder with its subfolders and notes', () => {
+    const st = new Storage(dir);
+    st.setMeta('n1', { folder: 'VD/vaja 1' });
+    st.setMeta('n2', { folder: 'VD' });
+    st.setMeta('n3', { folder: 'VDX' });
+    st.addFolder('VD/empty');
+    const moved = st.renameFolder('VD', 'Dinamika');
+    expect(moved!.map(m => [m.id, m.folder]).sort()).toEqual([['n1', 'Dinamika/vaja 1'], ['n2', 'Dinamika']]);
+    expect(st.meta('n3')!.folder).toBe('VDX');
+    expect(st.folders()).toEqual(['Dinamika', 'Dinamika/empty', 'Dinamika/vaja 1', 'VDX']);
+    expect(st.renameFolder('Dinamika', 'Dinamika/sub')).toBeNull();   // into itself
+    expect(new Storage(dir).meta('n1')!.folder).toBe('Dinamika/vaja 1');
+  });
+
+  it('deletes only empty folders', () => {
+    const st = new Storage(dir);
+    st.setMeta('n1', { folder: 'A/B' });
+    st.addFolder('A/C');
+    expect(st.deleteFolder('A/B')).toBe(false);   // holds a note
+    expect(st.deleteFolder('A')).toBe(false);     // holds folders
+    expect(st.deleteFolder('A/C')).toBe(true);
+    st.setMeta('n1', { deleted: true });           // a deleted note does not count
+    expect(st.deleteFolder('A/B')).toBe(true);
+    expect(st.folders()).toEqual([]);
+  });
+});
+
 describe('keys', () => {
   it('creates keys, stores only their hash and checks them', () => {
     const k1 = createKey(dir, 'ipad'), k2 = createKey(dir, 'laptop');

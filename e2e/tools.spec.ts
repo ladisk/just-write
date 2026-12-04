@@ -157,3 +157,60 @@ test('copy in one note, paste into another', async () => {
   await expect.poll(async () => (await strokes(A.page))[0].p[0]).not.toBe(pts[0]);
   expect(errors).toEqual([]);
 });
+
+test('folders: create, nest, move a note, rename, delete when empty', async () => {
+  const p = A.page;
+  await p.goto(BASE);
+  await expect(p.locator('ul.notes li .title')).toHaveCount(2);
+  const ask = async (text: string) => { await p.locator('.modal input').fill(text); await p.locator('.modal button[type=submit]').click(); };
+  await p.getByRole('button', { name: '+ Folder' }).click();
+  await ask('VD');
+  await p.getByRole('button', { name: 'VD' }).click();
+  await expect(p.getByTestId('crumbs')).toContainText('VD');
+  await p.getByRole('button', { name: '+ Folder' }).click();
+  await ask('vaja 1');
+  await expect(p.locator('li.folder')).toHaveCount(1);
+  await p.getByRole('button', { name: 'All notes' }).click();
+
+  // move the first note into VD/vaja 1
+  await p.getByRole('button', { name: 'Move to folder' }).first().click();
+  await p.locator('.choices button', { hasText: 'VD / vaja 1' }).click();
+  await expect(p.locator('ul.notes li:not(.folder) .open')).toHaveCount(1);
+  await p.locator('li.folder .open').click();                     // VD
+  await p.locator('li.folder .open', { hasText: 'vaja 1' }).click();
+  await expect(p.locator('ul.notes li:not(.folder):not(.crumbs) .open')).toHaveCount(1);
+  await expect(p.getByTestId('crumbs')).toContainText('All notes/VD/vaja 1');
+  await p.screenshot({ path: `${SHOTS}/folder.png` });
+
+  // the other device sees the note in the folder
+  await B.page.goto(BASE + '#f=' + encodeURIComponent('VD/vaja 1'));
+  await expect(B.page.locator('ul.notes li:not(.folder):not(.crumbs) .open')).toHaveCount(1);
+
+  // rename VD; the note moves along
+  await p.getByRole('button', { name: 'All notes' }).click();
+  await p.getByRole('button', { name: 'Rename folder' }).click();
+  await ask('Dinamika');
+  await expect(p.locator('li.folder .title')).toHaveText(/Dinamika/);
+  // the other device's open folder is gone: it goes up to the top level, which shows the new name
+  await expect(B.page.locator('li.folder .title')).toHaveText(/Dinamika/);
+
+  // a folder with a note cannot be deleted; after moving the note out it can
+  await p.getByRole('button', { name: 'Delete folder' }).click();
+  await expect(p.locator('.modal h2')).toHaveText('Only an empty folder can be deleted.');
+  await p.locator('.modal button').click();
+  await p.locator('li.folder .open').click();
+  await p.locator('li.folder .open').click();
+  await p.getByRole('button', { name: 'Move to folder' }).click();
+  await p.locator('.choices button', { hasText: 'top level' }).click();
+  await expect(p.locator('ul.notes li.empty')).toHaveText('This folder is empty.');
+  await p.getByRole('button', { name: 'Dinamika' }).click();
+  await p.getByRole('button', { name: 'Delete folder' }).click();
+  await p.locator('.modal .danger').click();
+  await expect(p.locator('li.folder')).toHaveCount(0);
+  await p.getByRole('button', { name: 'All notes' }).click();
+  await p.getByRole('button', { name: 'Delete folder' }).click();
+  await p.locator('.modal .danger').click();
+  await expect(p.locator('li.folder')).toHaveCount(0);
+  await expect(p.locator('ul.notes li .open')).toHaveCount(2);
+  expect(errors).toEqual([]);
+});

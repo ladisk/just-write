@@ -81,3 +81,12 @@ ul.notes .icon:active { background: #eef0f3; }
 .choices { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; }
 .choices button { min-height: 44px; text-align: left; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 @media (max-width: 900px) { .toolbar .follow .label { display: none; } .toolbar .title { max-width: 22vw; } }
+
+/* folders */
+.bar button.secondary { min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font-weight: 600; }
+ul.notes li.crumbs { background: none; box-shadow: none; flex-wrap: wrap; gap: 0; padding: 0 4px 4px; }
+.crumb { border: 0; background: none; min-height: 44px; padding: 0 8px; border-radius: 10px; color: var(--accent); font-size: 16px; }
+.crumb.here { color: var(--text); font-weight: 600; }
+.crumb-sep { color: var(--muted); }
+ul.notes li.folder .title { display: inline-flex; align-items: center; gap: 4px; }
+ul.notes li.folder .title .ico { color: var(--muted); }

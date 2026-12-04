@@ -3,6 +3,7 @@
 import './style.css';
 import { renderList } from './list.ts';
 import { renderNote } from './note.ts';
+import { getNote } from './db.ts';
 import { getKey, setKey, Sync, type Status } from './sync.ts';
 import { h, setDot } from './ui.ts';
 import type { NoteMeta } from '../shared/ops.ts';
@@ -61,6 +62,7 @@ else start();
 
 function start() {
   const sync = new Sync({
+    folders() { view.refresh?.(); },
     notes(metas) {
       view.refresh?.();
       for (const m of metas) view.meta?.(m);
@@ -76,14 +78,15 @@ function start() {
     view.destroy?.(); view = {};
     root.replaceChildren();
     document.body.classList.remove('in-note');
-    const note = new URLSearchParams(location.hash.slice(1)).get('n');
+    const params = new URLSearchParams(location.hash.slice(1)), note = params.get('n');
+    const toFolder = (f: string) => { location.hash = f ? new URLSearchParams({ f }).toString() : ''; };
     if (note) {
       document.body.classList.add('in-note');
-      const v = await renderNote(root, sync, note, () => { location.hash = ''; });
+      const v = await renderNote(root, sync, note, async () => toFolder((await getNote(note))?.folder ?? ''));
       if (seq !== renderSeq) { v.destroy(); return; }
       view = v;
     } else {
-      view = renderList(root, sync, id => { location.hash = 'n=' + id; });
+      view = renderList(root, sync, params.get('f') ?? '', id => { location.hash = 'n=' + id; }, toFolder);
       setDot(document.querySelector('.bar .dot'), sync.currentStatus);
     }
   }

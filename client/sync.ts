@@ -8,13 +8,17 @@ export type Status = 'offline' | 'pending' | 'synced';
 
 export interface SyncHandlers {
   notes(metas: NoteMeta[]): void;
+  folders(list: string[]): void;
   ops(note: string, ops: Op[]): void;
   live(note: string, m: LiveMsg): void;
   status(s: Status): void;
   badKey(): void;
 }
 
-const KEY = 'jw-key', DEVICE = 'jw-device', COUNTER = 'jw-counter';
+const KEY = 'jw-key', DEVICE = 'jw-device', COUNTER = 'jw-counter', FOLDERS = 'jw-folders';
+
+/** Folders as last heard from the server. */
+export const knownFolders = (): string[] => { try { return JSON.parse(localStorage.getItem(FOLDERS) ?? '[]'); } catch { return []; } };
 
 export const getKey = () => localStorage.getItem(KEY);
 export const setKey = (k: string) => localStorage.setItem(KEY, k);
@@ -45,6 +49,7 @@ export class Sync {
   private queue: Promise<void> = Promise.resolve();
   private openNote: { note: string; have: () => Have } | null = null;
   private status: Status = 'offline';
+  private folderWaits: { act: string; path: string; res: (ok: boolean) => void }[] = [];
   private h: SyncHandlers;
 
   constructor(h: SyncHandlers) {
@@ -104,12 +109,24 @@ export class Sync {
         if (this.openNote) this.send({ t: 'open', note: this.openNote.note, have: this.openNote.have() });
         await this.flush();
         break;
+      case 'folders':
+        localStorage.setItem(FOLDERS, JSON.stringify(m.folders));
+        this.h.folders(m.folders);
+        break;
+      case 'folderAck': {
+        const i = this.folderWaits.findIndex(w => w.act === m.act && w.path === m.path);
+        if (i >= 0) this.folderWaits.splice(i, 1)[0].res(!!m.ok);
+        break;
+      }
       case 'notes': {
         const pending = await db.pendingMeta();
-        // a local rename not yet confirmed wins over the server's older title
+        // a local change not yet confirmed wins over the server's older meta
         const metas: NoteMeta[] = m.notes.map((n: NoteMeta) => {
           const p = pending.get(n.id);
-          return p ? { ...n, ...(p.title !== undefined && { title: p.title }), ...(p.deleted !== undefined && { deleted: p.deleted }) } : n;
+          if (!p) return n;
+          const out: any = { ...n };
+          for (const k of db.META_FIELDS) if (p[k] !== undefined) out[k] = p[k];
+          return out;
         });
         await db.putNotes(metas);
         await db.settleMeta(m.notes);
@@ -161,6 +178,15 @@ export class Sync {
     await db.saveLocalOp(note, op, Number(op.id.split(':').pop()));
     this.setStatus(this.authed ? 'pending' : 'offline');
     await this.flush();
+  }
+
+  /** Folder changes need the server (it moves the notes inside); false when offline or refused. */
+  folderOp(act: 'add' | 'del' | 'rename', path: string, to?: string): Promise<boolean> {
+    if (!this.authed || !this.send({ t: 'folder', act, path, to })) return Promise.resolve(false);
+    return new Promise(res => {
+      this.folderWaits.push({ act, path, res });
+      setTimeout(() => { const i = this.folderWaits.findIndex(w => w.res === res); if (i >= 0) { this.folderWaits.splice(i, 1); res(false); } }, 10_000);
+    });
   }
 
   async saveMeta(change: db.MetaChange) {

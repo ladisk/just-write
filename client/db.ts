@@ -1,9 +1,10 @@
 // Local storage in IndexedDB: note metas, ops per note, the outbox of unsent ops and meta changes,
 // and small values (the op counter).
 
-import type { NoteMeta, Op } from '../shared/ops.ts';
+import type { BgKind, NoteMeta, Op, PageKind } from '../shared/ops.ts';
 
-export interface MetaChange { note: string; title?: string; deleted?: boolean }
+export interface MetaChange { note: string; title?: string; deleted?: boolean; folder?: string; pages?: PageKind; bg?: BgKind }
+export const META_FIELDS = ['title', 'deleted', 'folder', 'pages', 'bg'] as const;
 interface OpRow { note: string; id: string; op: Op }
 
 let dbp: Promise<IDBDatabase> | null = null;
@@ -105,7 +106,7 @@ export async function settleMeta(metas: NoteMeta[]) {
   const s = t.objectStore('metaOut');
   for (const m of metas) {
     const p: MetaChange | undefined = await req(s.get(m.id));
-    if (p && (p.title === undefined || p.title === m.title) && (p.deleted === undefined || p.deleted === !!m.deleted))
+    if (p && META_FIELDS.every(k => p[k] === undefined || p[k] === (k === 'deleted' ? !!m.deleted : k === 'folder' ? m.folder ?? '' : m[k])))
       s.delete(m.id);
   }
   return done(t);
