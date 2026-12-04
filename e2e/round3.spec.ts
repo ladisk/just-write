@@ -256,7 +256,7 @@ test('insert an image: shown, moved with the lasso, kept after reload, on the ot
 
 const pal = (p: Page) => jw(p, 'window.__jw.palette()') as Promise<{ open: boolean; x: number; y: number; moves: number } | null>;
 
-test('floating palette: off by default, loaded when on, picks tools, follows the hand outside its circle', async ({ browser }) => {
+test('floating palette: off by default, loaded when on, picks tools, follows the writing up and down', async ({ browser }) => {
   A = await device(browser, 'ipad');
   const p = A.page;
   const scripts: string[] = [];
@@ -272,8 +272,8 @@ test('floating palette: off by default, loaded when on, picks tools, follows the
   await p.getByRole('switch', { name: 'Floating palette' }).click();
   await expect(p.getByTestId('palette')).toHaveCount(1);
   expect(scripts.some(u => /\/palette-[\w-]+\.js$/.test(u))).toBe(true);
-  await p.getByRole('switch', { name: 'Follow my hand' }).click();
-  await expect(p.getByTestId('pal-radius')).toHaveText('220 px');
+  await p.getByRole('switch', { name: 'Follow my writing (up and down)' }).click();
+  await expect(p.getByTestId('pal-dist')).toHaveText('300 px');
   await p.getByTestId('status').click();   // closes the menu
 
   // a tap on the button opens the ring; picking a tool keeps it open; nothing is drawn
@@ -300,17 +300,17 @@ test('floating palette: off by default, loaded when on, picks tools, follows the
   expect(await visible(p)).toBe(n0);
   expect(JSON.parse(await p.evaluate(() => localStorage.getItem('jw-palette-pos')!)).landscape).toEqual({ x: Math.round(at.x), y: Math.round(at.y) });
 
-  // a stroke ending inside the circle of influence: the palette stays
-  await draw(p, at.x - 200, at.y + 20);   // ends about 100 px from the button
+  // a stroke ending less than 300 px above or below: the palette stays, even far to the side
+  await draw(p, 700, at.y + 150);
   await expect.poll(() => visible(p)).toBe(n0 + 1);
   expect((await pal(p))!.moves).toBe(0);
-  // outside: it glides beside the end of the stroke, away from the (right) hand
-  await draw(p, 900, 300);
+  // further up or down: it glides to the height of the stroke end and keeps its column
+  await draw(p, 300, at.y - 450);
   await expect.poll(() => visible(p)).toBe(n0 + 2);
   const after = (await pal(p))!;
   expect(after.moves).toBe(1);
-  expect(after.x).toBeLessThan(996);   // left of the stroke end (996, ~300)
-  expect(Math.abs(after.y - 300)).toBeLessThan(80);
+  expect(after.x).toBe(at.x);
+  expect(Math.abs(after.y - (at.y - 450))).toBeLessThan(40);
   await p.waitForTimeout(1000);   // the glide
   const end = (await hub.boundingBox())!;
   expect(Math.abs(end.x + 26 - after.x)).toBeLessThan(2);

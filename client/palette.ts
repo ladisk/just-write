@@ -1,7 +1,8 @@
 // Floating palette (an option, off by default): a round button showing the current tool; a tap
 // opens the chosen tools in a full circle around it. Drag the button to move it (the place is kept
-// per device and per screen orientation). With "follow my hand", it glides beside the hand when a
-// stroke ends outside its circle of influence, on the side away from the writing hand. The top bar
+// per device and per screen orientation). With "follow my writing", it keeps its column and glides
+// up or down to the height of the writing when a stroke ends more than `dist` px above or below it,
+// so it never comes in beside the hand but does not stay behind at the top of the page. The top bar
 // keeps all tools; the palette holds copies. Loaded only while the palette is switched on.
 // A solid panel: no opacity or blending over the ink. Taps on it never draw (it lies above the
 // ink canvas and takes its own pointer events).
@@ -12,8 +13,8 @@ export interface PaletteSettings {
   on: boolean;
   keep: boolean;
   follow: boolean;
-  /** Circle of influence, CSS px. */
-  radius: number;
+  /** With follow: how far (CSS px, up or down) the writing may get before the palette moves. */
+  dist: number;
   hand: 'left' | 'right';
   /** Tools in the palette: "pen:<preset id>", "shape", "lasso", "eraser". */
   tools: string[];
@@ -129,16 +130,16 @@ export function initPalette(host: PaletteHost) {
     /** The tool or the settings changed. */
     refresh() { build(); place(); },
     /**
-     * A stroke ended at screen point (sx, sy): with "follow my hand", the palette glides beside it
-     * when it lies outside the circle of influence; inside it stays put.
+     * A stroke ended at screen point (sx, sy): with "follow my writing", the palette keeps its
+     * column and glides to the stroke's height when the stroke ends more than `dist` px above or
+     * below it.
      */
     strokeEnd(sx: number, sy: number) {
       const st = host.settings();
       if (!st.on) return;
       if (open && !st.keep) { open = false; build(); }
-      if (!st.follow || Math.hypot(sx - x, sy - y) <= st.radius) return;
-      const side = st.hand === 'right' ? -1 : 1;   // away from the writing hand
-      x = sx + side * 110; y = sy - 40;
+      if (!st.follow || Math.abs(sy - y) <= st.dist) return;
+      y = sy;
       el.classList.add('glide');
       place(); savePos(); moves++;
       clearTimeout(glideTimer);

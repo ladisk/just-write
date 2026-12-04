@@ -79,14 +79,11 @@ export function paletteMenu(anchor: Element, c: PaletteCtx) {
         h('button', { class: ids.includes(it.id) ? 'on' : '', 'aria-pressed': String(ids.includes(it.id)), 'aria-label': 'In palette: ' + it.label,
           title: it.label, onclick: () => pick(it.id) }, it.icon))),
       h('hr'),
-      toggle('Follow my hand', st.follow, () => set({ follow: !st.follow })),
-      h('div', { class: 'stepper' + (st.follow ? '' : ' off') }, h('span', { class: 'st-label' }, 'Circle of influence'),
-        h('button', { 'aria-label': 'Circle smaller', disabled: !st.follow, onclick: () => set({ radius: Math.max(80, st.radius - 20) }) }, '−'),
-        h('span', { class: 'st-value', 'data-testid': 'pal-radius' }, `${st.radius} px`),
-        h('button', { 'aria-label': 'Circle larger', disabled: !st.follow, onclick: () => set({ radius: Math.min(400, st.radius + 20) }) }, '+')),
-      h('div', { class: 'row kinds' }, ...(['left', 'right'] as const).map(k =>
-        h('button', { class: st.hand === k ? 'on' : '', 'aria-pressed': String(st.hand === k), onclick: () => set({ hand: k }) },
-          k === 'left' ? 'Left hand' : 'Right hand'))),
+      toggle('Follow my writing (up and down)', st.follow, () => set({ follow: !st.follow })),
+      h('div', { class: 'stepper' + (st.follow ? '' : ' off') }, h('span', { class: 'st-label' }, 'Moves when writing is this far away'),
+        h('button', { 'aria-label': 'Move sooner', disabled: !st.follow, onclick: () => set({ dist: Math.max(100, st.dist - 50) }) }, '−'),
+        h('span', { class: 'st-value', 'data-testid': 'pal-dist' }, `${st.dist} px`),
+        h('button', { 'aria-label': 'Move later', disabled: !st.follow, onclick: () => set({ dist: Math.min(800, st.dist + 50) }) }, '+')),
     );
     m.classList.toggle('pal-off', off);
   };

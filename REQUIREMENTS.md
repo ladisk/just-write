@@ -71,10 +71,9 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   full circle. It stays open after a pick unless "Keep open" is switched off. The top bar
   keeps all tools. Drag the button to move it; the place is kept per device and per
   screen orientation.
-- "Follow my hand" (off by default): the palette stays put while you write within its
-  circle of influence (default 220 px) and glides beside the hand only when a stroke ends
-  outside it. The left/right hand setting only sets the side it parks on (away from the
-  writing hand).
+- "Follow my writing (up and down)" (off by default): the palette keeps the column you put it
+  in and glides up or down to the height of the writing when a stroke ends more than a set
+  distance above or below it (default 300 px). It never comes in beside the hand.
 - Taps on the palette never draw.
 
 ## Later

@@ -32,7 +32,7 @@ the laptop and other devices, with your own server for sync.
   resize it, collapse it to a tab on the screen edge, jump to the area. Per device.
 - **Floating palette (option):** More > "Palette..." turns on a round button with the
   current tool; a tap opens the tools you chose in a circle around it. Drag it anywhere.
-  "Follow my hand" makes it glide beside your hand when you write far from it.
+  "Follow my writing" makes it glide up or down to the line you write on, staying in its column.
 - **Notes list:** search over all folders (accents ignored), sort, recent notes,
   select several notes to move or delete, move and delete folders, a trash (30
   days, restore), and a whiteboard. A gear button (Settings) opens the settings of this
