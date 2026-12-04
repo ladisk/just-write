@@ -110,14 +110,14 @@ test('toolbar fits 8 pens at iPad portrait; title, paste and Follow in the More 
   // the More menu: title (tap to rename), paste, follow
   await P.page.getByRole('button', { name: 'More' }).click();
   await expect(P.page.locator('.menu').getByRole('button', { name: 'Paste' })).toBeDisabled();
-  await expect(P.page.locator('.menu').getByRole('switch', { name: 'Follow' })).toHaveAttribute('aria-checked', 'true');
+  await expect(P.page.locator('.menu').getByRole('switch', { name: 'Follow', exact: true })).toHaveAttribute('aria-checked', 'true');
   await P.page.screenshot({ path: `${SHOTS}/more-menu-820.png` });
   await P.page.getByTestId('title').click();
   await P.page.getByRole('textbox').fill('Toolbar test');
   await P.page.getByRole('button', { name: 'OK', exact: true }).click();
   await P.page.getByRole('button', { name: 'More' }).click();
   await expect(P.page.getByTestId('title')).toHaveText('Toolbar test');
-  await P.page.locator('.menu').getByRole('switch', { name: 'Follow' }).click();
+  await P.page.locator('.menu').getByRole('switch', { name: 'Follow', exact: true }).click();
   await expect(P.page.getByTestId('follow')).toHaveAttribute('aria-pressed', 'false');
   await P.page.getByTestId('follow').click();
   await expect(P.page.getByTestId('follow')).toHaveAttribute('aria-pressed', 'true');
@@ -172,5 +172,40 @@ test('shape button: a tap picks the last shape, a long press or a second tap ope
   expect(await tool()).toBe('shape');
   await p.mouse.move(500, 600); await p.mouse.down(); await p.mouse.move(650, 650, { steps: 4 }); await p.mouse.up();
   await expect.poll(() => jw(p, 'window.__jw.state.visible().length')).toBe(2);
+  expect(errors).toEqual([]);
+});
+
+test('follower: the dimmed area outside the followed view can be switched off', async ({ browser }) => {
+  const B = await device(browser, 'laptop', { width: 1600, height: 800 });
+  await B.page.goto(BASE + noteHash);
+  await expect(B.page.getByTestId('status')).toHaveClass(/synced/);
+  const px = () => B.page.evaluate(() => {
+    const c = document.querySelector('canvas.ink') as HTMLCanvasElement;
+    const d = c.getContext('2d')!.getImageData(Math.round(c.width * 0.05), Math.round(c.height * 0.6), 1, 1).data;
+    return d[0] + d[1] + d[2];
+  });
+  // A scrolls: B follows, its view is wider, so the area beside A's view is dimmed
+  const oy0 = await jw(B.page, 'window.__jw.ink().oy');
+  await A.page.mouse.move(600, 600);
+  await A.page.mouse.wheel(0, 120);
+  await expect.poll(() => jw(B.page, 'window.__jw.ink().oy')).not.toBe(oy0);
+  await B.page.waitForTimeout(300);
+  const dimmed = await px();
+  await B.page.getByRole('button', { name: 'More' }).click();
+  const sw = B.page.getByRole('switch', { name: 'Dim outside the followed view' });
+  await expect(sw).toHaveAttribute('aria-checked', 'true');   // on by default
+  await B.page.screenshot({ path: `${SHOTS}/follower-dim-on.png` });
+  await sw.click();
+  expect(await B.page.evaluate(() => localStorage.getItem('jw-dim'))).toBe('off');
+  await expect.poll(px).toBeGreaterThan(dimmed + 30);
+  await B.page.screenshot({ path: `${SHOTS}/follower-dim-off.png` });
+  // still following: A scrolls again, B moves with it
+  const oy = await jw(B.page, 'window.__jw.ink().oy');
+  await A.page.mouse.wheel(0, 200);
+  await expect.poll(() => jw(B.page, 'window.__jw.ink().oy')).not.toBe(oy);
+  await B.page.getByRole('button', { name: 'More' }).click();
+  await B.page.getByRole('switch', { name: 'Dim outside the followed view' }).click();
+  await expect.poll(px).toBeLessThan(dimmed + 10);
+  await B.ctx.close();
   expect(errors).toEqual([]);
 });

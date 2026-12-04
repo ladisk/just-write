@@ -45,6 +45,8 @@ export interface InkHost {
   look(): Look;
   /** View locks of this device: pinch does not zoom; fingers scroll up and down only. */
   locks(): { zoom: boolean; pan: boolean };
+  /** Whether a follower dims what lies outside the followed screen's view. */
+  dim(): boolean;
   /** Decoded image of an asset, or null if it cannot be had. */
   image(asset: string): Promise<CanvasImageSource | null>;
   /** A PDF page rendered at `scale` px per pt, or null. */
@@ -366,7 +368,7 @@ export function createInk(host: InkHost, state: NoteState) {
         else ctx.drawImage(t, dx, dy, size, size);
       }
     while (tiles.size > MAX_TILES) { const [key, t] = tiles.entries().next().value!; tiles.delete(key); pool.push(t); }
-    if (follow) letterbox(follow);
+    if (follow && host.dim()) letterbox(follow);
     for (const r of remote.values()) if (r.tool === 'hl') drawPts(ctx, r, 0);
     for (const r of remote.values()) if (r.tool === 'pen') drawPts(ctx, r, 0);
     drawSelection();
@@ -1026,6 +1028,8 @@ export function createInk(host: InkHost, state: NoteState) {
   return {
     apply, unhide, receiveLive, destroy,
     stopFollowing() { follow = null; request(); },
+    /** Draws the view again (a display setting changed). */
+    redraw: () => request(),
     /** Selects items (for example pasted ones). */
     select: (ids: string[]) => setSelection(ids),
     mirror,

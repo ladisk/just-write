@@ -250,6 +250,9 @@ is the note with id `whiteboard` (infinite canvas); the list does not show it.
 Pen presets are kept per device, not synced: localStorage `jw-pens` holds
 `[{id, tool: "pen"|"hl", color, w, dash?, gap?}, ...]`, `jw-pen` the id of the active one and
 `jw-recent-colors` up to 8 recently used colours.
+Other per-device settings in localStorage: `jw-shape` (the last used shape: `line`, `arrow`, `rect`,
+`ellipse`), `jw-follow` and `jw-dim` (`on`/`off`; Follow, and whether a follower dims what lies
+outside the followed view; both on by default), `jw-zoom-lock` and `jw-pan-lock`.
 
 Client to server:
 

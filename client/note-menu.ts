@@ -32,6 +32,8 @@ export interface MenuCtx {
   canPaste(): boolean;
   follow(): boolean;
   setFollow(on: boolean): void;
+  dim(): boolean;
+  setDim(on: boolean): void;
 }
 
 const BG_NAMES: Record<BgKind, string> = { blank: 'Blank', lined: 'Lined', grid: 'Grid', dots: 'Dots' };
@@ -137,6 +139,7 @@ export function openMore(anchor: Element, c: MenuCtx) {
     h('hr'),
     h('button', { 'aria-label': 'Paste', onclick: () => c.paste(), disabled: !c.canPaste() }, icon('paste'), 'Paste'),
     toggle('Follow', c.follow(), () => c.setFollow(!c.follow())),
+    toggle('Dim outside the followed view', c.dim(), () => c.setDim(!c.dim())),
     h('hr'),
     pages === 'a4' ? btn('Page…', () => pageMenu(anchor, c), { 'data-testid': 'page-menu' }, 'page') : null,
     c.whiteboard ? btn('Clear whiteboard', () => clear(c), {}, 'eraser') : null,
