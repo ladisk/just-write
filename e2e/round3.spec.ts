@@ -580,7 +580,8 @@ test('hold mode on a laptop: right-click opens the ring; "keep open" holds it un
 
 test('hold and slide: slide toward a tool without reaching it and lift to pick; near the centre keeps the ring', async ({ browser }) => {
   for (const finger of ['off', 'on']) {
-    const { ctx, page: p, touch } = await holdSetup(browser, { ...holdPal('hold'), 'jw-finger': finger });
+    // the second run has "keep open" on: a slide pick still closes the ring
+    const { ctx, page: p, touch } = await holdSetup(browser, { ...holdPal('hold', finger === 'on'), 'jw-finger': finger });
     const n0 = await visible(p), view = () => jw(p, 'JSON.stringify([window.__jw.ink().ox, window.__jw.ink().oy])');
     const v0 = await view();
     // lift near the centre: nothing picked, the ring stays open

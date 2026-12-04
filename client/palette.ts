@@ -60,7 +60,7 @@ const CSS = `
 
 export function initPalette(host: PaletteHost) {
   if (!document.getElementById('palette-css')) document.head.append(h('style', { id: 'palette-css' }, CSS));
-  const slots: { b: HTMLElement; r: number; a: number; act(): void }[] = [];
+  const slots: { b: HTMLElement; r: number; a: number; act(slid?: boolean): void }[] = [];
   const el = h('div', { class: 'palette floating', 'data-testid': 'palette' });
   const hub = h('button', { class: 'hub', 'aria-label': 'Palette', 'aria-expanded': 'false', 'data-testid': 'palette-hub' });
   el.append(hub);
@@ -110,13 +110,14 @@ export function initPalette(host: PaletteHost) {
       b.style.left = Math.round(Math.cos(a) * r - ITEM / 2) + 'px';
       b.style.top = Math.round(Math.sin(a) * r - ITEM / 2) + 'px';
       b.addEventListener('pointerdown', e => e.stopPropagation());
-      const act = () => {
+      // a slide pick always closes the ring (one gesture); a tap closes it unless "keep open"
+      const act = (slid = false) => {
         if (it.id === 'color') { if (!menuClosedBy(b)) colors(b); return; }
         it.pick();
-        if (!host.settings().keep) open = false;
+        if (slid || !host.settings().keep) open = false;
         build();
       };
-      b.addEventListener('click', act);
+      b.addEventListener('click', () => act());
       slots.push({ b, r, a, act });
       el.append(b);
     });
@@ -202,7 +203,7 @@ export function initPalette(host: PaletteHost) {
       if (e.pointerType !== 'touch' && e.type !== 'pointerdown') return;
       const t = e.type === 'pointerup' ? hot : null;
       off();
-      t?.act();
+      t?.act(true);
     };
     const off = () => {
       hot?.b.classList.remove('hot');
