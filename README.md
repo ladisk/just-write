@@ -1,13 +1,55 @@
 # just-write
 
-Handwritten notes in the browser: fast ink on the iPad, live on the laptop.
-See REQUIREMENTS.md.
+Handwritten notes in the browser, made for lectures: fast ink on the iPad, and the
+laptop on the projector follows the iPad's view live. One web app for the iPad,
+the laptop and other devices, with your own server for sync.
 
-`spike/` is the first test: an ink page (`index.html`) and a relay
-(`relay.py`, run with `uv run --script relay.py`) that passes strokes and the
-view between screens in the same room (`?room=name`).
+## What it does
 
-## Run
+- **Ink:** pen, highlighter, stroke eraser, lasso (move, recolour, delete, copy),
+  shapes (line, arrow, rectangle, ellipse), laser pointer that fades. The live
+  stroke is drawn in the pen event itself, so writing feels immediate.
+- **Gestures:** the pen draws and fingers never do. One finger scrolls (with
+  momentum), two fingers pan and zoom, a two-finger tap undoes, a three-finger tap
+  redoes.
+- **Pages:** A4 pages that grow as you write, or an infinite canvas. Blank, lined,
+  grid or dot backgrounds.
+- **Notes:** folders, copy and paste between notes, PDF export (vector strokes).
+- **Live sharing:** open the same note on two devices. New strokes appear on both
+  at once. With "Follow" on, a screen also shows the view (page, scroll, zoom) of
+  the screen that moved last, and the laser. No video is sent, so it stays sharp
+  and fast.
+- **Offline and sync:** notes are kept in the browser and work offline. Changes
+  sync to the server when the device is online again.
+- **Saber import:** converts notes from [Saber](https://github.com/saber-notes/saber),
+  folders included.
+
+REQUIREMENTS.md lists what the app must do. ARCHITECTURE.md describes how it
+works and the file format.
+
+## How it works
+
+A note is a log of changes (add a stroke, delete strokes, move them, and so on).
+Each device writes its own log, so two devices never conflict. The same changes
+drive sync, live sharing and undo. The server stores them as plain JSON lines, one
+folder per note.
+
+Access: the app files are public, and every note request needs a device key
+(256 random bits). The server makes a key and prints a setup link. You open the
+link once on the device, and the device keeps the key.
+
+## Install on a device
+
+1. Make a key on the server: `npm run key -- ipad`. This prints a setup link.
+2. **iPad:** open the link in Safari. Then tap Share, then **Add to Home Screen**.
+   The home-screen app has its own storage, separate from Safari's, so paste the
+   setup link into its "not set up" screen once.
+   **Laptop:** open the link in Chrome or Brave, then install the app from the
+   address bar.
+3. To update the app after a deploy, close it fully and open it again. It loads
+   the new version in the background on the first start.
+
+## Run locally
 
 Needs Node 22.18 or newer (the server runs the TypeScript files directly).
 
@@ -19,17 +61,43 @@ npm test                          # unit tests (vitest)
 npm run e2e                       # build, then end-to-end tests with /usr/bin/chromium
 npm run build                     # web app into dist/
 npm start                         # serves dist/ and api/ws on :8791
-npm run key -- ipad               # new device key; prints PUBLIC_URL/#key=...
 ```
+
+A device key works only on the origin where you open the setup link. For
+development, make the key with the Vite address as `PUBLIC_URL`.
 
 Environment: `PORT` (8791), `HOST` (127.0.0.1), `DATA_DIR` (./data), `BASE_PATH`
 (for example `/write`; requests with and without the prefix both work),
 `PUBLIC_URL` (used only by `npm run key` for the printed link).
 
-A device key works only on the origin where the setup link is opened, so make the
-dev key with the Vite address as `PUBLIC_URL`.
+## Import Saber notes
 
-Data: `data/keys.json` (device names and key hashes), `data/folders.json` (folders),
-`data/notes/<note>/note.json`
-and `data/notes/<note>/ops/<device>.jsonl` (one op per line, append only). The op
-format is in ARCHITECTURE.md, "Protocol".
+```sh
+DATA_DIR=./data npm run import-saber -- ~/Documents/Saber [--replace]
+```
+
+Stop the server first, because it reads the notes only when it starts. The
+subfolders become folders. A second run skips notes that were imported before.
+With `--replace`, it imports a note again if its Saber file changed, and drops
+any changes made to that note in just-write.
+
+Not converted: typed text. Dotted lines become solid. Images are stored but not
+shown yet.
+
+## Deploy
+
+DEPLOY.md has the systemd unit and the update steps.
+
+## Data
+
+- `data/keys.json`: device names and key hashes.
+- `data/folders.json`: empty folders.
+- `data/notes/<note>/note.json`: title, folder, page kind, background.
+- `data/notes/<note>/ops/<device>.jsonl`: one change per line, append only.
+
+ARCHITECTURE.md, section "Protocol", has the format. To back up the notes,
+copy `DATA_DIR`.
+
+## Not done yet
+
+PDFs and images as page backgrounds, text boxes, thumbnails, dark mode, pressure.
