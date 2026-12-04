@@ -526,10 +526,11 @@ export function createInk(host: InkHost, state: NoteState) {
     if (drag) {
       const d = drag; drag = null;
       const dx = round2(d.dx), dy = round2(d.dy), ids = selected.filter(id => strokes.has(id));
-      const moved = (dx || dy) && ids.length ? host.move(ids, dx, dy) : false;
-      // a successful move has already re-added the items at their new place
-      for (const id of lifted) { const st = strokes.get(id); lifted.delete(id); if (st && !moved) refresh(st); }
-      lifted.clear();
+      if ((dx || dy) && ids.length) host.move(ids, dx, dy);
+      // The move redraws the tiles while the items are still lifted (left out of the tiles),
+      // so draw them into the tiles again, at their new place, once they are put down.
+      const down = [...lifted]; lifted.clear();
+      for (const id of down) { const st = strokes.get(id); if (st) refresh(st); }
       request();
       return;
     }

@@ -84,15 +84,28 @@ test('lasso selects, moves, recolours and deletes; the other device follows', as
   const s = await jw(A.page, 'window.__jw.ink().s');
   await expect.poll(async () => (await strokes(B.page))[0].p[0]).toBeCloseTo(before[0].p[0] + 100 / s, 1);
   expect((await strokes(B.page))[1].p).toEqual(before[1].p);
+  // the moved stroke is drawn on screen at its new place (it once went invisible after a drop)
+  const darkAt = (x0: number, y0: number, w: number, h: number) => A.page.evaluate(([x0, y0, w, h]) => {
+    const c = document.querySelector('canvas.ink:not(.ink-ov)') as HTMLCanvasElement, k = c.width / c.clientWidth;
+    const r = c.getBoundingClientRect();
+    const d = c.getContext('2d')!.getImageData((x0 - r.left) * k, (y0 - r.top) * k, w * k, h * k).data;
+    let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 90 && d[i + 1] < 90 && d[i + 2] < 90 && d[i + 3] > 200) n++;
+    return n;
+  }, [x0, y0, w, h]);
+  await expect.poll(() => darkAt(410, 335, 80, 30)).toBeGreaterThan(20);
+  await A.page.mouse.move(450, 350); await A.page.mouse.down();   // a second drag and drop
+  await A.page.mouse.move(450, 360, { steps: 4 }); await A.page.mouse.up();
+  await expect.poll(() => darkAt(410, 345, 80, 30)).toBeGreaterThan(20);
 
   // recolour with a colour button
   await A.page.getByRole('button', { name: 'Red pen' }).click();
   await expect.poll(async () => (await strokes(B.page)).map((x: any) => x.color).sort()).toEqual(['#111111', '#d92d20']);
   expect(await jw(A.page, 'window.__jw.ink().selected')).toBe(1);   // still the lasso
 
-  // undo the recolour and the move
+  // undo the recolour and the two moves
   await A.page.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(async () => (await strokes(B.page)).map((x: any) => x.color)).toEqual(['#111111', '#111111']);
+  await A.page.getByRole('button', { name: 'Undo' }).click();
   await A.page.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(async () => (await strokes(B.page))[0].p).toEqual(before[0].p);
 
