@@ -222,6 +222,13 @@ Note meta (`note.json`):
 { id, title, created, changed, deleted?, folder?, pages?, bg?, bgGap?, bgW? }
 ```
 
+- `deleted`: the note is in the trash since this time (ms). A device sends `deleted: true` and
+  the server sets the time (a second delete keeps the first time); `deleted: false` restores
+  the note. Older versions wrote `deleted: true`: the server gives those notes the time of its
+  start. The server removes a note for good (its folder on disk too) 30 days after `deleted`,
+  checked at start and once a day, or when a device asks (`purge`). Nothing else removes a note.
+  A restored note is in its old folder again; the folder comes back with it, because the folder
+  list includes the folders of notes.
 - `folder`: "/"-separated path such as `"VD/vaja 1"`; `""` or missing = top level.
 - `pages`: `"a4"` (default) or `"infinite"`.
 - `bg`: `"blank"` (default), `"lined"` (lines every 24 pt, the first 24 pt below the page top),
@@ -235,6 +242,11 @@ Note meta (`note.json`):
 Live message `m` (not saved), in addition to the ones below: `{t: "l", id, p: [x, y, ...]}`,
 points of a laser pointer trail. A screen draws them and fades them out in about 1 s.
 
+The notes list keeps its sort per device in localStorage `jw-sort` (`edit-desc`, `edit-asc`,
+`name-asc`, `name-desc`). Search compares titles folded to plain lower-case letters (`fold` in
+`shared/ops.ts`: no accents, đ = d, ß = ss), so "Analiticna" finds "Analitična". The whiteboard
+is the note with id `whiteboard` (infinite canvas); the list does not show it.
+
 Pen presets are kept per device, not synced: localStorage `jw-pens` holds
 `[{id, tool: "pen"|"hl", color, w, dash?, gap?}, ...]`, `jw-pen` the id of the active one and
 `jw-recent-colors` up to 8 recently used colours.
@@ -245,12 +257,17 @@ Client to server:
   `{t: "notes", notes: [meta, ...]}`.
 - `{t: "meta", note, title?, deleted?, folder?, pages?, bg?, bgGap?, bgW?}` (`null` for `bgGap` or `bgW` removes it): create or change a note; the
   server sends the new meta to all devices (and the folder list if it changed).
-- `{t: "folder", act: "add"|"del"|"rename", path, to?}`: make a folder, delete an empty folder
-  (no notes that are not deleted, no subfolders), or rename a folder (`to` is the full new
-  path; the notes and subfolders inside move along). The server answers
+- `{t: "folder", act: "add"|"del"|"rename", path, to?, all?}`: make a folder, delete an empty
+  folder (no notes that are not deleted, no subfolders), delete a folder with everything in it
+  (`all: true`: its subfolders go, its notes go to the trash and keep their folder), or rename
+  or move a folder (`to` is the full new path, also in another folder or at the top level; the
+  notes and subfolders inside move along; refused if a folder `to` exists). The server answers
   `{t: "folderAck", ok, act, path}` and sends `{t: "folders", ...}` (and the moved notes) to all
   devices. The folder list is every folder in `folders.json`, every folder of a note that is not
   deleted, and their parents.
+- `{t: "purge", note}`: delete a note in the trash forever. The server sends
+  `{t: "gone", notes: [id, ...]}` to all devices (also after the daily removal); a device then
+  removes the note and its ops from its own storage.
 - `{t: "open", note, have: {device: n}}`: the server answers `{t: "ops", note, ops: [...]}` with
   every op whose counter is above `have` for its device, and the device joins the live room
   of that note.

@@ -1,10 +1,10 @@
 // Notes on disk: data/notes/<note>/note.json and ops/<device>.jsonl (append only).
 // Each note is loaded into memory on first use, so `open` answers without disk reads.
 
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  BG_GAP_MAX, BG_GAP_MIN, BG_KINDS, BG_W_MAX, BG_W_MIN, NAME_RE, cleanBgNum, cleanFolder, parseId, validOp,
+  BG_GAP_MAX, BG_GAP_MIN, BG_KINDS, BG_W_MAX, BG_W_MIN, DAY_MS, NAME_RE, TRASH_DAYS, cleanBgNum, cleanFolder, parseId, validOp,
   type Have, type NoteMeta, type Op,
 } from '../shared/ops.ts';
 
@@ -22,10 +22,12 @@ export class Storage {
   /** Folders made explicitly (they may be empty); folders that hold notes exist anyway. */
   private folderSet: Set<string>;
 
-  constructor(dataDir: string) {
+  constructor(dataDir: string, now = Date.now()) {
     this.root = join(dataDir, 'notes');
     mkdirSync(this.root, { recursive: true });
     for (const name of readdirSync(this.root)) if (NAME_RE.test(name)) this.load(name);
+    // notes deleted by an older version have no time: their 30 days in the trash start now
+    for (const idx of this.notes.values()) if (idx.meta.deleted === true) { idx.meta.deleted = now; this.writeMeta(idx); }
     this.foldersFile = join(dataDir, 'folders.json');
     this.folderSet = new Set(existsSync(this.foldersFile) ? JSON.parse(readFileSync(this.foldersFile, 'utf8')).folders ?? [] : []);
   }
@@ -59,6 +61,8 @@ export class Storage {
   renameFolder(path: unknown, to: unknown, now = Date.now()): NoteMeta[] | null {
     const from = cleanFolder(path), dest = cleanFolder(to);
     if (!from || !dest || dest === from || dest.startsWith(from + '/')) return null;
+    // a folder of that name is there already: refuse, rather than mix two folders
+    if (this.folders().includes(dest)) return null;
     const move = (f: string) => f === from ? dest : f.startsWith(from + '/') ? dest + f.slice(from.length) : null;
     for (const f of [...this.folderSet]) { const m = move(f); if (m !== null) { this.folderSet.delete(f); this.folderSet.add(m); } }
     this.folderSet.add(dest);
@@ -85,6 +89,46 @@ export class Storage {
     this.folderSet.delete(f);
     this.writeFolders();
     return true;
+  }
+
+  /**
+   * Deletes a folder, its subfolders and every note in them: the notes go to the trash (their
+   * folder stays in the meta, so a restore puts them back). Returns the changed metas, or null.
+   */
+  deleteFolderAll(path: unknown, now = Date.now()): NoteMeta[] | null {
+    const f = cleanFolder(path);
+    if (!f) return null;
+    const inside = (x: string) => x === f || x.startsWith(f + '/');
+    if (!this.folders().includes(f)) return null;
+    for (const x of [...this.folderSet]) if (inside(x)) this.folderSet.delete(x);
+    this.writeFolders();
+    const changed: NoteMeta[] = [];
+    for (const idx of this.notes.values()) {
+      if (idx.meta.deleted || !idx.meta.folder || !inside(idx.meta.folder)) continue;
+      idx.meta.deleted = now;
+      idx.meta.changed = Math.max(idx.meta.changed, now);
+      this.writeMeta(idx);
+      changed.push(idx.meta);
+    }
+    return changed;
+  }
+
+  /** Removes a note in the trash for good (its folder on disk too); false if it is not in the trash. */
+  purge(note: string): boolean {
+    const idx = this.notes.get(note);
+    if (!idx?.meta.deleted || !NAME_RE.test(note)) return false;
+    this.notes.delete(note);
+    rmSync(this.dir(note), { recursive: true, force: true });
+    return true;
+  }
+
+  /** Removes the notes that have been in the trash for TRASH_DAYS or longer; returns their ids. */
+  purgeOld(now = Date.now()): string[] {
+    const old = [...this.notes.values()]
+      .filter(n => typeof n.meta.deleted === 'number' && now - n.meta.deleted >= TRASH_DAYS * DAY_MS)
+      .map(n => n.meta.id);
+    for (const id of old) this.purge(id);
+    return old;
   }
 
   private dir(note: string) { return join(this.root, note); }
@@ -131,7 +175,9 @@ export class Storage {
       this.notes.set(note, idx);
     }
     if (typeof fields.title === 'string') idx.meta.title = fields.title.slice(0, 200);
-    if (typeof fields.deleted === 'boolean') idx.meta.deleted = fields.deleted;
+    // true moves the note to the trash (the server sets the time), false brings it back
+    if (fields.deleted === true && typeof idx.meta.deleted !== 'number') idx.meta.deleted = now;
+    else if (fields.deleted === false) delete idx.meta.deleted;
     const folder = cleanFolder(fields.folder);
     if (folder !== null) idx.meta.folder = folder;
     if (fields.pages === 'a4' || fields.pages === 'infinite') idx.meta.pages = fields.pages;

@@ -29,7 +29,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator)
   navigator.serviceWorker.register('./sw.js').catch(err => console.warn('service worker:', err));
 
 type View = { ops?: (note: string, ops: any[]) => void; live?: (note: string, m: any) => void;
-  status?: (s: Status) => void; meta?: (m: NoteMeta) => void; refresh?: () => void; destroy?: () => void };
+  status?: (s: Status) => void; meta?: (m: NoteMeta) => void; refresh?: () => void; gone?: (ids: string[]) => void; destroy?: () => void };
 let view: View = {};
 let renderSeq = 0;
 
@@ -63,6 +63,7 @@ else start();
 function start() {
   const sync = new Sync({
     folders() { view.refresh?.(); },
+    gone(ids) { view.refresh?.(); view.gone?.(ids); },
     notes(metas) {
       view.refresh?.();
       for (const m of metas) view.meta?.(m);
@@ -86,7 +87,9 @@ function start() {
       if (seq !== renderSeq) { v.destroy(); return; }
       view = v;
     } else {
-      view = renderList(root, sync, params.get('f') ?? '', id => { location.hash = 'n=' + id; }, toFolder);
+      const v = params.get('v');
+      view = renderList(root, sync, { folder: params.get('f') ?? '', view: v === 'recent' || v === 'trash' ? v : 'folder' },
+        id => { location.hash = 'n=' + id; }, toFolder, to => { location.hash = to ? 'v=' + to : ''; });
       setDot(document.querySelector('.bar .dot'), sync.currentStatus);
     }
   }

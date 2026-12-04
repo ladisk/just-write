@@ -75,6 +75,25 @@ describe('hub', () => {
     for (const c of [a, b, a2]) c.ws.close();
   });
 
+  it('deletes a folder with its notes in one request and tells every device; delete forever', async () => {
+    const a = client(), b = client();
+    await a.send({ t: 'auth', key: keyA }); await b.send({ t: 'auth', key: keyB });
+    await a.next(m => m.t === 'auth'); await b.next(m => m.t === 'auth');
+    await a.send({ t: 'meta', note: 'f1', folder: 'Del/x' });
+    await a.send({ t: 'meta', note: 'f2', folder: 'Del' });
+    await b.next(m => m.t === 'notes' && m.notes[0].id === 'f2');
+    await a.send({ t: 'folder', act: 'del', path: 'Del' });            // not empty: refused
+    expect(await a.next(m => m.t === 'folderAck')).toMatchObject({ ok: false });
+    await a.send({ t: 'folder', act: 'del', path: 'Del', all: true });
+    expect(await a.next(m => m.t === 'folderAck')).toMatchObject({ ok: true });
+    const notes = await b.next(m => m.t === 'notes' && m.notes.length === 2);
+    expect(notes.notes.every((n: any) => typeof n.deleted === 'number')).toBe(true);
+    expect((await b.next(m => m.t === 'folders' && !m.folders.includes('Del'))).folders).not.toContain('Del/x');
+    await a.send({ t: 'purge', note: 'f1' });
+    expect(await b.next(m => m.t === 'gone')).toEqual({ t: 'gone', notes: ['f1'] });
+    for (const c of [a, b]) c.ws.close();
+  });
+
   it('ignores everything before auth', async () => {
     const c = client();
     await c.send({ t: 'list' });

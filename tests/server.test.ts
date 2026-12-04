@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Op } from '../shared/ops.ts';
+import { DAY_MS, type Op } from '../shared/ops.ts';
 import { checkKey, createKey, readKeys } from '../server/keys.ts';
 import { Storage } from '../server/storage.ts';
 
@@ -117,6 +117,80 @@ describe('folders', () => {
     st.setMeta('n1', { deleted: true });           // a deleted note does not count
     expect(st.deleteFolder('A/B')).toBe(true);
     expect(st.folders()).toEqual([]);
+  });
+});
+
+describe('Storage: trash and folders', () => {
+  it('moves a note to the trash with the time, keeps an older time, and restores it', () => {
+    const st = new Storage(dir);
+    st.setMeta('n1', { title: 'A', folder: 'VD' });
+    st.setMeta('n1', { deleted: true }, 1000);
+    expect(st.meta('n1')!.deleted).toBe(1000);
+    st.setMeta('n1', { deleted: true }, 5000);       // a second delete keeps the first time
+    expect(st.meta('n1')!.deleted).toBe(1000);
+    expect(st.folders()).toEqual([]);
+    st.setMeta('n1', { deleted: false });
+    expect(st.meta('n1')!.deleted).toBeUndefined();
+    expect(st.folders()).toEqual(['VD']);            // its folder is back
+  });
+
+  it('gives notes deleted by an older version a time at start', () => {
+    const st = new Storage(dir);
+    st.setMeta('n1', {});
+    writeFileSync(join(dir, 'notes/n1/note.json'), JSON.stringify({ ...st.meta('n1'), deleted: true }));
+    expect(new Storage(dir, 7000).meta('n1')!.deleted).toBe(7000);
+    expect(new Storage(dir, 9000).meta('n1')!.deleted).toBe(7000);
+  });
+
+  it('removes notes 30 days after they were deleted, and nothing else', () => {
+    const t0 = 1_700_000_000_000;
+    const st = new Storage(dir);
+    st.setMeta('old', {}); st.append('old', 'ipad', [add('ipad:1')]);
+    st.setMeta('old', { deleted: true }, t0);
+    st.setMeta('young', { deleted: true }, t0 + 5 * DAY_MS);
+    st.setMeta('kept', {}, t0);
+    expect(st.purgeOld(t0 + 30 * DAY_MS - 1)).toEqual([]);
+    expect(st.purgeOld(t0 + 30 * DAY_MS)).toEqual(['old']);
+    expect(existsSync(join(dir, 'notes/old'))).toBe(false);
+    expect(st.meta('old')).toBeUndefined();
+    expect(new Storage(dir).list().map(m => m.id).sort()).toEqual(['kept', 'young']);
+    expect(st.purgeOld(t0 + 400 * DAY_MS)).toEqual(['young']);
+    expect(st.meta('kept')).toBeDefined();
+  });
+
+  it('deletes forever only a note in the trash', () => {
+    const st = new Storage(dir);
+    st.setMeta('n1', {});
+    expect(st.purge('n1')).toBe(false);
+    st.setMeta('n1', { deleted: true });
+    expect(st.purge('n1')).toBe(true);
+    expect(existsSync(join(dir, 'notes/n1'))).toBe(false);
+  });
+
+  it('moves a folder into another folder or to the top level, not onto an existing one', () => {
+    const st = new Storage(dir);
+    st.setMeta('n1', { folder: 'VD/vaja 1' });
+    st.setMeta('n2', { folder: 'Arhiv' });
+    st.addFolder('Arhiv/vaja 1');
+    expect(st.renameFolder('VD/vaja 1', 'Arhiv/vaja 1')).toBeNull();
+    expect(st.renameFolder('VD', 'Arhiv/VD')!.map(m => m.folder)).toEqual(['Arhiv/VD/vaja 1']);
+    expect(st.renameFolder('Arhiv/VD/vaja 1', 'vaja 1')!.map(m => m.folder)).toEqual(['vaja 1']);
+    expect(st.folders()).toEqual(['Arhiv', 'Arhiv/VD', 'Arhiv/vaja 1', 'vaja 1']);
+  });
+
+  it('deletes a folder with its notes: the notes go to the trash', () => {
+    const st = new Storage(dir);
+    st.setMeta('n1', { folder: 'A' });
+    st.setMeta('n2', { folder: 'A/B' });
+    st.setMeta('n3', { folder: 'AB' });
+    st.addFolder('A/C');
+    const gone = st.deleteFolderAll('A', 4000)!;
+    expect(gone.map(m => [m.id, m.deleted, m.folder]).sort()).toEqual([['n1', 4000, 'A'], ['n2', 4000, 'A/B']]);
+    expect(st.folders()).toEqual(['AB']);
+    expect(existsSync(join(dir, 'notes/n1/note.json'))).toBe(true);   // soft delete only
+    expect(st.deleteFolderAll('A')).toBeNull();
+    st.setMeta('n2', { deleted: false });
+    expect(st.folders()).toEqual(['A', 'A/B', 'AB']);
   });
 });
 

@@ -17,6 +17,9 @@ the laptop and other devices, with your own server for sync.
 - **Page tools:** insert, duplicate, delete and clear pages (all undoable), line
   spacing and width of the background, fit page width, zoom lock and up-down scroll.
 - **Notes:** folders, copy and paste between notes, PDF export (vector strokes).
+- **Notes list:** search over all folders (accents ignored), sort, recent notes,
+  select several notes to move or delete, move and delete folders, a trash (30
+  days, restore), and a whiteboard.
 - **Live sharing:** open the same note on two devices. New strokes appear on both
   at once. With "Follow" on, a screen also shows the view (page, scroll, zoom) of
   the screen that moved last, and the laser. No video is sent, so it stays sharp

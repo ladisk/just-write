@@ -153,7 +153,8 @@ export interface NoteMeta {
   title: string;
   created: number;
   changed: number;
-  deleted?: boolean;
+  /** In the trash since this time (ms); `true` from older versions means "in the trash, time not known". */
+  deleted?: number | boolean;
   /** Folder path, "/"-separated, "" = top level. */
   folder?: string;
   pages?: PageKind;
@@ -166,6 +167,19 @@ export interface NoteMeta {
 
 /** Id of the one whiteboard note (an infinite canvas reached from the notes list). */
 export const WHITEBOARD = 'whiteboard';
+
+/** Notes stay in the trash this long, then the server removes them for good. */
+export const TRASH_DAYS = 30;
+export const DAY_MS = 86_400_000;
+
+/**
+ * Text for search: no accents (NFD without combining marks), lower case, and the letters that do
+ * not decompose (đ, ł, ø, ß, æ, œ) spelled in plain letters. "Analitična" -> "analiticna".
+ */
+export function fold(s: string): string {
+  return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[đð]/g, 'd').replace(/ł/g, 'l').replace(/ø/g, 'o').replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe').replace(/ı/g, 'i');
+}
 
 export const SHA_RE = /^[0-9a-f]{64}$/;
 

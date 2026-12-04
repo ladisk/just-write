@@ -5,6 +5,8 @@ import type { BgKind, NoteMeta, Op, PageKind } from '../shared/ops.ts';
 
 export interface MetaChange {
   note: string; title?: string; deleted?: boolean; folder?: string; pages?: PageKind; bg?: BgKind;
+  /** When `deleted` was set here (ms), shown in the trash until the server's time arrives. */
+  at?: number;
   /** null = back to the default */
   bgGap?: number | null; bgW?: number | null;
 }
@@ -51,6 +53,18 @@ export async function getNote(id: string): Promise<NoteMeta | undefined> {
 export async function putNotes(metas: NoteMeta[]) {
   const t = await tx(['notes'], 'readwrite');
   for (const m of metas) t.objectStore('notes').put(m);
+  return done(t);
+}
+
+/** Removes notes for good (deleted forever, or removed from the trash by the server). */
+export async function removeNotes(ids: string[]) {
+  const t = await tx(['notes', 'ops', 'outbox', 'metaOut'], 'readwrite');
+  for (const id of ids) {
+    t.objectStore('notes').delete(id);
+    t.objectStore('metaOut').delete(id);
+    t.objectStore('ops').delete(noteRange(id));
+    t.objectStore('outbox').delete(noteRange(id));
+  }
   return done(t);
 }
 

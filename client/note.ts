@@ -44,6 +44,30 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   let follow = localStorage.getItem('jw-follow') !== 'off';
   const undoStack: Action[] = [], redoStack: Action[] = [];
 
+  /**
+   * Saves an op made here. Writing in a note that is in the trash brings it back first, so the
+   * work is never in the trash.
+   */
+  function saveOp(op: Op) {
+    if (meta?.deleted) restore();
+    sync.saveOp(noteId, op);
+  }
+  async function restore() {
+    if (!meta?.deleted) return;
+    meta = { ...meta, deleted: undefined };
+    showTrashed();
+    await db.putNotes([meta]);
+    await sync.saveMeta({ note: noteId, deleted: false });
+  }
+  const trashBar = h('div', { class: 'bar trashbar', 'data-testid': 'trashbar' },
+    h('span', {}, 'This note is in the trash'), h('button', { onclick: () => restore() }, 'Restore'));
+  /** The trash bar is in the page only while the note is in the trash. */
+  function showTrashed() {
+    const on = !!meta?.deleted;
+    if (on && !trashBar.isConnected) root.append(trashBar);
+    else if (!on) trashBar.remove();
+    document.body.classList.toggle('note-trashed', on);
+  }
   function makeOp(build: (id: string) => Op): boolean { return newOp(build) !== null; }
   /** Makes, applies and saves one op; returns its id, or null if this device cannot write yet. */
   function newOp(build: (id: string) => Op): string | null {
@@ -51,7 +75,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     if (!id) return null;
     const op = build(id);
     ink.apply(state.apply(op));
-    sync.saveOp(noteId, op);
+    saveOp(op);
     return id;
   }
   /** An op that adds an item given in display coordinates, on page `pg` with offset `off`. */
@@ -70,7 +94,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       ops.push(itemOp(id, it, at.off, at.pg));
     }
     ink.apply(ops.flatMap(op => state.apply(op)));
-    for (const op of ops) sync.saveOp(noteId, op);
+    for (const op of ops) saveOp(op);
     return ops.map(op => op.id);
   }
   /**
@@ -419,6 +443,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     });
   }
   root.append(bar, selbar);
+  showTrashed();
   renderPens(); markPaste();
   setDot(dot, sync.currentStatus);
 
@@ -431,7 +456,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       const op = itemOp(id, { stroke }, at.off, at.pg);
       ink.apply(state.apply(op));
       did({ kind: 'add', ids: [id] });
-      sync.saveOp(noteId, op);
+      saveOp(op);
     },
     erase(ids: string[]) {
       if (makeOp(id => ({ id, t: 'del', ids }))) did({ kind: 'del', ids }); else ink.unhide(ids);
@@ -500,9 +525,11 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (m.id !== noteId) return;
       title.textContent = m.title;
       const old = meta; meta = m;
+      showTrashed();
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
-    destroy() { sync.close(); ink.destroy(); removeEventListener('storage', onStorage); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    gone(ids: string[]) { if (ids.includes(noteId)) back(); },
+    destroy() { document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('storage', onStorage); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 

@@ -9,6 +9,8 @@ export type Status = 'offline' | 'pending' | 'synced';
 export interface SyncHandlers {
   notes(metas: NoteMeta[]): void;
   folders(list: string[]): void;
+  /** Notes removed for good. */
+  gone(ids: string[]): void;
   ops(note: string, ops: Op[]): void;
   live(note: string, m: LiveMsg): void;
   status(s: Status): void;
@@ -125,7 +127,9 @@ export class Sync {
           const p = pending.get(n.id);
           if (!p) return n;
           const out: any = { ...n };
-          for (const k of db.META_FIELDS) if (p[k] !== undefined) { if (p[k] === null) delete out[k]; else out[k] = p[k]; }
+          for (const k of db.META_FIELDS) if (p[k] !== undefined) { if (p[k] === null || p[k] === false) delete out[k]; else out[k] = p[k]; }
+          // a pending delete keeps the server's time, or the time it was made here
+          if (p.deleted === true) out.deleted = typeof n.deleted === 'number' ? n.deleted : p.at ?? Date.now();
           return out;
         });
         await db.putNotes(metas);
@@ -134,6 +138,10 @@ export class Sync {
         this.updateStatus();
         break;
       }
+      case 'gone':
+        await db.removeNotes(m.notes);
+        this.h.gone(m.notes);
+        break;
       case 'ops':
         raiseCounter(m.ops.reduce((a: number, o: Op) => Math.max(a, Number(o.id.split(':').pop()) || 0), 0));
         this.h.ops(m.note, m.ops);
@@ -181,12 +189,17 @@ export class Sync {
   }
 
   /** Folder changes need the server (it moves the notes inside); false when offline or refused. */
-  folderOp(act: 'add' | 'del' | 'rename', path: string, to?: string): Promise<boolean> {
-    if (!this.authed || !this.send({ t: 'folder', act, path, to })) return Promise.resolve(false);
+  folderOp(act: 'add' | 'del' | 'rename', path: string, to?: string, all?: boolean): Promise<boolean> {
+    if (!this.authed || !this.send({ t: 'folder', act, path, to, ...(all && { all }) })) return Promise.resolve(false);
     return new Promise(res => {
       this.folderWaits.push({ act, path, res });
       setTimeout(() => { const i = this.folderWaits.findIndex(w => w.res === res); if (i >= 0) { this.folderWaits.splice(i, 1); res(false); } }, 10_000);
     });
+  }
+
+  /** Deletes a note in the trash for good; needs the server, false when offline. */
+  purge(note: string): boolean {
+    return this.authed && this.send({ t: 'purge', note });
   }
 
   async saveMeta(change: db.MetaChange) {

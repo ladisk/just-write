@@ -57,6 +57,9 @@ function serveStatic(req: IncomingMessage, res: ServerResponse) {
 
 const store = new Storage(DATA_DIR);
 const hub = new Hub(DATA_DIR, store);
+// the trash is emptied of notes older than 30 days at start and once a day
+hub.purgeOld();
+setInterval(() => hub.purgeOld(), 86_400_000).unref();
 const server = createServer(serveStatic);
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 * 1024, perMessageDeflate: false });
 

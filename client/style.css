@@ -150,3 +150,34 @@ ul.notes li.folder .title .ico { color: var(--muted); }
 /* zoom level while pinching: a small label, in the page only while shown */
 .zoom-label { position: fixed; left: 50%; transform: translateX(-50%); z-index: 3; padding: 4px 12px; border-radius: 14px;
   background: #2b2f36; color: #fff; font-size: 15px; font-variant-numeric: tabular-nums; pointer-events: none; }
+/* notes list: search and view buttons under the header, select bar at the bottom */
+.bar.listtools { top: calc(57px + env(safe-area-inset-top)); padding-top: 0; height: 52px; gap: 4px; }
+ul.notes.with-tools { top: calc(110px + env(safe-area-inset-top)); }
+.search-wrap { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; background: #fff; border: 1px solid var(--line);
+  border-radius: 10px; padding: 0 0 0 10px; height: 40px; color: var(--muted); }
+.search-wrap .search { flex: 1; min-width: 0; border: 0; background: none; font: inherit; font-size: 16px; color: var(--text); height: 38px; outline: none; -webkit-user-select: text; user-select: text; }
+.listtools .tbtn { min-height: 44px; border: 0; background: none; border-radius: 10px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; }
+.listtools .tbtn:active { background: #e3e6ea; }
+.listtools .tbtn[aria-pressed="true"] { background: #dfe7fb; color: var(--accent); }
+.bar.listsel { top: auto; bottom: 0; padding-top: 0; padding-bottom: env(safe-area-inset-bottom); border-bottom: 0; border-top: 1px solid var(--line); gap: 8px; }
+.bar.listsel[hidden] { display: none; }
+.listsel .sel-count { padding: 0 8px; font-weight: 600; }
+.listsel button:disabled { opacity: .45; }
+ul.notes.selecting { bottom: calc(57px + env(safe-area-inset-bottom)); }
+ul.notes li.pick .pick-row { display: flex; align-items: center; gap: 14px; min-width: 0; }
+ul.notes li.pick .pick-text { display: flex; flex-direction: column; min-width: 0; }
+ul.notes li.pick .box { width: 26px; height: 26px; flex: none; border-radius: 7px; border: 2px solid #b4bac4; display: inline-flex;
+  align-items: center; justify-content: center; color: transparent; box-sizing: border-box; }
+ul.notes li.pick.picked { box-shadow: inset 0 0 0 2px var(--accent); }
+ul.notes li.pick.picked .box { background: var(--accent); border-color: var(--accent); color: #fff; }
+ul.notes li.hint { background: none; box-shadow: none; color: var(--muted); font-size: 14px; padding: 0 8px 4px; }
+ul.notes li.trashed button.secondary { min-height: 44px; padding: 0 12px; margin-right: 6px; border-radius: 10px; border: 1px solid var(--line); background: #fff; font-weight: 600; white-space: nowrap; }
+.danger-text { color: #d92d20 !important; }
+@media (max-width: 600px) { .listtools .tbtn .label, .bar .secondary .label { display: none; } }
+/* a note in the trash: a bar under the toolbar (only while the note is in the trash) */
+.bar.trashbar { top: calc(57px + env(safe-area-inset-top)); padding-top: 0; height: 52px; background: #fdecea; border-bottom: 1px solid #f3b8b1;
+  justify-content: center; gap: 12px; color: #8a1c13; font-weight: 600; }
+.trashbar button { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #d92d20; color: #fff; font-weight: 600; }
+body.note-trashed .selbar { top: calc(110px + env(safe-area-inset-top)); }
+span.crumb { display: inline-flex; align-items: center; }
+.bar button.secondary { display: inline-flex; align-items: center; gap: 6px; }

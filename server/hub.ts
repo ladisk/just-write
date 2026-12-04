@@ -40,6 +40,18 @@ export class Hub {
     ws.on('error', () => {});
   }
 
+  /** Removes notes that have been in the trash long enough and tells every device. */
+  purgeOld(now = Date.now()) {
+    const gone = this.store.purgeOld(now);
+    if (gone.length) { console.log('removed from the trash:', gone.join(' ')); this.broadcastGone(gone); }
+    return gone;
+  }
+
+  private broadcastGone(notes: string[]) {
+    const msg = JSON.stringify({ t: 'gone', notes });
+    for (const o of this.clients) if (o.device) this.send(o, msg);
+  }
+
   private send(c: Client, m: unknown) {
     if (c.ws.readyState === c.ws.OPEN) c.ws.send(typeof m === 'string' ? m : JSON.stringify(m));
   }
@@ -63,6 +75,7 @@ export class Hub {
       case 'folder': {
         let ok = false, moved: NoteMeta[] = [];
         if (m.act === 'add') ok = this.store.addFolder(m.path);
+        else if (m.act === 'del' && m.all === true) { const r = this.store.deleteFolderAll(m.path); ok = !!r; moved = r ?? []; }
         else if (m.act === 'del') ok = this.store.deleteFolder(m.path);
         else if (m.act === 'rename') { const r = this.store.renameFolder(m.path, m.to); ok = !!r; moved = r ?? []; }
         this.send(c, { t: 'folderAck', ok, act: m.act, path: m.path });
@@ -71,6 +84,11 @@ export class Hub {
         const notes = moved.length ? JSON.stringify({ t: 'notes', notes: moved }) : null;
         for (const o of this.clients) if (o.device) { if (notes) this.send(o, notes); this.send(o, msg); }
         return;
+      }
+      case 'purge': {
+        // "Delete forever" of a note in the trash
+        if (typeof m.note !== 'string' || !this.store.purge(m.note)) return;
+        return this.broadcastGone([m.note]);
       }
       case 'meta': {
         if (typeof m.note !== 'string' || !NAME_RE.test(m.note)) return;

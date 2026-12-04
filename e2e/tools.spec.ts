@@ -207,10 +207,10 @@ test('folders: create, nest, move a note, rename, delete when empty', async () =
   // the other device's open folder is gone: it goes up to the top level, which shows the new name
   await expect(B.page.locator('li.folder .title')).toHaveText(/Dinamika/);
 
-  // a folder with a note cannot be deleted; after moving the note out it can
+  // a folder with a note asks first (its notes would go to the trash); after moving the note out it is empty
   await p.getByRole('button', { name: 'Delete folder' }).click();
-  await expect(p.locator('.modal h2')).toHaveText('Only an empty folder can be deleted.');
-  await p.locator('.modal button').click();
+  await expect(p.locator('.modal h2')).toHaveText('Delete folder "Dinamika" with its 1 note? The notes go to the trash.');
+  await p.locator('.modal button', { hasText: 'Cancel' }).click();
   await p.locator('li.folder .open').click();
   await p.locator('li.folder .open').click();
   await p.getByRole('button', { name: 'Move to folder' }).click();
