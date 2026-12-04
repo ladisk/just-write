@@ -49,3 +49,33 @@ Back up `DATA_DIR`: the notes are plain JSON files there. One way:
   It runs when that machine is on (`Persistent=true`), and keeps every archive it got.
 
 To restore: stop the service, unpack an archive into `/var/lib`, then start the service.
+
+## A tablet on Tailscale: reach one port only
+
+The app itself is reached over the public address, so a tablet needs Tailscale only for the admin
+page (or for a laptop-only setup). By default every Tailscale device can reach every other one.
+To limit a tablet to one port on the server:
+
+1. In the Tailscale admin console, Machines, give the tablet the tag `tag:ipad`
+   ("Edit ACL tags..."). A tagged device no longer counts as one of your own devices, so rules
+   for your devices do not apply to it.
+2. In Access controls, allow your own devices as before and the tablet only the admin port
+   (here 9443; use the port the admin page is served on):
+
+```json
+{
+  "tagOwners": { "tag:ipad": ["autogroup:admin"] },
+  "hosts": { "vps": "<server Tailscale IP>" },
+  "acls": [
+    { "action": "accept", "src": ["autogroup:member"], "dst": ["*:*"] },
+    { "action": "accept", "src": ["tag:ipad"], "dst": ["vps:9443"] }
+  ],
+  "ssh": [
+    { "action": "check", "src": ["autogroup:member"], "dst": ["autogroup:self"], "users": ["autogroup:nonroot", "root"] }
+  ]
+}
+```
+
+The policy covers the whole Tailscale network: merge the `tag:ipad` lines into an existing policy
+instead of replacing it. The tablet then has no SSH and no other service on the server, and cannot
+reach any other device. If it is lost, remove it under Machines.
