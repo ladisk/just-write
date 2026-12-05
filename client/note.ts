@@ -725,12 +725,26 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   fsBtn.hidden = !(document.fullscreenEnabled || doc.webkitFullscreenEnabled);
   document.addEventListener('fullscreenchange', markFull);
   document.addEventListener('webkitfullscreenchange', markFull);
+  // Hide the tools panel, in the Floating bar only (the full bar always shows it): only Back and these
+  // switches stay, the tools are on the palette or the side bar. Kept per device (jw-bar-tools).
+  const toolsBtn = h('button', { class: 'tool fs', 'data-testid': 'tools-toggle', onclick: () => {
+    localStorage.setItem('jw-bar-tools', toolsOn() ? 'off' : 'on'); markTools(); fitBar();
+  } });
+  const toolsOn = () => localStorage.getItem('jw-bar-tools') !== 'off';
+  const markTools = () => {
+    const on = toolsOn(), label = on ? 'Hide the tools' : 'Show the tools';
+    document.body.classList.toggle('bar-tools-off', !on);
+    toolsBtn.replaceChildren(icon(on ? 'tools-hide' : 'tools-show'));
+    toolsBtn.setAttribute('aria-label', label); toolsBtn.title = label;
+    toolsBtn.setAttribute('aria-pressed', String(!on));
+  };
+  markTools();
   // two groups: Back on the left, the rest on the right (the Floating bar shapes them as two panels; the
   // full bar lays them out as if they were not there)
   const bar = h('header', { class: 'bar toolbar' },
-    h('div', { class: 'bgrp' }, h('button', { class: 'tool', title: 'Notes', 'aria-label': 'Back to notes', onclick: back }, icon('back')), fsBtn),
+    h('div', { class: 'bgrp' }, h('button', { class: 'tool', title: 'Notes', 'aria-label': 'Back to notes', onclick: back }, icon('back')), fsBtn, toolsBtn),
     h('span', { class: 'grow' }),
-    h('div', { class: 'bgrp' }, h('span', { class: 'pens-wrap' }, strip), addBtn, sep0,   // the pens on the right, by the tools
+    h('div', { class: 'bgrp tools' }, h('span', { class: 'pens-wrap' }, strip), addBtn, sep0,   // the pens on the right, by the tools
       eraserBtn, lassoBtn, shapeBtn, laserBtn, sep1, undoBtn, redoBtn,
       ...(phone ? [fingerBtn] : []),
       moreBtn, sep2, followBtn, dot));
@@ -915,7 +929,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
-    destroy() { destroyed = true; press.destroy(); tip?.remove(); flashEl?.remove(); clearTimeout(flashTimer); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); remoteApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); document.removeEventListener('fullscreenchange', markFull); document.removeEventListener('webkitfullscreenchange', markFull); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    destroy() { destroyed = true; press.destroy(); tip?.remove(); flashEl?.remove(); clearTimeout(flashTimer); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); remoteApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); document.body.classList.remove('bar-tools-off'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); document.removeEventListener('fullscreenchange', markFull); document.removeEventListener('webkitfullscreenchange', markFull); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 

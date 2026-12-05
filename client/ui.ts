@@ -164,6 +164,8 @@ const ICONS: Record<string, string> = {
   pin: '<path d="M9 3h6l-1 6 3 3H7l3-3z"/><path d="M12 12v9"/>',
   expand: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
   shrink: '<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
+  'tools-hide': '<rect x="3" y="4" width="18" height="7" rx="2"/><path d="M8 20l4-4 4 4"/>',
+  'tools-show': '<rect x="3" y="4" width="18" height="7" rx="2" stroke-dasharray="3 3"/><path d="M8 16l4 4 4-4"/>',
   math: '<path d="M2.5 13H5l3 7 4.5-16H21"/><path d="M14.5 10l5 6M19.5 10l-5 6"/>',
   minus: '<path d="M5 12h14"/>',
   palette: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="4.5" r="1.8"/><circle cx="19" cy="9.5" r="1.8"/><circle cx="16.5" cy="18" r="1.8"/><circle cx="7.5" cy="18" r="1.8"/><circle cx="5" cy="9.5" r="1.8"/>',

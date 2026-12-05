@@ -107,6 +107,31 @@ test('the floating bar has a full screen switch next to Back; the full bar does 
   await ctx.close();
 });
 
+test('the floating bar can hide its tools panel; Back stays, and the choice is kept', async ({ browser }) => {
+  const { ctx, page: p } = await open(browser, 1180, 820);
+  await p.goto(BASE + '#n=n1');
+  await expect(p.locator('canvas.ink').first()).toBeVisible();
+  const toggle = p.getByTestId('tools-toggle'), tools = p.locator('.toolbar .bgrp.tools');
+  await expect(toggle).toBeHidden();                        // full bar: no switch
+  await p.evaluate(() => { localStorage.setItem('jw-bar', 'float'); document.body.classList.add('bar-float'); });
+  await expect(tools).toBeVisible();
+  await toggle.click();
+  await expect(tools).toBeHidden();
+  await expect(p.getByRole('button', { name: 'Back to notes' })).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-label', 'Show the tools');
+  await p.reload();
+  await expect(p.locator('canvas.ink').first()).toBeVisible();
+  await expect(tools).toBeHidden();
+  await p.getByTestId('tools-toggle').click();
+  await expect(tools).toBeVisible();
+  await expect(p.getByRole('button', { name: 'More', exact: true })).toBeVisible();
+  // the full bar always shows the tools, whatever the switch says
+  await p.getByTestId('tools-toggle').click();
+  await p.evaluate(() => document.body.classList.remove('bar-float'));
+  await expect(p.getByRole('button', { name: 'More', exact: true })).toBeVisible();
+  await ctx.close();
+});
+
 // ---------- screenshots (SHOTS=1) ----------
 const SETS: [string, string, string][] = [['warm-full', 'warm', 'full'], ['calm-full', 'calm', 'full'], ['warm-float', 'warm', 'float']];
 const SIZES: [string, number, number, boolean][] = [['ipad', 1180, 820, false], ['phone', 412, 915, true]];

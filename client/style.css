@@ -246,6 +246,7 @@ ul.notes li.footer .version-row { flex: 1; }
     background: var(--bar); border-radius: 16px; box-shadow: 0 2px 6px #00000012, 0 8px 24px #0000000f; }
   body.bar-float .toolbar .grow { pointer-events: none; }
   body.bar-float .toolbar .tool.fs:not([hidden]) { display: inline-flex; }
+  body.bar-float.bar-tools-off .toolbar .bgrp.tools { display: none; }
   body.bar-float { --bh: 74px; }
 }
 
