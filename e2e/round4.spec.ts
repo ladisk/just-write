@@ -289,12 +289,13 @@ test('narrow phone toolbar: More and Follow always on screen, every action reach
       return r.x >= 0 && r.x + r.width <= size.width;
     };
     for (const name of ['Back to notes', 'More', 'Follow', 'Draw with finger']) expect(await onScreen(name), `${name} at ${tag}`).toBe(true);
+    expect((await p.locator('.toolbar .pens-wrap').boundingBox())!.width, `pens at ${tag}`).toBeGreaterThanOrEqual(64);
     expect(await p.evaluate(() => { const b = document.querySelector('.toolbar')!; return b.scrollWidth <= b.clientWidth + 1; })).toBe(true);
     await expect(p.getByTestId('status')).toBeInViewport();
     await p.screenshot({ path: `${SHOTS}/phone-toolbar-${tag}.png` });
     // every other action: in the toolbar, or in the row at the top of the More menu
     const folded: string[] = [];
-    for (const name of ['Stroke eraser', 'Lasso', 'Shapes', 'Laser pointer', 'Undo', 'Redo', 'Add pen'])
+    for (const name of ['Stroke eraser', 'Lasso', 'Shapes', 'Laser pointer', 'Undo', 'Redo', 'Add pen', 'Full screen', 'Hide the tools'])
       if (!(await onScreen(name))) folded.push(name);
     expect(folded.length).toBeGreaterThan(0);
     await p.getByRole('button', { name: 'More' }).click();

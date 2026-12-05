@@ -5,6 +5,8 @@ import { h, icon } from './ui.ts';
 
 const TOOLS: [string, string, string][] = [
   ['back', 'Back to notes', 'Closes the note and shows the list of notes. The note is saved all the time.'],
+  ['expand', 'Full screen', 'Next to Back. Turns full screen on and off. Shown only where the browser offers full screen (not on an iPhone). On a narrow phone it is in the row at the top of the More menu.'],
+  ['tools-hide', 'Hide the tools', 'Next to Back. Hides the tools, for working with the palette or the side bar alone: only Back, Full screen and Show the tools stay, as a small panel, and the page goes up to the top. Tap Show the tools to bring them back. Kept per device.'],
   ['pencil', 'Pens', 'The row of pens and highlighters. Tap one to write with it; tap it again to change its colour, width and line.'],
   ['plus', 'Add pen', 'Adds a pen to the row, a copy of the one in use.'],
   ['eraser', 'Stroke eraser', 'Removes every stroke it touches. Images are removed with the lasso.'],
@@ -17,6 +19,7 @@ const TOOLS: [string, string, string][] = [
   ['more', 'More', 'Add (paste, image, pin area, pages), View (fit width, reset, the locks of this note, follow), page style, PDF export, and Settings (finger, palette, dim, pens, defaults, gestures, tools, help, version).'],
   ['palette', 'Floating palette', 'Your tools in a circle. A round button you can drag; tap it to open the circle. Double tap the page to bring it there. More > Settings > Palette chooses what is in it: pens, shapes, laser, undo, redo, image, pin, paste, follow, finger, add page and colour. Hold an item to see its name.'],
   ['palette', 'Side bar', 'Tools in a slim column on the screen edge away from your writing hand, for the thumb of the free hand: one tap picks. Side bar: More > Settings > Palette > Style. Left is for right-handed writers (Side: Left or Right). Drag the grip at the top to move it; the tab at the bottom hides it to a thin handle.'],
+  ['math', 'Solve maths', 'On the selection bar. Reads the selected handwriting as maths, lets you check and fix it, solves it with an AI model and puts the result next to it. Check the results: they are worked out by the model, not computed. Each user sets their own API key in Settings > Maths solver; the service and models are set on the admin page.'],
   ['follow', 'Follow', 'Shows what the screen that moved last shows, for example the iPad on a projector.'],
 ];
 

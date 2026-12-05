@@ -234,3 +234,26 @@ describe('two users', () => {
     a.ws.close(); b.ws.close();
   });
 });
+
+describe('maths solver on the admin page', () => {
+  it('sets the server settings (https only) and each user\'s key; the public port changes neither', async () => {
+    const pubMath = (key: string, body?: unknown) => fetch(`${PUB}/write/api/math`, body === undefined ? { headers: { Authorization: 'Bearer ' + key } }
+      : { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    expect((await admin('POST', 'math', { baseUrl: 'http://example.test/v1' })).status).toBe(400);
+    expect(await (await admin('POST', 'math', { baseUrl: 'https://example.test/v1', model: 'read-m' })).json()).toMatchObject({ baseUrl: 'https://example.test/v1', model: 'read-m' });
+    expect((await admin('POST', 'math', { model: 'x' }, {})).status).toBe(403);
+    expect((await pubMath(keyA, { step: 'settings', baseUrl: 'https://evil.test/v1' })).status).toBe(403);
+    expect(await (await pubMath(keyA)).json()).toMatchObject({ baseUrl: 'https://example.test/v1', model: 'read-m', keySet: false });
+    const u = (await (await admin('POST', 'users', { name: 'Bo' })).json()).id;
+    expect(await (await admin('POST', 'math/keys/owner', { key: 'sk-admin-secret-7777' })).json()).toEqual({ keySet: true, keyEnd: '7777' });
+    expect(await (await admin('POST', `math/keys/${u}`, { key: 'sk-bo-secret-2222' })).json()).toEqual({ keySet: true, keyEnd: '2222' });
+    expect((await admin('POST', 'math/keys/nobody', { key: 'x' })).status).toBe(404);
+    const html = await (await fetch(`${ADM}/admin/`)).text();
+    expect(html).toContain('set, ends in 7777');
+    expect(html).toContain('set, ends in 2222');
+    expect(html).not.toContain('secret');
+    expect(await (await pubMath(keyA)).json()).toMatchObject({ keySet: true, keyEnd: '7777' });
+    expect(await (await admin('POST', `math/keys/${u}`, { key: '' })).json()).toEqual({ keySet: false, keyEnd: '' });
+    expect(await (await pubMath(keyA)).json()).toMatchObject({ keySet: true, keyEnd: '7777' });
+  });
+});

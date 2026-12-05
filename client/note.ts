@@ -258,6 +258,30 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     if (shas.length) assets.adopt(noteId, shas);
   }
 
+  // ---------- solve maths ----------
+  /** "Solve maths": reads the selected handwriting, solves it, and can put the result to its right. */
+  async function solveSelection() {
+    const strokes = ink.selection().map(id => state.get(id)?.stroke).filter((st): st is Stroke => !!st);
+    let mod: typeof import('./math.ts');
+    // not in the offline cache (vite.config.ts): loaded from the server on first use
+    try { mod = await import('./math.ts'); }
+    catch { alertBox('Solve maths needs a connection to the server. Try again when online.'); return; }
+    const written = mod.writing(strokes);
+    if (!written.length) { alertBox('Select handwritten maths first.'); return; }
+    const b = mod.strokeBounds(written);
+    await mod.solveMaths(written, {
+      color: written[0].color,
+      em: lines => Math.min(40, Math.max(14, 0.45 * (b.y1 - b.y0) / Math.max(1, lines))),
+      async insert(bytes, w, h) {
+        const asset = await assets.store(noteId, bytes, 'image/png');
+        const ids = addItems([{ img: { asset, x: round2(b.x1 + 12), y: round2(b.y0), w: round2(w), h: round2(h) } }]);
+        if (!ids.length) throw new Error('this note cannot be changed on this device');
+        did({ kind: 'add', ids });
+        ink.select(ids);
+      },
+    });
+  }
+
   // ---------- images ----------
   /** "Insert image": the file picker (on the iPad: camera, photos or files). */
   function pickImage() {
@@ -384,8 +408,10 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     b.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     editPen(b, p);
   });
+  /** Fits the toolbar to the screen again (fitBar, set once the toolbar exists). */
+  let refit = () => {};
   function renderPens() {
-    strip.replaceChildren(...presets.map(penBtn)); markTool();
+    strip.replaceChildren(...presets.map(penBtn)); markTool(); refit();
     strip.querySelector('.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     fade();
   }
@@ -592,7 +618,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
         items: () => { const ids = paletteIds(); return paletteChoices().filter(c => ids.includes(c.id)); },
         current: currentIcon,
         color: { get: () => preset().color, set: setColor, more: moreColors },
-        get topInset() { return bar.getBoundingClientRect().bottom; },
+        get topInset() { return topY; },
         longPressed: press.pressed,
       };
       palette = init(host);
@@ -686,29 +712,82 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   const undoBtn = h('button', { class: 'tool', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', onclick: undo }, icon('undo'));
   const redoBtn = h('button', { class: 'tool', title: 'Redo (Ctrl+Shift+Z)', 'aria-label': 'Redo', onclick: redo }, icon('redo'));
   const sep0 = h('span', { class: 'sep' }), sep1 = h('span', { class: 'sep' }), sep2 = h('span', { class: 'sep' });
+  // Full screen, next to Back in both bar styles; where the browser has no full screen for a page (for
+  // example an iPhone) it is not shown at all.
+  const de = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+  const doc = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void; webkitFullscreenEnabled?: boolean };
+  const isFull = () => !!(document.fullscreenElement ?? doc.webkitFullscreenElement);
+  const fsBtn = h('button', { class: 'tool fs', 'data-testid': 'fullscreen', onclick: () => {
+    if (isFull()) (document.exitFullscreen ? document.exitFullscreen() : doc.webkitExitFullscreen?.())?.catch?.(() => {});
+    else (de.requestFullscreen ? de.requestFullscreen() : de.webkitRequestFullscreen?.())?.catch?.(() => {});
+  } });
+  const markFull = () => {
+    const on = isFull(), label = on ? 'Exit full screen' : 'Full screen';
+    fsBtn.replaceChildren(icon(on ? 'shrink' : 'expand'));
+    fsBtn.setAttribute('aria-label', label); fsBtn.title = label;
+  };
+  markFull();
+  const fsOk = !!(document.fullscreenEnabled || doc.webkitFullscreenEnabled);
+  fsBtn.hidden = !fsOk;
+  // Hide the tools, in both bar styles: only Back and these two switches stay, as a small panel at the
+  // top left, and the page goes up to the top; the tools are on the palette or the side bar. Kept per
+  // device (jw-bar-tools).
+  const toolsBtn = h('button', { class: 'tool fs', 'data-testid': 'tools-toggle', onclick: () => {
+    localStorage.setItem('jw-bar-tools', toolsOn() ? 'off' : 'on'); markTools(); fitBar();
+  } });
+  const toolsOn = () => localStorage.getItem('jw-bar-tools') !== 'off';
+  const markTools = () => {
+    const on = toolsOn(), label = on ? 'Hide the tools' : 'Show the tools';
+    document.body.classList.toggle('bar-tools-off', !on);
+    toolsBtn.replaceChildren(icon(on ? 'tools-hide' : 'tools-show'));
+    toolsBtn.setAttribute('aria-label', label); toolsBtn.title = label;
+    toolsBtn.setAttribute('aria-pressed', String(!on));
+  };
+  markTools();
   // two groups: Back on the left, the rest on the right (the Floating bar shapes them as two panels; the
   // full bar lays them out as if they were not there)
   const bar = h('header', { class: 'bar toolbar' },
-    h('div', { class: 'bgrp' }, h('button', { class: 'tool', title: 'Notes', 'aria-label': 'Back to notes', onclick: back }, icon('back'))),
+    h('div', { class: 'bgrp' }, h('button', { class: 'tool', title: 'Notes', 'aria-label': 'Back to notes', onclick: back }, icon('back')), fsBtn, toolsBtn),
     h('span', { class: 'grow' }),
-    h('div', { class: 'bgrp' }, h('span', { class: 'pens-wrap' }, strip), addBtn, sep0,   // the pens on the right, by the tools
+    h('div', { class: 'bgrp tools' }, h('span', { class: 'pens-wrap' }, strip), addBtn, sep0,   // the pens on the right, by the tools
       eraserBtn, lassoBtn, shapeBtn, laserBtn, sep1, undoBtn, redoBtn,
       ...(phone ? [fingerBtn] : []),
       moreBtn, sep2, followBtn, dot));
   bar.style.height = TOOLBAR_H + 'px';
+  /** Where the page starts (CSS px from the top): below the bar, including the iPad status bar area; with
+   * the tools hidden only the status bar area, so the page goes up to the top and the small Back panel
+   * floats over it. Measured here, when it can change (fitBar), so reading it costs nothing. */
+  let topY = 0;
+  const measureTop = () => {
+    topY = toolsOn() ? bar.getBoundingClientRect().bottom : Math.max(0, parseFloat(getComputedStyle(bar).paddingTop) - 10);
+  };
   // A narrow screen: the buttons that do not fit are hidden, least needed first, and shown as a
-  // row at the top of the More menu. Back, the pens, More and Follow always stay.
-  const FOLD: HTMLElement[] = [laserBtn, redoBtn, shapeBtn, lassoBtn, eraserBtn, undoBtn, sep1, addBtn, sep0, sep2];
+  // row at the top of the More menu. Back, the pens, More and Follow always stay. Full screen and
+  // Hide the tools go first, also when the pens would have to scroll for them (iPad portrait). With
+  // the tools hidden everything fits, so these two are never folded then.
+  const FOLD: HTMLElement[] = [fsBtn, toolsBtn, laserBtn, redoBtn, shapeBtn, lassoBtn, eraserBtn, undoBtn, sep1, addBtn, sep0, sep2];
   let folded: HTMLElement[] = [];
   function fitBar() {
-    for (const b of FOLD) b.hidden = false;
+    for (const b of FOLD) b.hidden = b === fsBtn && !fsOk;
     folded = [];
+    for (const b of [fsBtn, toolsBtn]) {
+      if (strip.scrollWidth <= strip.clientWidth + 1) break;
+      if (!b.hidden) { b.hidden = true; folded.push(b); }
+    }
     for (const b of FOLD) {
       if (bar.scrollWidth <= bar.clientWidth + 1) break;
+      if (b.hidden) continue;
       b.hidden = true; folded.push(b);
     }
+    measureTop();
   }
+  refit = fitBar;
+  const onFull = () => { markFull(); fitBar(); };
+  // before the ink's own listeners (createInk below), so it reads the new value
   addEventListener('resize', fitBar);
+  addEventListener('jw-look', fitBar);
+  document.addEventListener('fullscreenchange', onFull);
+  document.addEventListener('webkitfullscreenchange', onFull);
   /** The hidden buttons, for the row at the top of the More menu. */
   function foldedTools() {
     return folded.filter(b => b.tagName === 'BUTTON').map(b => ({
@@ -727,6 +806,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     selBtn('Cut selection', 'cut', cut),
     selBtn('Duplicate selection', 'dup', duplicate),
     selBtn('Pin selection', 'pin', pinSelection),
+    selBtn('Solve maths', 'math', solveSelection),
     selBtn('Mirror left-right', 'mirrorh', () => ink.mirror('h')),
     selBtn('Mirror upside down', 'mirrorv', () => ink.mirror('v')),
     selBtn('Delete selection', 'trash', deleteSelection),
@@ -817,7 +897,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     // images are fetched once (kept on the device) and decoded; PDF page backgrounds are not loaded yet
     image: asset => assets.fetchAsset(noteId, asset, () => !destroyed).then(row => row ? assets.decode(row) : null),
     pdfPage: () => Promise.resolve(null),
-    topInset: bar.getBoundingClientRect().bottom,   // includes the iPad status bar area
+    get topInset() { return topY; },
     ended: () => palette?.strokeEnd(),
     // a finger that draws never makes a double tap; the side button counts as used when it has an action
     gesture: (g, at) => { const a = gestures()[g], ran = runAction(a, actions, at, flash); return g === 'pen2' ? a !== 'none' : ran; },
@@ -850,6 +930,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     palette: () => palette?.debug() ?? null,
     locks,
     tool: () => toolKind,
+    topInset: () => topY,
   };
 
   return {
@@ -875,7 +956,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
-    destroy() { destroyed = true; press.destroy(); tip?.remove(); flashEl?.remove(); clearTimeout(flashTimer); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); remoteApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    destroy() { destroyed = true; press.destroy(); tip?.remove(); flashEl?.remove(); clearTimeout(flashTimer); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); remoteApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); document.body.classList.remove('bar-tools-off'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); removeEventListener('jw-look', fitBar); document.removeEventListener('fullscreenchange', onFull); document.removeEventListener('webkitfullscreenchange', onFull); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 
