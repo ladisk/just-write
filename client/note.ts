@@ -408,8 +408,10 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     b.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     editPen(b, p);
   });
+  /** Fits the toolbar to the screen again (fitBar, set once the toolbar exists). */
+  let refit = () => {};
   function renderPens() {
-    strip.replaceChildren(...presets.map(penBtn)); markTool();
+    strip.replaceChildren(...presets.map(penBtn)); markTool(); refit();
     strip.querySelector('.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     fade();
   }
@@ -760,13 +762,18 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     topY = toolsOn() ? bar.getBoundingClientRect().bottom : Math.max(0, parseFloat(getComputedStyle(bar).paddingTop) - 10);
   };
   // A narrow screen: the buttons that do not fit are hidden, least needed first, and shown as a
-  // row at the top of the More menu. Back, the pens, More and Follow always stay. With the tools hidden
-  // everything fits, so Full screen and Hide/Show are never folded then.
+  // row at the top of the More menu. Back, the pens, More and Follow always stay. Full screen and
+  // Hide the tools go first, also when the pens would have to scroll for them (iPad portrait). With
+  // the tools hidden everything fits, so these two are never folded then.
   const FOLD: HTMLElement[] = [fsBtn, toolsBtn, laserBtn, redoBtn, shapeBtn, lassoBtn, eraserBtn, undoBtn, sep1, addBtn, sep0, sep2];
   let folded: HTMLElement[] = [];
   function fitBar() {
     for (const b of FOLD) b.hidden = b === fsBtn && !fsOk;
     folded = [];
+    for (const b of [fsBtn, toolsBtn]) {
+      if (strip.scrollWidth <= strip.clientWidth + 1) break;
+      if (!b.hidden) { b.hidden = true; folded.push(b); }
+    }
     for (const b of FOLD) {
       if (bar.scrollWidth <= bar.clientWidth + 1) break;
       if (b.hidden) continue;
@@ -774,6 +781,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     }
     measureTop();
   }
+  refit = fitBar;
   const onFull = () => { markFull(); fitBar(); };
   // before the ink's own listeners (createInk below), so it reads the new value
   addEventListener('resize', fitBar);
