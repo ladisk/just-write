@@ -2,7 +2,7 @@
 // service), so this checks the image sent, the check-and-fix step, the results and the insert.
 import { expect, test } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -81,7 +81,7 @@ test('solve maths: read, check and fix, solve, insert the result next to the han
   await ctx.close();
 });
 
-test('solve maths without an API key on the server says where to set it', async ({ browser }) => {
+test('solve maths without an API key of the user says where to set it', async ({ browser }) => {
   const link = execFileSync(process.execPath, ['scripts/key.ts', 'laptop'], { env: { ...process.env, DATA_DIR: dir, PUBLIC_URL: BASE } }).toString().trim();
   const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 } });
   const p = await ctx.newPage();
@@ -96,36 +96,55 @@ test('solve maths without an API key on the server says where to set it', async 
   await p.keyboard.press('Control+a');
   await expect(p.getByTestId('selbar')).toBeVisible();
   await p.getByRole('button', { name: 'Solve maths' }).click();
-  await expect(p.getByTestId('mathbox').getByText(/admin page/)).toBeVisible();
+  await expect(p.getByTestId('mathbox').getByText(/Settings > Maths solver/)).toBeVisible();
   await expect(p.getByRole('button', { name: 'Try again' })).toBeVisible();
   await ctx.close();
 });
 
-test('Settings > Maths solver saves the service and key on the server, and never shows the key', async ({ browser }) => {
+test('Settings > Maths solver sets and clears the user\'s key on the server, never shows it; the service is read only', async ({ browser }) => {
   const link = execFileSync(process.execPath, ['scripts/key.ts', 'tablet'], { env: { ...process.env, DATA_DIR: dir, PUBLIC_URL: BASE } }).toString().trim();
   const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 } });
   const p = await ctx.newPage();
   await p.goto(link);
   await expect(p.getByTestId('status')).toHaveClass(/synced/);
+  const box = p.getByTestId('math-settings');
   const open = async () => {
     await p.getByRole('button', { name: 'Settings' }).click();
     await p.getByTestId('math-menu').click();
-    await expect(p.getByTestId('math-settings').getByText('Model for reading')).toBeVisible();
+    await expect(box.getByText('Model for reading')).toBeVisible();
   };
   await open();
-  const box = p.getByTestId('math-settings');
-  await expect(box.getByText('Not set.')).toBeVisible();
-  await box.getByLabel('Model for solving').fill('solver/model');
-  await box.getByLabel('API key').fill('sk-or-test-abcd');
-  await box.getByLabel('Set reasoning effort').check();
+  await expect(box.getByTestId('key-info')).toHaveText('Not set.');
+  await expect(box.getByText('https://openrouter.ai/api/v1')).toBeVisible();
+  await expect(box.getByText('Changed on the admin page.')).toBeVisible();
+  await expect(box.locator('input:not([type=password])')).toHaveCount(0);   // the service cannot be changed here
+  await expect(p.getByRole('button', { name: 'Clear key' })).toHaveCount(0);
+  await box.getByLabel('Your API key').fill('sk-or-test-abcd');
   await p.screenshot({ path: `${SHOTS}/math-settings-1180x820.png` });
-  await p.getByRole('button', { name: 'Save' }).click();
+  await p.getByRole('button', { name: 'Save key' }).click();
   await expect(box).toHaveCount(0);
-  const saved = JSON.parse(readFileSync(join(dir, 'math.json'), 'utf8'));
-  expect(saved).toMatchObject({ solveModel: 'solver/model', apiKey: 'sk-or-test-abcd', setReasoningEffort: true });
+  const saved = () => JSON.parse(readFileSync(join(dir, 'math.json'), 'utf8'));
+  expect(saved().keys.owner).toBe('sk-or-test-abcd');
   await open();
-  await expect(box.getByText('Set, ends in abcd.')).toBeVisible();
-  await expect(box.getByLabel('API key')).toHaveValue('');
-  await expect(box.getByLabel('Model for solving')).toHaveValue('solver/model');
+  await expect(box.getByTestId('key-info')).toHaveText('Set, ends in abcd. Type a new key to replace it.');
+  await expect(box.getByLabel('Your API key')).toHaveValue('');
+  expect(await p.content()).not.toContain('sk-or-test');
+  await p.getByRole('button', { name: 'Clear key' }).click();
+  await expect(box).toHaveCount(0);
+  expect(saved().keys.owner).toBeUndefined();
   await ctx.close();
+});
+
+test('the offline cache list (sw.js) has every built file but the maths chunk', async ({ request }) => {
+  const sw = await (await request.get(BASE + 'sw.js')).text();
+  const files: string[] = JSON.parse(/const FILES = (\[.*?\]);/.exec(sw)![1]);
+  const built = readdirSync('dist/assets').map(f => './assets/' + f);
+  const math = built.filter(f => /\/math-[\w-]+\.js$/.test(f) && !f.includes('math-settings'));
+  expect(math).toHaveLength(1);
+  expect(readFileSync('dist/' + math[0].slice(2), 'utf8')).toContain('MathJax');
+  expect(files).not.toContain(math[0]);
+  expect(files.filter(f => f.startsWith('./assets/')).sort()).toEqual(built.filter(f => f !== math[0]).sort());
+  expect(files).toContain('./');
+  // the excluded chunk is still served
+  expect((await request.get(BASE + math[0].slice(2))).status()).toBe(200);
 });

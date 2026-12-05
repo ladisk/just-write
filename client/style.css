@@ -290,5 +290,6 @@ body.bar-tools-off { --bh: 74px; }
 .mathset .field { display: grid; gap: 4px; margin-bottom: 12px; font-size: 15px; }
 .mathset .field input { margin: 0; }
 .mathset .hint { color: var(--muted); font-size: 13px; }
-.mathset .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; }
-.mathset .check input { width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; }
+.mathset .ro-head { color: var(--muted); font-size: 13px; font-weight: 600; margin: 4px 0 6px; }
+.mathset .ro { display: flex; gap: 12px; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.mathset .ro .val { color: var(--muted); text-align: right; word-break: break-all; }

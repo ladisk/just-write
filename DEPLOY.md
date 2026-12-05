@@ -57,11 +57,13 @@ separate listener is the guard. `PUBLIC_URL` is the app address in the QR code o
 
 ### Maths solver
 
-"Solve maths" needs an API key of an OpenAI-compatible service (OpenRouter by default; keys at
-openrouter.ai/keys). Set it, the models and the reasoning effort in the "Maths solver" section of the
-admin page, or in the app under Settings > Maths solver (only devices of the owner may change them).
-They are kept in `DATA_DIR/math.json` (mode 600); the key is never sent to a device, and both pages
-show only its last 4 characters.
+"Solve maths" uses an OpenAI-compatible service (OpenRouter by default). The service URL (https
+only), the models and the reasoning effort are set in the "Maths solver" section of the admin page,
+and only there. Each user needs their own API key (OpenRouter: openrouter.ai/keys): a user sets it
+in the app under Settings > Maths solver from any of their devices, or the admin page sets or clears
+it per user. All of it is kept in `DATA_DIR/math.json` (mode 600); a key is never sent to a device,
+and both pages show only its last 4 characters. A `math.json` with one `apiKey` from before becomes
+the owner's key.
 
 ## Pair a device
 

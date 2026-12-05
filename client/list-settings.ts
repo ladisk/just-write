@@ -1,7 +1,7 @@
 // The Settings menu of this device: finger drawing, dim, floating palette, pen presets, defaults for
 // every note, gestures, look, one-shot tools, help, version, through the same localStorage keys
 // (device.ts, gestures.ts, pens.ts). A note reads them live, so a change shows at once. The maths solver
-// is shared by all devices and kept on the server (math-settings.ts). Opened by the gear on the notes list and by
+// key is per user and kept on the server (math-settings.ts). Opened by the gear on the notes list and by
 // "Settings..." in the More menu of a note, which passes `hooks` so its screen follows at once.
 // Loaded on first use.
 
