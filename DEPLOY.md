@@ -55,6 +55,14 @@ Then open `https://<host>:9443/admin/` from a device in the tailnet. The page sh
 login that `tailscale serve` passes on (not for tagged devices); that is information only, the
 separate listener is the guard. `PUBLIC_URL` is the app address in the QR code of a pairing code.
 
+### Maths solver
+
+"Solve maths" needs an API key of an OpenAI-compatible service (OpenRouter by default; keys at
+openrouter.ai/keys). Set it, the models and the reasoning effort in the "Maths solver" section of the
+admin page, or in the app under Settings > Maths solver (only devices of the owner may change them).
+They are kept in `DATA_DIR/math.json` (mode 600); the key is never sent to a device, and both pages
+show only its last 4 characters.
+
 ## Pair a device
 
 1. On the admin page, "New pairing code" (with more than one user, pick the user first). The page

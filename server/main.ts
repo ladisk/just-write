@@ -1,5 +1,6 @@
-// HTTP server: the built web app from dist/, asset files at api/assets/, pairing at api/pair and the
-// WebSocket at api/ws. Works both behind a proxy that keeps the BASE_PATH prefix and one that strips it.
+// HTTP server: the built web app from dist/, asset files at api/assets/, pairing at api/pair, the maths
+// solver at api/math (math.ts) and the WebSocket at api/ws. Works both behind a proxy that keeps the
+// BASE_PATH prefix and one that strips it.
 // The admin page has its own listener on 127.0.0.1:ADMIN_PORT (admin.ts); the public one never serves it.
 
 import { createReadStream, existsSync, statSync } from 'node:fs';
@@ -10,6 +11,7 @@ import { WebSocketServer } from 'ws';
 import { handleAdmin } from './admin.ts';
 import { handleAssets } from './assets.ts';
 import { Hub } from './hub.ts';
+import { handleMath } from './math.ts';
 import { Limiter, handlePair } from './pairing.ts';
 import { Storage } from './storage.ts';
 import { Users } from './users.ts';
@@ -74,6 +76,7 @@ const server = createServer((req, res) => {
   let path: string | null = null;
   try { path = appPath(req.url ?? '/'); } catch { /* bad encoding: serveStatic answers */ }
   if (path?.startsWith('/api/assets/')) handleAssets(req, res, path, DATA_DIR, store, users);
+  else if (path === '/api/math') handleMath(req, res, DATA_DIR).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
   else if (path === '/api/pair') handlePair(req, res, DATA_DIR, users, limiter).catch(() => { if (!res.headersSent) res.writeHead(500).end(); });
   // the admin page is never served here, also if dist/ had such a folder
   else if (path !== null && (path === '/admin' || path.startsWith('/admin/') || path.startsWith('/api/')))

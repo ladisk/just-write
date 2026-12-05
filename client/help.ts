@@ -17,6 +17,7 @@ const TOOLS: [string, string, string][] = [
   ['more', 'More', 'Add (paste, image, pin area, pages), View (fit width, reset, the locks of this note, follow), page style, PDF export, and Settings (finger, palette, dim, pens, defaults, gestures, tools, help, version).'],
   ['palette', 'Floating palette', 'Your tools in a circle. A round button you can drag; tap it to open the circle. Double tap the page to bring it there. More > Settings > Palette chooses what is in it: pens, shapes, laser, undo, redo, image, pin, paste, follow, finger, add page and colour. Hold an item to see its name.'],
   ['palette', 'Side bar', 'Tools in a slim column on the screen edge away from your writing hand, for the thumb of the free hand: one tap picks. Side bar: More > Settings > Palette > Style. Left is for right-handed writers (Side: Left or Right). Drag the grip at the top to move it; the tab at the bottom hides it to a thin handle.'],
+  ['math', 'Solve maths', 'On the selection bar. Reads the selected handwriting as maths, lets you check and fix it, solves it with an AI model and puts the result next to it. Check the results: they are worked out by the model, not computed. The service and API key are in Settings > Maths solver.'],
   ['follow', 'Follow', 'Shows what the screen that moved last shows, for example the iPad on a projector.'],
 ];
 

@@ -1,5 +1,5 @@
-// The admin page: devices, pairing codes, users and shares. It is served only by its own listener on
-// 127.0.0.1:ADMIN_PORT (main.ts), never by the public one; expose it inside the tailnet with
+// The admin page: devices, pairing codes, users, shares and the maths solver. It is served only by its own
+// listener on 127.0.0.1:ADMIN_PORT (main.ts), never by the public one; expose it inside the tailnet with
 // `tailscale serve`. Tailscale identity headers, when present, only show who is looking; they are not
 // a guard. Every route is under /admin/. Changes need the X-JW-Admin header and a JSON body, so a page
 // on another site cannot make them (a browser asks first, and this server never allows it).
@@ -9,6 +9,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { NAME_RE } from '../shared/ops.ts';
 import type { Hub } from './hub.ts';
 import { readKeys, revokeKey, setLabel } from './keys.ts';
+import { publicSettings, readSettings, saveSettings } from './math.ts';
 import { CODE_MS, newCode, readJsonBody } from './pairing.ts';
 import { qrSvg } from './qr.ts';
 import type { Storage } from './storage.ts';
@@ -43,6 +44,7 @@ export function adminState(c: AdminCtx) {
 
 function page(c: AdminCtx, req: IncomingMessage, nonce: string): string {
   const st = adminState(c), me = viewer(req), multi = st.users.length > 1;
+  const ms = publicSettings(readSettings(c.dataDir));
   const userOpts = st.users.map(u => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('');
   const devRows = st.devices.map(d => `<tr data-id="${esc(d.id)}"><td>${esc(d.label)}<div class="sub">${esc(d.id)}</div></td>` +
     (multi ? `<td>${esc(d.userName)}</td>` : '') + `<td>${esc(when(d.lastSeen))}</td><td>${esc(d.created.slice(0, 10))}</td>` +
@@ -71,6 +73,9 @@ button.danger { color: #d92d20; }
 #pairbox[hidden] { display: none; }
 #code { font: 600 34px ui-monospace, monospace; letter-spacing: 3px; }
 #left { color: var(--muted); } #url { font-size: 12px; color: var(--muted); word-break: break-all; max-width: 420px; }
+.form { display: grid; gap: 10px; margin-top: 12px; } .form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.form input:not([type=checkbox]) { font: inherit; color: #1d2026; min-height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); }
+.form label.check { display: flex; align-items: center; gap: 8px; }
 </style></head><body>
 <header><h1>just-write admin</h1><span class="me" data-testid="viewer">${me ? `Signed in to Tailscale as ${esc(me.name || me.login)} (${esc(me.login)})` : 'Not seen through Tailscale'}</span></header>
 <main>
@@ -80,12 +85,31 @@ button.danger { color: #d92d20; }
 <section><h2>Devices</h2>${st.devices.length ? `<table><tr><th>Name</th>${multi ? '<th>User</th>' : ''}<th>Last seen</th><th>Created</th><th></th></tr>${devRows}</table>` : '<p class="empty">No devices yet.</p>'}</section>
 <section><h2>Users<span class="grow"></span><button id="adduser">Add user</button></h2><table><tr><th>Name</th><th>Devices</th><th></th></tr>${userRows}</table>
 <div class="sub">${multi ? 'Each user sees only their own notes and the notes shared with them.' : 'One user: the app shows no user names and no sharing. Add a user to share notes.'}</div></section>
+<section><h2>Maths solver</h2>
+<div class="sub">"Solve maths" on a selection sends the handwriting as an image to this service, which reads it as LaTeX and then solves it.
+The API key stays on this server. Any service with an OpenAI-compatible API works; keys for OpenRouter are at openrouter.ai/keys.</div>
+<form id="math" class="form">
+<label>Service URL<input name="baseUrl" value="${esc(ms.baseUrl)}" required></label>
+<label>Model for reading<input name="model" value="${esc(ms.model)}" required></label>
+<label>Model for solving<input name="solveModel" value="${esc(ms.solveModel)}" placeholder="same as for reading"></label>
+<label>API key<input name="apiKey" type="password" autocomplete="off" placeholder="${ms.keySet ? `set, ends in ${esc(ms.keyEnd)}; type to replace` : 'not set'}"></label>
+<label class="check"><input name="setReasoningEffort" type="checkbox"${ms.setReasoningEffort ? ' checked' : ''}> Set reasoning effort (low for reading, medium for solving; faster with some models)</label>
+<div><button class="primary" type="submit">Save</button> <span id="mathsaved" class="sub"></span></div>
+</form></section>
 ${multi ? `<section><h2>Shares</h2>${st.shares.length ? `<table><tr><th>Note or folder</th><th>Owner</th><th>Shared with</th><th>Access</th><th></th></tr>${shareRows}</table>` : '<p class="empty">Nothing is shared. Share a note or a folder from the notes list in the app.</p>'}</section>` : ''}
 </main>
 <script nonce="${nonce}">
 const api = (method, path, body) => fetch('api/' + path, { method, headers: { 'Content-Type': 'application/json', 'X-JW-Admin': '1' },
   body: body ? JSON.stringify(body) : undefined }).then(async r => { if (!r.ok) { alert((await r.json().catch(() => ({}))).error || 'Failed'); throw r; } return r.json(); });
 const reload = () => location.reload();
+document.getElementById('math').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, body = { baseUrl: f.baseUrl.value, model: f.model.value, solveModel: f.solveModel.value, setReasoningEffort: f.setReasoningEffort.checked };
+  if (f.apiKey.value.trim()) body.apiKey = f.apiKey.value;
+  const r = await api('POST', 'math', body);
+  f.apiKey.value = ''; f.apiKey.placeholder = r.keySet ? 'set, ends in ' + r.keyEnd + '; type to replace' : 'not set';
+  document.getElementById('mathsaved').textContent = 'Saved';
+});
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const tr = b.closest('tr'), id = tr && tr.dataset.id;
@@ -156,6 +180,10 @@ export async function handleAdmin(req: IncomingMessage, res: ServerResponse, c: 
     const { code, expires } = newCode(c.dataDir, user);
     const url = c.publicUrl + '#pair=' + code;
     return json(res, 200, { code, expires, ms: CODE_MS, url, svg: qrSvg(url), user });
+  }
+  if (route === 'math' && req.method === 'POST') {
+    try { return json(res, 200, publicSettings(saveSettings(c.dataDir, body))); }
+    catch (e) { return json(res, 400, { error: (e as Error).message }); }
   }
   if (route === 'shares' && req.method === 'DELETE') {
     const ok = c.hub.changeShares(() => users.removeShare(body.owner, body.kind, body.target, body.user));

@@ -1,6 +1,7 @@
 // The Settings menu of this device: finger drawing, dim, floating palette, pen presets, defaults for
 // every note, gestures, look, one-shot tools, help, version, through the same localStorage keys
-// (device.ts, gestures.ts, pens.ts). A note reads them live, so a change shows at once. Opened by the gear on the notes list and by
+// (device.ts, gestures.ts, pens.ts). A note reads them live, so a change shows at once. The maths solver
+// is shared by all devices and kept on the server (math-settings.ts). Opened by the gear on the notes list and by
 // "Settings..." in the More menu of a note, which passes `hooks` so its screen follows at once.
 // Loaded on first use.
 
@@ -109,6 +110,7 @@ export function openSettings(anchor: Element, hooks?: SettingsHooks) {
     h('div', { class: 'menu-head' }, 'After one eraser stroke'),
     choiceRow(['Back to the pen', 'Stay on the eraser'], dev.oneShot().eraser ? 0 : 1, i => { dev.setOneShot({ eraser: i === 0 }); redraw(); }, { 'data-testid': 'oneshot-eraser' }),
     h('hr'),
+    btn('Maths solver…', () => { m.remove(); import('./math-settings.ts').then(x => x.openMathSettings()); }, { 'data-testid': 'math-menu' }, 'math'),
     btn('Help', () => { m.remove(); hooks ? hooks.help() : import('./help.ts').then(x => x.openHelp()); }, { 'data-testid': 'help-menu' }, 'help'),
     ...(user.admin ? [btn('Admin page', () => { m.remove(); window.open(user.admin, '_blank', 'noopener'); }, { 'data-testid': 'admin-menu' }, 'share')] : []),
     h('hr'),

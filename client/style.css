@@ -266,3 +266,22 @@ ul.notes li.footer .version-row { flex: 1; }
 .menu .row.grid .rb:disabled { opacity: .4; }
 .menu button .hint { color: var(--muted); font-size: 12px; margin-left: auto; padding-left: 8px; text-align: right; line-height: 1.15; }
 .menu.more { width: 300px; }
+/* Solve maths (math.ts) */
+.modal:has(.mathbox) { width: min(640px, 94vw); max-height: 80vh; overflow-y: auto; }
+.mathbox p { margin: 8px 0 12px; }
+.math-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.math-prev { min-height: 28px; overflow-x: auto; font-size: 20px; }
+.math-prev svg { display: block; max-width: none; }
+.math-tex { font: 15px ui-monospace, SFMono-Regular, Menlo, monospace !important; }
+.math-note { color: var(--muted); font-size: 14px; }
+.math-err { color: #d92d20; font-size: 14px; }
+.math-warn { color: var(--muted); font-size: 14px; }
+.math-busy { display: flex; align-items: center; gap: 10px; }
+.spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.modal:has(.mathset) { width: min(520px, 94vw); max-height: 85vh; overflow-y: auto; }
+.mathset .field { display: grid; gap: 4px; margin-bottom: 12px; font-size: 15px; }
+.mathset .field input { margin: 0; }
+.mathset .hint { color: var(--muted); font-size: 13px; }
+.mathset .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; }
+.mathset .check input { width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; }

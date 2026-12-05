@@ -258,6 +258,27 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     if (shas.length) assets.adopt(noteId, shas);
   }
 
+  // ---------- solve maths ----------
+  /** "Solve maths": reads the selected handwriting, solves it, and can put the result to its right. */
+  async function solveSelection() {
+    const strokes = ink.selection().map(id => state.get(id)?.stroke).filter((st): st is Stroke => !!st);
+    const mod = await import('./math.ts');
+    const written = mod.writing(strokes);
+    if (!written.length) { alertBox('Select handwritten maths first.'); return; }
+    const b = mod.strokeBounds(written);
+    await mod.solveMaths(written, {
+      color: written[0].color,
+      em: lines => Math.min(40, Math.max(14, 0.45 * (b.y1 - b.y0) / Math.max(1, lines))),
+      async insert(bytes, w, h) {
+        const asset = await assets.store(noteId, bytes, 'image/png');
+        const ids = addItems([{ img: { asset, x: round2(b.x1 + 12), y: round2(b.y0), w: round2(w), h: round2(h) } }]);
+        if (!ids.length) throw new Error('this note cannot be changed on this device');
+        did({ kind: 'add', ids });
+        ink.select(ids);
+      },
+    });
+  }
+
   // ---------- images ----------
   /** "Insert image": the file picker (on the iPad: camera, photos or files). */
   function pickImage() {
@@ -727,6 +748,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     selBtn('Cut selection', 'cut', cut),
     selBtn('Duplicate selection', 'dup', duplicate),
     selBtn('Pin selection', 'pin', pinSelection),
+    selBtn('Solve maths', 'math', solveSelection),
     selBtn('Mirror left-right', 'mirrorh', () => ink.mirror('h')),
     selBtn('Mirror upside down', 'mirrorv', () => ink.mirror('v')),
     selBtn('Delete selection', 'trash', deleteSelection),
