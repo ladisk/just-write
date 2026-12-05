@@ -91,7 +91,7 @@ function start() {
       if (seq !== renderSeq) { v.destroy(); return; }
       view = v;
       // a note shared read-only: no op can be made (nextId), and the toolbar says so
-      if (ro) root.querySelector('.toolbar .grow')?.after(h('b', { 'data-testid': 'read-only', style: 'padding:4px 10px;border-radius:9px;background:#fde68a' }, 'Read only'));
+      if (ro) root.querySelector('.toolbar .grow')?.after(h('b', { 'data-testid': 'read-only', style: 'padding:4px 10px;border-radius:9px;background:#fde68a;color:#3a2a00' }, 'Read only'));
     } else {
       const v = params.get('v');
       view = renderList(root, sync, { folder: params.get('f') ?? '', view: v === 'recent' || v === 'trash' || v === 'shared' ? v : 'folder' },

@@ -23,7 +23,7 @@ export function iosBrowserTab(ua = navigator.userAgent, touch = navigator.maxTou
 }
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || !!(navigator as any).standalone;
 
-const field = 'width:100%;font-size:18px;padding:10px 12px;box-sizing:border-box;border:1px solid #d6d9de;border-radius:10px;margin:4px 0 12px;-webkit-user-select:text;user-select:text';
+const field = 'width:100%;font-size:18px;padding:10px 12px;box-sizing:border-box;border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:10px;margin:4px 0 12px;-webkit-user-select:text;user-select:text';
 
 export function pairScreen(root: HTMLElement, opts: { code?: string | null; msg?: string } = {}) {
   const code = h('input', { type: 'text', value: opts.code ?? '', placeholder: 'XXXX-XXXX', autocapitalize: 'characters', autocorrect: 'off',
@@ -31,7 +31,7 @@ export function pairScreen(root: HTMLElement, opts: { code?: string | null; msg?
     style: field + ';font:600 24px ui-monospace,monospace;letter-spacing:2px;text-transform:uppercase' }) as HTMLInputElement;
   const name = h('input', { type: 'text', value: deviceName(), maxlength: 40, 'aria-label': 'Device name', 'data-testid': 'pair-name', style: field }) as HTMLInputElement;
   const status = h('p', { class: 'hint', role: 'status', 'data-testid': 'pair-status' });
-  const go = h('button', { type: 'submit', class: 'primary', style: 'min-height:48px;padding:0 24px;font-size:17px;border:0;border-radius:10px;background:#1a56db;color:#fff;font-weight:600' }, 'Pair') as HTMLButtonElement;
+  const go = h('button', { type: 'submit', class: 'primary', style: 'min-height:48px;padding:0 24px;font-size:17px;border:0;border-radius:10px;background:var(--accent);color:var(--accent-fg);font-weight:600' }, 'Pair') as HTMLButtonElement;
   const form = h('form', {}, h('label', { class: 'hint' }, 'Pairing code'), code, h('label', { class: 'hint' }, 'Name of this device'), name, go, status);
   form.addEventListener('submit', async e => {
     e.preventDefault();

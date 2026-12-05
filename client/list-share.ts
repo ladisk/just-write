@@ -11,11 +11,11 @@ interface SharesMsg { users: { id: string; name: string }[]; shares: { user: str
 
 const CSS = `.share-row { display: flex; align-items: center; gap: 8px; min-height: 48px; border-top: 1px solid var(--line); }
 .share-row .who { flex: 1; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.share-row select, .share-row button { font: inherit; min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: #fff; padding: 0 10px; }
+.share-row select, .share-row button { font: inherit; min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); padding: 0 10px; }
 .share-row select { flex: 1; min-width: 0; }
 .seg { display: inline-flex; } .seg button { border-radius: 0; } .seg button:first-child { border-radius: 10px 0 0 10px; }
-.seg button:last-child { border-radius: 0 10px 10px 0; border-left: 0; } .seg button[aria-pressed="true"] { background: #dfe7fb; color: var(--accent); font-weight: 600; }
-.share-row button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }`;
+.seg button:last-child { border-radius: 0 10px 10px 0; border-left: 0; } .seg button[aria-pressed="true"] { background: var(--tint); color: var(--accent); font-weight: 600; }
+.share-row button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }`;
 let styled = false;
 
 /** Read or Write, as two buttons. */

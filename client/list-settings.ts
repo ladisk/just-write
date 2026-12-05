@@ -13,6 +13,8 @@ import { me } from './sync.ts';
 import { h, popMenu } from './ui.ts';
 import { versionRow } from './update.ts';
 
+const LOOKS: look.ColourChoice[] = ['warm', 'calm', 'dark', 'auto'];
+
 /** What a note passes so that its own state follows the settings (the list passes nothing). */
 export interface SettingsHooks {
   palette: PaletteCtx;
@@ -99,7 +101,8 @@ export function openSettings(anchor: Element, hooks?: SettingsHooks) {
       ? [h('div', { class: 'menu-head', 'data-testid': 'swipe-hint' }, 'Works when Scroll up and down only is on. Picking a swipe action turns that default on.')] : []),
     h('div', { class: 'menu-head group' }, 'Look'),
     h('div', { class: 'menu-head' }, 'Colours'),
-    choiceRow(['Warm paper', 'Calm'], look.colours() === 'warm' ? 0 : 1, i => { look.setLookChoice({ colours: i === 0 ? 'warm' : 'calm' }); redraw(); }, { 'data-testid': 'look-colours' }),
+    choiceRow(['Warm paper', 'Calm', 'Dark', 'Auto'], LOOKS.indexOf(look.colourChoice()), i => { look.setLookChoice({ colours: LOOKS[i] }); redraw(); }, { 'data-testid': 'look-colours' }),
+    h('div', { class: 'menu-head' }, 'Auto: Warm paper by day, Dark by night, as the device is set.'),
     h('div', { class: 'menu-head' }, 'Bar'),
     choiceRow(['Full width', 'Floating'], look.barShape() === 'full' ? 0 : 1, i => { look.setLookChoice({ bar: i === 0 ? 'full' : 'float' }); redraw(); }, { 'data-testid': 'look-bar' }),
     h('div', { class: 'menu-head' }, 'Floating needs a wide screen; on a phone the bar is always full width.'),
