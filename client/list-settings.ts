@@ -1,11 +1,12 @@
 // The Settings menu of this device: finger drawing, dim, floating palette, pen presets, defaults for
-// every note, gestures, one-shot tools, help, version, through the same localStorage keys
+// every note, gestures, look, one-shot tools, help, version, through the same localStorage keys
 // (device.ts, gestures.ts, pens.ts). A note reads them live, so a change shows at once. Opened by the gear on the notes list and by
 // "Settings..." in the More menu of a note, which passes `hooks` so its screen follows at once.
 // Loaded on first use.
 
 import * as dev from './device.ts';
 import * as gst from './gestures.ts';
+import * as look from './look.ts';
 import { btn, choiceRow, paletteMenu, sub, toggle, type PaletteCtx } from './menus.ts';
 import * as pens from './pens.ts';
 import { me } from './sync.ts';
@@ -96,6 +97,12 @@ export function openSettings(anchor: Element, hooks?: SettingsHooks) {
       () => gestureMenu(anchor, g, name, () => openSettings(anchor, hooks)), { 'data-gesture': g })),
     ...(gst.GESTURES.some(([g]) => gst.isSwipe(g) && gst.gestures()[g] !== 'none')
       ? [h('div', { class: 'menu-head', 'data-testid': 'swipe-hint' }, 'Works when Scroll up and down only is on. Picking a swipe action turns that default on.')] : []),
+    h('div', { class: 'menu-head group' }, 'Look'),
+    h('div', { class: 'menu-head' }, 'Colours'),
+    choiceRow(['Warm paper', 'Calm'], look.colours() === 'warm' ? 0 : 1, i => { look.setLookChoice({ colours: i === 0 ? 'warm' : 'calm' }); redraw(); }, { 'data-testid': 'look-colours' }),
+    h('div', { class: 'menu-head' }, 'Bar'),
+    choiceRow(['Full width', 'Floating'], look.barShape() === 'full' ? 0 : 1, i => { look.setLookChoice({ bar: i === 0 ? 'full' : 'float' }); redraw(); }, { 'data-testid': 'look-bar' }),
+    h('div', { class: 'menu-head' }, 'Floating needs a wide screen; on a phone the bar is always full width.'),
     h('div', { class: 'menu-head group' }, 'Tools'),
     h('div', { class: 'menu-head' }, 'After one shape'),
     choiceRow(['Back to the pen', 'Stay on the shape'], dev.oneShot().shape ? 0 : 1, i => { dev.setOneShot({ shape: i === 0 }); redraw(); }, { 'data-testid': 'oneshot-shape' }),

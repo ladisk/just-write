@@ -59,6 +59,11 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   default "Scroll up and down only" on.
 - One-shot tools (Settings > Tools): after one shape, and after one eraser stroke that erased
   something, back to the pen in use before, or stay (default).
+- Look (Settings > Look, per device): Colours Warm paper (default) or Calm; Bar Full width (default) or
+  Floating (Back and the tools as two rounded panels over the page; always full width on a phone).
+  Applied at once, set as body classes before the first paint. All colours are CSS variables on
+  `body.look-warm` / `body.look-calm` (and PAPER in look.ts for the ink canvas), so a Dark set is
+  one more block. PDF export stays white paper.
 
 - Keyboard shortcuts on a laptop, in a note only, never in a text box or while a dialog is open:
   undo, redo, copy, cut, paste, select all, Esc, pen 1 to 9, E, L, S, P, H, F, 0, zoom. They are
