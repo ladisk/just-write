@@ -613,7 +613,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
         items: () => { const ids = paletteIds(); return paletteChoices().filter(c => ids.includes(c.id)); },
         current: currentIcon,
         color: { get: () => preset().color, set: setColor, more: moreColors },
-        get topInset() { return bar.getBoundingClientRect().bottom; },
+        get topInset() { return topInset(); },
         longPressed: press.pressed,
       };
       palette = init(host);
@@ -749,6 +749,9 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       ...(phone ? [fingerBtn] : []),
       moreBtn, sep2, followBtn, dot));
   bar.style.height = TOOLBAR_H + 'px';
+  const toolsGrp = bar.querySelector('.bgrp.tools')!;
+  const topInset = () => getComputedStyle(toolsGrp).display === 'none'
+    ? Math.max(0, parseFloat(getComputedStyle(bar).paddingTop) - 10) : bar.getBoundingClientRect().bottom;
   // A narrow screen: the buttons that do not fit are hidden, least needed first, and shown as a
   // row at the top of the More menu. Back, the pens, More and Follow always stay.
   const FOLD: HTMLElement[] = [laserBtn, redoBtn, shapeBtn, lassoBtn, eraserBtn, undoBtn, sep1, addBtn, sep0, sep2];
@@ -871,7 +874,9 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     // images are fetched once (kept on the device) and decoded; PDF page backgrounds are not loaded yet
     image: asset => assets.fetchAsset(noteId, asset, () => !destroyed).then(row => row ? assets.decode(row) : null),
     pdfPage: () => Promise.resolve(null),
-    topInset: bar.getBoundingClientRect().bottom,   // includes the iPad status bar area
+    // below the bar, including the iPad status bar area; with the Floating bar's tools hidden only the
+    // status bar area, so the page goes up to the top and the small Back panel floats over it
+    get topInset() { return topInset(); },
     ended: () => palette?.strokeEnd(),
     // a finger that draws never makes a double tap; the side button counts as used when it has an action
     gesture: (g, at) => { const a = gestures()[g], ran = runAction(a, actions, at, flash); return g === 'pen2' ? a !== 'none' : ran; },
