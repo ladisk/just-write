@@ -162,6 +162,8 @@ const ICONS: Record<string, string> = {
   sort: '<path d="M7 4v16M3.5 16.5L7 20l3.5-3.5M13 6h8M13 11h6M13 16h4"/>',
   pdf: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14.5l3 3 3-3"/>',
   pin: '<path d="M9 3h6l-1 6 3 3H7l3-3z"/><path d="M12 12v9"/>',
+  expand: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+  shrink: '<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
   math: '<path d="M2.5 13H5l3 7 4.5-16H21"/><path d="M14.5 10l5 6M19.5 10l-5 6"/>',
   minus: '<path d="M5 12h14"/>',
   palette: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="4.5" r="1.8"/><circle cx="19" cy="9.5" r="1.8"/><circle cx="16.5" cy="18" r="1.8"/><circle cx="7.5" cy="18" r="1.8"/><circle cx="5" cy="9.5" r="1.8"/>',

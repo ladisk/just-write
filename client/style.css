@@ -238,12 +238,14 @@ ul.notes li.footer .version-row { flex: 1; }
   .pens-wrap { min-width: 64px; }
 }
 
+.toolbar .tool.fs { display: none; }
 /* Floating bar: Back and the tools are two rounded panels over the page, the bar itself is clear. Wide screens only; a phone keeps the full bar. */
 @media (min-width: 600px) {
   body.bar-float .bar.toolbar { background: none; box-shadow: none; padding: calc(10px + env(safe-area-inset-top)) 12px 8px; pointer-events: none; }
   body.bar-float .toolbar .bgrp { display: flex; align-items: center; gap: 2px; height: 56px; padding: 0 6px; min-width: 0; pointer-events: auto;
     background: var(--bar); border-radius: 16px; box-shadow: 0 2px 6px #00000012, 0 8px 24px #0000000f; }
   body.bar-float .toolbar .grow { pointer-events: none; }
+  body.bar-float .toolbar .tool.fs:not([hidden]) { display: inline-flex; }
   body.bar-float { --bh: 74px; }
 }
 

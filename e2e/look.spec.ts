@@ -87,6 +87,26 @@ test('the page of an open note takes the colours, and the floating bar keeps con
   await ctx.close();
 });
 
+test('the floating bar has a full screen switch next to Back; the full bar does not', async ({ browser }) => {
+  const { ctx, page: p } = await open(browser, 1180, 820);
+  await p.goto(BASE + '#n=n1');
+  await expect(p.locator('canvas.ink').first()).toBeVisible();
+  const fs = p.getByTestId('fullscreen');
+  await expect(fs).toBeHidden();                            // full bar
+  await p.evaluate(() => { localStorage.setItem('jw-bar', 'float'); document.body.classList.add('bar-float'); });
+  await expect(fs).toBeVisible();
+  await expect(fs).toHaveAttribute('aria-label', 'Full screen');
+  // it sits in the left panel, after Back
+  expect(await p.evaluate(() => document.querySelector('.toolbar .bgrp')!.contains(document.querySelector('[data-testid="fullscreen"]')))).toBe(true);
+  await fs.click();
+  await expect.poll(() => p.evaluate(() => !!document.fullscreenElement)).toBe(true);
+  await expect(fs).toHaveAttribute('aria-label', 'Exit full screen');
+  await fs.click();
+  await expect.poll(() => p.evaluate(() => !!document.fullscreenElement)).toBe(false);
+  await expect(fs).toHaveAttribute('aria-label', 'Full screen');
+  await ctx.close();
+});
+
 // ---------- screenshots (SHOTS=1) ----------
 const SETS: [string, string, string][] = [['warm-full', 'warm', 'full'], ['calm-full', 'calm', 'full'], ['warm-float', 'warm', 'float']];
 const SIZES: [string, number, number, boolean][] = [['ipad', 1180, 820, false], ['phone', 412, 915, true]];
