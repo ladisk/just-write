@@ -31,23 +31,23 @@ function loadAll(): Record<string, Pin[]> {
 }
 
 const CSS = `
-.pin { position: fixed; z-index: 4; background: #fff; border: 1px solid #b8bec8; border-radius: 10px;
+.pin { position: fixed; z-index: 4; background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
   box-shadow: 0 4px 16px #0003; overflow: hidden; touch-action: none; display: flex; flex-direction: column; }
 .pin-head { height: ${HEAD}px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 2px 0 8px;
-  background: #f4f5f7; border-bottom: 1px solid #d6d9de; font: 600 12px system-ui, sans-serif; color: #69707c; cursor: grab; }
+  background: var(--bar); border-bottom: 1px solid var(--line); font: 600 12px system-ui, sans-serif; color: var(--muted); cursor: grab; }
 .pin-head .grow { flex: 1; }
 .pin-head button { width: 30px; height: 28px; border: 0; background: none; border-radius: 6px; padding: 0;
-  display: inline-flex; align-items: center; justify-content: center; color: #1d2026; }
-.pin-head button:active { background: #e3e6ea; }
+  display: inline-flex; align-items: center; justify-content: center; color: var(--text); }
+.pin-head button:active { background: var(--hover); }
 .pin-head .ico svg { width: 18px; height: 18px; }
 .pin canvas { display: block; cursor: grab; }
 .pin-remote { pointer-events: none; cursor: default; }
 .pin-remote canvas { cursor: default; }
 .pin-resize { position: absolute; right: 0; bottom: 0; width: 28px; height: 28px; cursor: nwse-resize;
   background: linear-gradient(135deg, transparent 55%, #9aa3b2 55%, #9aa3b2 62%, transparent 62%, transparent 72%, #9aa3b2 72%, #9aa3b2 79%, transparent 79%); }
-.pin-tab { position: fixed; z-index: 4; height: 44px; min-width: 44px; padding: 0 8px; border: 1px solid #b8bec8;
-  background: #fff; box-shadow: 0 2px 8px #0003; display: inline-flex; align-items: center; gap: 4px;
-  font: 600 13px system-ui, sans-serif; color: #1d2026; touch-action: none; }
+.pin-tab { position: fixed; z-index: 4; height: 44px; min-width: 44px; padding: 0 8px; border: 1px solid var(--line);
+  background: var(--surface); box-shadow: 0 2px 8px #0003; display: inline-flex; align-items: center; gap: 4px;
+  font: 600 13px system-ui, sans-serif; color: var(--text); touch-action: none; }
 .pin-tab.left { left: 0; border-left: 0; border-radius: 0 10px 10px 0; }
 .pin-tab.right { right: 0; border-right: 0; border-radius: 10px 0 0 10px; }
 `;

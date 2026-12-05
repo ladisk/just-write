@@ -45,13 +45,13 @@ const orient = () => innerWidth > innerHeight ? 'landscape' : 'portrait';
 
 const CSS = `
 .palette { position: fixed; z-index: 4; width: 0; height: 0; touch-action: none; }
-.palette button { position: absolute; border-radius: 50%; border: 1px solid #c9ccd2; background: #f4f5f7;
+.palette button { position: absolute; border-radius: 50%; border: 1px solid var(--line); background: var(--bar);
   box-shadow: 0 3px 10px #0003; display: flex; align-items: center; justify-content: center; padding: 0;
-  color: #1d2026; touch-action: none; }
+  color: var(--text); touch-action: none; }
 .palette .hub { width: ${HUB}px; height: ${HUB}px; left: ${-HUB / 2}px; top: ${-HUB / 2}px; z-index: 2; cursor: grab; }
-.palette .hub.open { box-shadow: 0 0 0 2px #1a56db, 0 3px 10px #0003; }
+.palette .hub.open { box-shadow: 0 0 0 2px var(--accent), 0 3px 10px #0003; }
 .palette .it { width: ${ITEM}px; height: ${ITEM}px; }
-.palette .it.on, .palette .it.hot { background: #dfe7fb; box-shadow: inset 0 0 0 2px #1a56db, 0 3px 10px #0003; }
+.palette .it.on, .palette .it.hot { background: var(--tint); box-shadow: inset 0 0 0 2px var(--accent), 0 3px 10px #0003; }
 .palette .it svg, .palette .hub svg { width: 24px; height: 24px; }
 `;
 

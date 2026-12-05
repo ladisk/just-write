@@ -15,18 +15,18 @@ const orient = () => innerWidth > innerHeight ? 'landscape' : 'portrait';
 
 const CSS = `
 .sidebar { position: fixed; z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 4px; box-sizing: border-box;
-  padding: ${PAD}px; background: #f4f5f7; border: 1px solid #c9ccd2; box-shadow: 0 3px 10px #0003; color: #1d2026; touch-action: none; }
+  padding: ${PAD}px; background: var(--bar); border: 1px solid var(--line); box-shadow: 0 3px 10px #0003; color: var(--text); touch-action: none; }
 .sidebar[data-side="left"] { left: 0; border-left: 0; border-radius: 0 14px 14px 0; }
 .sidebar[data-side="right"] { right: 0; border-right: 0; border-radius: 14px 0 0 14px; }
-.sidebar button { width: 44px; height: 44px; flex: none; padding: 0; border: 1px solid #c9ccd2; border-radius: 10px; background: #fff;
+.sidebar button { width: 44px; height: 44px; flex: none; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
   display: flex; align-items: center; justify-content: center; color: inherit; }
 .sidebar svg { width: 24px; height: 24px; }
 .sidebar .sb-list { display: flex; flex-direction: column; gap: 4px; min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain;
   scrollbar-width: none; touch-action: pan-y; }
 .sidebar .sb-list.fits { touch-action: none; }
 .sidebar .sb-list::-webkit-scrollbar { display: none; }
-.sidebar .it.on { background: #dfe7fb; box-shadow: inset 0 0 0 2px #1a56db; }
-.sidebar .sb-grip, .sidebar .sb-hide { height: 24px; border: 0; background: none; cursor: grab; color: #5b616b; }
+.sidebar .it.on { background: var(--tint); box-shadow: inset 0 0 0 2px var(--accent); }
+.sidebar .sb-grip, .sidebar .sb-hide { height: 24px; border: 0; background: none; cursor: grab; color: var(--muted); }
 .sidebar .sb-grip svg, .sidebar .sb-hide svg { width: 20px; height: 20px; }
 .sidebar .sb-show { display: none; width: 22px; height: 64px; padding: 0; border-radius: 0; }
 .sidebar[data-side="left"] .sb-hide svg, .sidebar[data-side="right"] .sb-show svg { transform: none; }
