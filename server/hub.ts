@@ -22,8 +22,11 @@ type Audience = Map<string, Set<string>>;
 
 export class Hub {
   private clients = new Set<Client>();
-  /** Last view message per user and note, so a screen of that user that joins can follow at once. */
-  private lastView = new Map<string, { device: string; raw: string }>();
+  /**
+   * Last view message per user and note and device (as relayed, oldest first), so a screen of that
+   * user that joins follows at once. Dropped when that device leaves the note.
+   */
+  private lastView = new Map<string, Map<string, string>>();
   /** Last pins message per user and note and device (as relayed), for a screen that joins. */
   private lastPins = new Map<string, Map<string, string>>();
   /** When each device was last connected (ms); kept in data/seen.json. */
@@ -57,7 +60,7 @@ export class Hub {
       try { this.handle(c, m, raw.toString()); }
       catch (err) { console.error('message failed:', err); }
     });
-    ws.on('close', () => { clearTimeout(authTimer); this.dropPins(c); this.clients.delete(c); if (c.device) this.markSeen(c.device); });
+    ws.on('close', () => { clearTimeout(authTimer); this.leave(c); this.clients.delete(c); if (c.device) this.markSeen(c.device); });
     ws.on('error', () => {});
   }
 
@@ -81,11 +84,20 @@ export class Hub {
     for (const o of this.clients) if (o.device === device) { o.device = null; o.ws.close(4001, 'revoked'); }
   }
 
-  /** A device that leaves a note takes its pins with it (followers were told by its own empty message). */
-  private dropPins(c: Client) {
+  /**
+   * A device that leaves a note takes its cached view and pins with it (followers were told about
+   * the pins by its own empty message). Another socket of the same device in the note keeps them.
+   */
+  private leave(c: Client) {
     if (!c.note || !c.device) return;
-    const k = this.key(c, c.note), by = this.lastPins.get(k);
-    if (by?.delete(c.device) && !by.size) this.lastPins.delete(k);
+    const note = c.note, device = c.device;
+    c.note = null;
+    if ([...this.clients].some(o => o !== c && o.device === device && o.note === note && o.user === c.user)) return;
+    const k = this.key(c, note);
+    for (const cache of [this.lastView, this.lastPins]) {
+      const by = cache.get(k);
+      if (by?.delete(device) && !by.size) cache.delete(k);
+    }
   }
   private key(c: Client, note: string) { return c.user + '/' + note; }
 
@@ -139,7 +151,7 @@ export class Hub {
         if (!o.device || o.user !== u) continue;
         if (notes.length) this.send(o, { t: 'notes', notes });
         if (gone.length) this.send(o, { t: 'gone', notes: gone });
-        if (o.note && gone.includes(o.note)) { this.dropPins(o); o.note = null; }
+        if (o.note && gone.includes(o.note)) this.leave(o);
       }
     }
     return out;
@@ -238,23 +250,21 @@ export class Hub {
       }
       case 'open': {
         if (typeof m.note !== 'string' || !NAME_RE.test(m.note)) return;
+        if (c.note !== m.note) this.leave(c);
         // a note that is not there yet is the device's own new note
-        if (this.store.meta(m.note) && !this.access(user, m.note)) { c.note = null; return this.send(c, { t: 'ops', note: m.note, ops: [] }); }
+        if (this.store.meta(m.note) && !this.access(user, m.note)) return this.send(c, { t: 'ops', note: m.note, ops: [] });
         c.note = m.note;
         const have = m.have && typeof m.have === 'object' ? m.have : {};
         this.send(c, { t: 'ops', note: m.note, ops: this.store.opsSince(m.note, have) });
-        // a screen reopening a note should not jump to its own old view
-        const v = this.lastView.get(this.key(c, m.note));
-        if (v && v.device !== device) {
-          this.send(c, v.raw);
-          const pins = this.lastPins.get(this.key(c, m.note))?.get(v.device);
-          if (pins) this.send(c, pins);
-        }
+        // the views and pins of the user's other devices in the note, latest view last (that one is
+        // followed); not the device's own, so a screen reopening a note does not jump to its old view
+        const k = this.key(c, m.note);
+        for (const [d, raw] of this.lastView.get(k) ?? []) if (d !== device) this.send(c, raw);
+        for (const [d, raw] of this.lastPins.get(k) ?? []) if (d !== device) this.send(c, raw);
         return;
       }
       case 'close':
-        this.dropPins(c);
-        c.note = null;
+        this.leave(c);
         return;
       case 'ops': {
         if (typeof m.note !== 'string' || !NAME_RE.test(m.note) || !Array.isArray(m.ops)) return;
@@ -286,7 +296,11 @@ export class Hub {
         // they go to the user's own devices only (Follow is between one user's devices)
         if (m.m.t === 'v' || m.m.t === 'n') {
           const out = JSON.stringify({ ...m, m: { ...m.m, d: device } }), k = this.key(c, m.note);
-          if (m.m.t === 'v') this.lastView.set(k, { device, raw: out });
+          if (m.m.t === 'v') {
+            const by = this.lastView.get(k) ?? new Map<string, string>();
+            by.delete(device); by.set(device, out);   // the latest last
+            this.lastView.set(k, by);
+          }
           if (m.m.t === 'n') {
             const by = this.lastPins.get(k) ?? new Map<string, string>();
             if (Array.isArray(m.m.pins) && m.m.pins.length) by.set(device, out); else by.delete(device);

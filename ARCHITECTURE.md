@@ -279,8 +279,9 @@ below the toolbar); the height follows from the aspect of the area; `c: 1` = col
 holds all pins, and an empty list removes them. Every screen sends it, when its pins change (a
 drag or a resize is throttled to one message per 80 ms; same list, no message); a screen with no
 pins sends nothing, and one empty list when it closes the last pin or leaves the note. The server
-adds `d`, the sender's device, to `n` and to `v` messages, and keeps the last `n` of each device
-with the last `v` for a screen that joins. A screen with Follow on shows the `n` pins of the device
+adds `d`, the sender's device, to `n` and to `v` messages, and keeps the last `v` and the last `n`
+of each device per note. A screen that joins a note gets those of the user's other devices at once
+(the latest `v` last, so it follows that one); a device's entries go when it leaves the note. A screen with Follow on shows the `n` pins of the device
 of the `v` it follows: read-only, no head, buttons or pointer events, at the same place in the
 followed view (scaled into this screen's letterboxed copy of it), painted from its own copy of the
 note. They go away when the screen turns Follow off, takes the lead by moving its own view, or

@@ -8,11 +8,11 @@ import WebSocket from 'ws';
 import { createKey } from '../server/keys.ts';
 
 const PORT = 20000 + Math.floor(Math.random() * 20000);
-let dir: string, proc: ChildProcess, keyA: string, keyB: string;
+let dir: string, proc: ChildProcess, keyA: string, keyB: string, keyC: string;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'jw-hub-'));
-  keyA = createKey(dir, 'ipad'); keyB = createKey(dir, 'laptop');
+  keyA = createKey(dir, 'ipad'); keyB = createKey(dir, 'laptop'); keyC = createKey(dir, 'phone');
   proc = spawn(process.execPath, ['server/main.ts'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, BASE_PATH: '/write' } });
   await new Promise<void>(res => proc.stdout!.on('data', d => { if (String(d).includes('just-write on')) res(); }));
 });
@@ -101,6 +101,46 @@ describe('hub', () => {
     await a.send({ t: 'purge', note: 'f1' });
     expect(await b.next(m => m.t === 'gone')).toEqual({ t: 'gone', notes: ['f1'] });
     for (const c of [a, b]) c.ws.close();
+  });
+
+  it('replays every other device\'s last view (latest last) and pins to a screen that joins; a device that leaves takes them', async () => {
+    const a = client(), c = client();
+    await a.send({ t: 'auth', key: keyA }); await c.send({ t: 'auth', key: keyC });
+    await a.next(m => m.t === 'auth'); await c.next(m => m.t === 'auth');
+    const synced = async (x: ReturnType<typeof client>) => { const at = Math.random(); await x.send({ t: 'ping', at }); await x.next(m => m.t === 'pong' && m.at === at); };
+    /** Nothing live is waiting for x (after a round trip). */
+    const noLive = async (x: ReturnType<typeof client>) => {
+      await synced(x);
+      let got = false;
+      x.next(m => m.t === 'live').then(() => { got = true; });
+      await synced(x);
+      expect(got).toBe(false);
+    };
+    const pin = { id: 'p1', x0: 0, y0: 0, x1: 10, y1: 10, x: 0.5, y: 0.1, w: 0.2 };
+    for (const x of [a, c]) { await x.send({ t: 'open', note: 'v1', have: {} }); await x.next(m => m.t === 'ops'); }
+    await c.send({ t: 'live', note: 'v1', m: { t: 'v', x0: 5, y0: 5, w: 100, h: 50 } }); await synced(c);
+    await a.send({ t: 'live', note: 'v1', m: { t: 'v', x0: 0, y0: 0, w: 100, h: 50 } });
+    await a.send({ t: 'live', note: 'v1', m: { t: 'n', pins: [pin] } }); await synced(a);
+    // the laptop joins: both views, the iPad's (the latest) last, and the iPad's pins
+    const b = client();
+    await b.send({ t: 'auth', key: keyB }); await b.next(m => m.t === 'auth');
+    await b.send({ t: 'open', note: 'v1', have: {} });
+    await b.next(m => m.t === 'ops');
+    const v1 = await b.next(m => m.t === 'live' && m.m.t === 'v'), v2 = await b.next(m => m.t === 'live' && m.m.t === 'v');
+    expect([v1.m.d, v2.m.d]).toEqual(['phone', 'ipad']);
+    expect((await b.next(m => m.t === 'live' && m.m.t === 'n')).m).toEqual({ t: 'n', pins: [pin], d: 'ipad' });
+    // the iPad leaves the note: a screen that joins now gets only the phone's view
+    await a.send({ t: 'close' }); await synced(a);
+    await b.send({ t: 'open', note: 'v1', have: {} });
+    await b.next(m => m.t === 'ops'); await synced(b);
+    expect((await b.next(m => m.t === 'live' && m.m.t === 'v')).m.d).toBe('phone');
+    await noLive(b);
+    await c.send({ t: 'close' }); await synced(c);
+    const d = client();
+    await d.send({ t: 'auth', key: keyB }); await d.next(m => m.t === 'auth');
+    await d.send({ t: 'open', note: 'v1', have: {} }); await d.next(m => m.t === 'ops');
+    await noLive(d);
+    for (const x of [a, b, c, d]) x.ws.close();
   });
 
   it('ignores everything before auth', async () => {

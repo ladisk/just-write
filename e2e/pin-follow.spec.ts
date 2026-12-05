@@ -105,3 +105,41 @@ test('a follower sees the presenter\'s pins read-only, at the same place, and th
   await A.getByTestId('pin').getByRole('button', { name: 'Close pin' }).click();
   await expect.poll(async () => (await remote()).length).toBe(0);
 });
+
+test('a follower that joins gets the presenter\'s view and pins at once', async ({ browser }) => {
+  const mk = async (name: string, viewport: { width: number; height: number }, follow: 'on' | 'off') => {
+    const ctx = await browser.newContext({ viewport });
+    await ctx.addInitScript(f => localStorage.setItem('jw-follow', f), follow);
+    const page = await ctx.newPage();
+    await page.goto(links[name]);
+    await expect(page.getByTestId('status')).toHaveClass(/synced/);
+    return page;
+  };
+  const A = await mk('ipad', { width: 1366, height: 1024 }, 'off');
+  await A.getByRole('button', { name: '+ New note' }).click();
+  await expect(A).toHaveURL(/#n=/);
+  await expect.poll(() => jw(A, 'window.__jw.ink().pages')).toBeGreaterThan(0);
+  await A.mouse.move(300, 300); await A.mouse.down();
+  for (let i = 1; i <= 10; i++) await A.mouse.move(300 + i * 9, 300 + Math.sin(i) * 12);
+  await A.mouse.up();
+  await A.getByRole('button', { name: 'More' }).click();
+  await A.getByRole('button', { name: 'Pin area' }).click();
+  await A.mouse.move(240, 200); await A.mouse.down();
+  await A.mouse.move(460, 380, { steps: 5 }); await A.mouse.up();
+  await expect(A.getByTestId('pin')).toHaveCount(1);
+  await A.mouse.move(900, 600); await A.mouse.wheel(0, 120);   // the presenter's view moves, then stays still
+  await A.waitForTimeout(500);
+
+  // the laptop opens the note only now; the iPad does not move again
+  const B = await mk('laptop', { width: 1100, height: 700 }, 'on');
+  await B.goto(BASE + new URL(A.url()).hash);
+  await expect.poll(async () => (await jw(B, 'window.__jw.remotePins()') ?? []).length).toBe(1);
+  // the laptop shows the iPad's view: the doc point at the iPad's top left is at the left of its letterboxed copy
+  const a = await jw(A, 'window.__jw.ink()'), b = await jw(B, 'window.__jw.ink()');
+  const topA = (await A.locator('header.toolbar').boundingBox())!.height;
+  const docY = (topA - a.oy) / a.s;
+  const lt = (await B.locator('header.toolbar').boundingBox())!.height, lh = 700 - lt;
+  const h = Math.min(lh, 1100 * (1024 - topA) / 1366);
+  expect(Math.abs(docY * b.s + b.oy - (lt + (lh - h) / 2))).toBeLessThan(3);
+  expect(b.s).toBeCloseTo(a.s * Math.min(1100 / 1366, lh / (1024 - topA)), 2);
+});
