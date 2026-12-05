@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "bson": "^7.3.4",
+    "mathjax-full": "^3.2.2",
     "pdf-lib": "^1.17.1",
     "ws": "^8.23.1"
   },

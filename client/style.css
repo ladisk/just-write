@@ -275,3 +275,30 @@ ul.notes li.footer .version-row { flex: 1; }
 .menu .row.grid .rb:disabled { opacity: .4; }
 .menu button .hint { color: var(--muted); font-size: 12px; margin-left: auto; padding-left: 8px; text-align: right; line-height: 1.15; }
 .menu.more { width: 300px; }
+/* Tools hidden (both bar styles, also on a phone): Back, Full screen and Show the tools as a small panel
+   at the top left, the page goes up to the top under it */
+body.bar-tools-off .bar.toolbar { background: none; box-shadow: none; border-bottom: 0; padding: calc(10px + env(safe-area-inset-top)) 12px 8px; pointer-events: none; }
+body.bar-tools-off .toolbar .bgrp:first-child { display: flex; align-items: center; gap: 2px; height: 56px; padding: 0 6px; pointer-events: auto;
+  background: var(--bar); border-radius: 16px; box-shadow: 0 2px 6px #00000012, 0 8px 24px #0000000f; }
+body.bar-tools-off .toolbar .bgrp.tools { display: none; }
+body.bar-tools-off { --bh: 74px; }
+/* Solve maths (math.ts) */
+.modal:has(.mathbox) { width: min(640px, 94vw); max-height: 80vh; overflow-y: auto; }
+.mathbox p { margin: 8px 0 12px; }
+.math-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.math-prev { min-height: 28px; overflow-x: auto; font-size: 20px; }
+.math-prev svg { display: block; max-width: none; }
+.math-tex { font: 15px ui-monospace, SFMono-Regular, Menlo, monospace !important; }
+.math-note { color: var(--muted); font-size: 14px; }
+.math-err { color: var(--danger); font-size: 14px; }
+.math-warn { color: var(--muted); font-size: 14px; }
+.math-busy { display: flex; align-items: center; gap: 10px; }
+.spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.modal:has(.mathset) { width: min(520px, 94vw); max-height: 85vh; overflow-y: auto; }
+.mathset .field { display: grid; gap: 4px; margin-bottom: 12px; font-size: 15px; }
+.mathset .field input { margin: 0; }
+.mathset .hint { color: var(--muted); font-size: 13px; }
+.mathset .ro-head { color: var(--muted); font-size: 13px; font-weight: 600; margin: 4px 0 6px; }
+.mathset .ro { display: flex; gap: 12px; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.mathset .ro .val { color: var(--muted); text-align: right; word-break: break-all; }

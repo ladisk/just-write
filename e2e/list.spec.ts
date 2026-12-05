@@ -65,7 +65,7 @@ const pick = (p: Page, label: string) => p.locator('.choices button', { hasText:
 
 let A: Awaited<ReturnType<typeof device>>, B: Awaited<ReturnType<typeof device>>;
 
-test('search across folders ignores accents and case; results show their folder', async ({ browser }) => {
+test('search across folders ignores accents, case and word order, and finds folders too; results show their folder', async ({ browser }) => {
   A = await device(browser, 'ipad');
   B = await device(browser, 'laptop');
   const p = A.page;
@@ -77,7 +77,22 @@ test('search across folders ignores accents and case; results show their folder'
   await expect(noteRows(p).filter({ hasText: 'analiticna geometrija' }).locator('.date')).toContainText('Mat ·');
   await p.getByRole('searchbox', { name: 'Search notes' }).fill('ANALITIČNA meh');
   expect(await titles(p)).toEqual(['Analitična mehanika']);
-  await p.getByRole('searchbox', { name: 'Search notes' }).fill('vaja');
+  await p.getByRole('searchbox', { name: 'Search notes' }).fill('meh  analiticna');
+  expect(await titles(p)).toEqual(['Analitična mehanika']);
+  await p.getByRole('searchbox', { name: 'Search notes' }).fill('vaja');        // the folder VD/vaja 1 and a note
+  await expect(p.getByTestId('crumbs')).toHaveText('1 folder, 1 note found');
+  await expect(folderRow(p, 'vaja 1').locator('.date')).toHaveText('VD · 1 note');
+  expect(await titles(p)).toEqual(['Dinamika vaja 1']);
+  await p.getByRole('searchbox', { name: 'Search notes' }).fill('mat');         // the folder Mat, not the notes in it
+  await expect(p.getByTestId('crumbs')).toHaveText('1 folder, 0 notes found');
+  expect(await titles(p)).toEqual([]);
+  await folderRow(p, 'Mat').getByRole('button').first().click();
+  await expect(p.getByTestId('crumbs')).toContainText('Mat');
+  expect(await titles(p)).toEqual(['analiticna geometrija']);
+  await p.getByRole('button', { name: 'All notes' }).click();
+  await expect(noteRows(p)).toHaveCount(2);
+  await p.getByRole('searchbox', { name: 'Search notes' }).fill('vd dinamika');  // folder and title words
+  await expect(p.getByTestId('crumbs')).toHaveText('1 note found');
   expect(await titles(p)).toEqual(['Dinamika vaja 1']);
   await p.screenshot({ path: `${SHOTS}/list-search-1366x1024.png` });
   await p.getByRole('searchbox', { name: 'Search notes' }).fill('');
