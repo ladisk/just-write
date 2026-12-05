@@ -1,6 +1,7 @@
-// Settings > Look: colours (Warm paper / Calm) and bar shape (Full width / Floating) of this device.
-// The body class changes at once, survives a reload, and the note's page shows in the new colours.
-// With SHOTS=1 it also saves screenshots of every combination to test-results/look/.
+// Settings > Look: colours (Warm paper / Calm / Dark / Auto) and bar shape (Full width / Floating)
+// of this device. The body class changes at once, survives a reload, and the note's page shows in
+// the new colours; in Dark, ink shows light but keeps its stored colour.
+// With SHOTS=1 it also saves screenshots to test-results/look/ and test-results/dark/.
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -87,6 +88,54 @@ test('the page of an open note takes the colours, and the floating bar keeps con
   await ctx.close();
 });
 
+test('Dark is kept after a reload, and Auto follows the device as it switches', async ({ browser }) => {
+  const { ctx, page: p } = await open(browser, 1180, 820);
+  await pick(p, 'look-colours', 'Dark');
+  expect(await cls(p)).toContain('look-dark');
+  expect(await cls(p)).not.toContain('look-warm');
+  expect(await p.evaluate(() => document.querySelector('meta[name=theme-color]')!.getAttribute('content'))).toBe('#141518');
+  expect(await p.evaluate(() => getComputedStyle(document.body).colorScheme)).toBe('dark');
+  await p.reload();
+  await expect(p.getByTestId('status')).toHaveClass(/synced/);
+  expect(await cls(p)).toContain('look-dark');
+  await p.emulateMedia({ colorScheme: 'light' });
+  await pick(p, 'look-colours', 'Auto');
+  expect(await cls(p)).toContain('look-warm');
+  await p.emulateMedia({ colorScheme: 'dark' });          // the device switches: live, no reload
+  await expect.poll(() => cls(p)).toContain('look-dark');
+  await p.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(() => cls(p)).toContain('look-warm');
+  await p.locator('.menu').last().getByTestId('look-colours').getByRole('button', { name: 'Warm paper' }).click();
+  await ctx.close();
+});
+
+test('in Dark the page is dark and black ink shows light, but the op keeps its colour', async ({ browser }) => {
+  const { ctx, page: p } = await open(browser, 1180, 820);
+  await p.evaluate(() => localStorage.setItem('jw-colours', 'dark'));
+  await p.goto(BASE + '#n=n2');
+  await p.reload();
+  await expect(p.locator('canvas.ink').first()).toBeVisible();
+  expect(await cls(p)).toContain('look-dark');
+  // the brightest pixel of a 7 x 7 px square around (x, y), CSS px
+  const px = (x: number, y: number) => p.evaluate(([x, y]) => {
+    const c = document.querySelector<HTMLCanvasElement>('canvas.ink')!, g = c.getContext('2d')!, r = devicePixelRatio;
+    const d = g.getImageData(Math.round(x * r) - 3, Math.round(y * r) - 3, 7, 7).data;
+    let best = [0, 0, 0];
+    for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > best[0] + best[1] + best[2]) best = [d[i], d[i + 1], d[i + 2]];
+    return best;
+  }, [x, y]);
+  const paper = await px(590, 520);
+  expect(Math.max(...paper)).toBeLessThan(60);               // a dark page (#1f2124, rules a little lighter)
+  await p.keyboard.press('1');                                 // the black pen
+  await p.mouse.move(400, 500); await p.mouse.down();
+  for (let k = 1; k <= 20; k++) await p.mouse.move(400 + k * 15, 500);
+  await p.mouse.up();
+  await expect.poll(() => p.evaluate('window.__jw.visibleIds().length')).toBe(1);
+  await expect.poll(async () => Math.min(...await px(550, 500))).toBeGreaterThan(200);   // shown near-white
+  expect(await p.evaluate('window.__jw.state.visible()[0].stroke.color')).toBe('#111111');
+  await ctx.close();
+});
+
 // ---------- screenshots (SHOTS=1) ----------
 const SETS: [string, string, string][] = [['warm-full', 'warm', 'full'], ['calm-full', 'calm', 'full'], ['warm-float', 'warm', 'float']];
 const SIZES: [string, number, number, boolean][] = [['ipad', 1180, 820, false], ['phone', 412, 915, true]];
@@ -128,3 +177,93 @@ test('screenshots of every look', async ({ browser }) => {
     await ctx.close();
   }
 });
+
+// Dark next to Warm: a note with black, blue, red, green and highlighter ink, a shape, an image,
+// the selection bar and the More menu; the notes list and the Settings menu. iPad and phone.
+test('screenshots of Dark', async ({ browser }) => {
+  test.skip(!process.env.SHOTS, 'set SHOTS=1');
+  test.setTimeout(240_000);
+  const OUTD = 'test-results/dark';
+  mkdirSync(OUTD, { recursive: true });
+  let first = true;
+  for (const [sz, w, h, touch] of SIZES) for (const col of ['dark', 'warm']) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 });
+    await ctx.addInitScript(c => {
+      localStorage.setItem('jw-tip-seen', '1'); localStorage.setItem('jw-follow', 'off'); localStorage.setItem('jw-finger', 'off');
+      localStorage.setItem('jw-colours', c); localStorage.setItem('jw-bar', 'full');
+    }, col);
+    const p = await ctx.newPage();
+    await p.goto(link);
+    await expect(p.getByTestId('status')).toHaveClass(/synced/);
+    await p.screenshot({ path: `${OUTD}/list-${sz}-${col}.png` });
+    await p.getByRole('button', { name: 'Settings' }).click();
+    await p.waitForTimeout(200);
+    await p.screenshot({ path: `${OUTD}/settings-${sz}-${col}.png` });
+    await p.locator('.menu').last().getByTestId('look-colours').scrollIntoViewIfNeeded();
+    await p.screenshot({ path: `${OUTD}/settings-look-${sz}-${col}.png` });
+    if (sz === 'ipad') {
+      await p.getByTestId('help-menu').click();
+      await p.waitForTimeout(200);
+      await p.screenshot({ path: `${OUTD}/help-${sz}-${col}.png` });
+      await p.keyboard.press('Escape');
+      const pairP = await ctx.newPage();   // no key in the URL and a fresh page: still paired, so open the pair screen by its URL
+      await pairP.goto(BASE + '#pair=ABCD-EFGH');
+      await pairP.waitForTimeout(400);
+      await pairP.screenshot({ path: `${OUTD}/pair-${sz}-${col}.png` });
+      await pairP.close();
+    }
+    await p.keyboard.press('Escape');
+    await p.goto(BASE + '#n=n3');
+    await expect(p.locator('canvas.ink').first()).toBeVisible();
+    await p.waitForTimeout(600);
+    if (first) {   // the ink, once: the note keeps it for the other shots
+      first = false;
+      const line = async (key: string, y: number, wave = 9) => {
+        await p.keyboard.press(key);
+        const x0 = w * 0.3;
+        await p.mouse.move(x0, y); await p.mouse.down();
+        for (let k = 1; k <= 24; k++) await p.mouse.move(x0 + k * (w * 0.016), y + Math.sin(k) * wave);
+        await p.mouse.up();
+      };
+      await line('5', 214, 0);                                  // the highlighter under the black line
+      for (const [i, key] of ['1', '2', '3', '4'].entries()) await line(key, 210 + i * 45);
+      await line('5', 345, 0);                                  // and over the green one
+      await p.keyboard.press('2'); await p.keyboard.press('s');  // a shape in blue
+      await p.mouse.move(w * 0.32, 420); await p.mouse.down(); await p.mouse.move(w * 0.5, 500, { steps: 6 }); await p.mouse.up();
+      await p.getByRole('button', { name: 'More', exact: true }).click();
+      const chooser = p.waitForEvent('filechooser');
+      await p.getByRole('button', { name: 'Insert image' }).click();
+      await (await chooser).setFiles({ name: 'pic.png', mimeType: 'image/png', buffer: await png(400, 240) });
+      await expect.poll(() => p.evaluate('window.__jw.state.visible().filter(e => e.img).length')).toBe(1);
+      await p.keyboard.press('Escape');
+      await p.keyboard.press('1');
+    }
+    await p.waitForTimeout(400);
+    await p.screenshot({ path: `${OUTD}/note-${sz}-${col}.png` });
+    await p.keyboard.press('Control+a');                        // the selection bar
+    await p.waitForTimeout(300);
+    await p.screenshot({ path: `${OUTD}/select-${sz}-${col}.png` });
+    await p.keyboard.press('Escape');
+    await p.getByRole('button', { name: 'More', exact: true }).click();
+    await p.waitForTimeout(200);
+    await p.screenshot({ path: `${OUTD}/menu-${sz}-${col}.png` });
+    await ctx.close();
+  }
+});
+
+/** A w x h PNG with a colour gradient (opaque). */
+async function png(w: number, h: number) {
+  const { deflateSync, crc32 } = await import('node:zlib');
+  const raw = Buffer.concat(Array.from({ length: h }, (_, y) => {
+    const row = Buffer.alloc(1 + w * 3);
+    for (let x = 0; x < w; x++) row.set([Math.round(255 * x / w), Math.round(255 * y / h), 160], 1 + x * 3);
+    return row;
+  }));
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]), crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+    return Buffer.concat([len, td, crc]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}

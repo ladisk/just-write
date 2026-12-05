@@ -36,7 +36,7 @@ const GESTURES: [string, string][] = [
   ['Swipe left or right', 'One finger sideways. Nothing by default. It works only while "Scroll up and down only" is on, so the page does not move.'],
   ['Settings > Gestures', 'Picks what each tap, swipe and the pen side button does: undo, redo, pen or eraser, last tool, eraser, lasso, laser, arrow, shape, palette, fit width or Follow. A short label at the top names what happened.'],
   ['Settings > Defaults', 'Open at fit width, Lock zoom and Scroll up and down only for every note. A switch in a note\'s More > View gives that note its own value.'],
-  ['Settings > Look', 'Colours: Warm paper (cream paper, soft desk, dark blue active tool) or Calm (white paper, light blue active tool). Bar: Full width, or Floating, where Back and the tools are two separate panels over the page. On a phone the bar is always full width. Kept per device; PDF export stays white.'],
+  ['Settings > Look', 'Colours: Warm paper (cream paper, soft desk, dark blue active tool), Calm (white paper, light blue active tool), Dark (dark pages, black ink shows light, other ink a little lighter; the stored colours stay) or Auto (Warm paper by day, Dark by night, as the device is set). Bar: Full width, or Floating, where Back and the tools are two separate panels over the page. On a phone the bar is always full width. Kept per device; PDF export stays white.'],
   ['Settings > Tools', 'After one shape, or one eraser stroke, go back to the pen you used before, or stay on the tool.'],
   ['Fit width', 'In the More menu, under View. Fits the page to the screen width; tap it again to go back.'],
   ['Hold a button', 'Shows the name of the button.'],

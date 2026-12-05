@@ -5,7 +5,7 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PDFDocument } from 'pdf-lib';
+import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
 
 const PORT = 20000 + Math.floor(Math.random() * 20000);
 const BASE = `http://127.0.0.1:${PORT}/write/`;
@@ -47,8 +47,8 @@ async function stroke(p: Page, pts: [number, number][]) {
 
 let noteHash = '';
 
-test('exports a note as a PDF download', async ({ browser }) => {
-  const { ctx, page: p } = await open(browser);
+test('exports a note as a PDF download, with the stored colours even in Dark', async ({ browser }) => {
+  const { ctx, page: p } = await open(browser, { init: () => localStorage.setItem('jw-colours', 'dark') });
   await p.getByRole('button', { name: '+ New note' }).click();
   await expect(p).toHaveURL(/#n=/);
   noteHash = new URL(p.url()).hash;
@@ -82,6 +82,11 @@ test('exports a note as a PDF download', async ({ browser }) => {
   const doc = await PDFDocument.load(readFileSync(`${OUT}/note.pdf`));
   expect(doc.getPageCount()).toBe(1);
   expect([doc.getPage(0).getWidth(), doc.getPage(0).getHeight()]).toEqual([595, 842]);
+  const c = doc.getPage(0).node.Contents()!;
+  const content = (c instanceof PDFArray ? c.asArray().map(r => doc.context.lookup(r)) : [c])
+    .map(st => new TextDecoder().decode(decodePDFRawStream(st as PDFRawStream).decode())).join('\n');
+  expect(content).toMatch(/0\.0666\d* 0\.0666\d* 0\.0666\d* RG/);   // the black pen as stored (#111111)
+  expect(content).not.toMatch(/0\.9254/);                             // not the near-white it shows in Dark
   expect(errors).toEqual([]);
   await ctx.close();
 });
