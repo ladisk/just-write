@@ -5,14 +5,17 @@
 // POST api/math with the device key as Bearer and a JSON body:
 //   {step: "read", png: "<base64>"}        -> {expressions: ["<LaTeX>", ...]}
 //   {step: "solve", expressions: [...]}    -> {results: [{input, result, note}]}
-//   {step: "settings", ...MathSettings}    -> the saved settings as GET shows them (owner's devices only;
-//                                             apiKey: absent or empty keeps the saved key)
+//   {step: "key", key: "<API key>"}        -> sets the API key of the device's user ("" clears it);
+//                                             answers as GET does
 //   any failure                            -> {error: "<message for the user>"} with a 4xx/5xx status
-// GET api/math -> the settings without the key: {baseUrl, model, solveModel, setReasoningEffort, keySet,
-// keyEnd, canEdit}, for Settings > Maths solver in the app.
+// GET api/math -> {baseUrl, model, solveModel, setReasoningEffort, keySet, keyEnd}: the server settings
+// (read only) and whether the device's user has a key, with its last 4 characters.
 //
-// Settings live in DATA_DIR/math.json (file mode 600), set on the admin page or in the app by a device
-// of the owner; the API key is only ever written from a device, never sent to one. The prompts are the ones of the Saber fork (ladisk/saber), so both read alike.
+// DATA_DIR/math.json (file mode 600) holds the server settings (service URL, models, reasoning effort),
+// changed only on the admin page (admin.ts, reached only inside the tailnet), and one API key per user
+// (`keys`, by user id). Any device of a user can set, replace or clear that user's key; a key is never
+// sent to a device. Solving uses the key of the device's user. An old single `apiKey` is the owner's.
+// The prompts are the ones of the Saber fork (ladisk/saber), so both read alike.
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -21,6 +24,7 @@ import { findKey } from './keys.ts';
 import { readJsonBody } from './pairing.ts';
 import { OWNER } from './users.ts';
 
+/** The settings of the server, the same for all users. */
 export interface MathSettings {
   /** The API's base URL, e.g. https://openrouter.ai/api/v1. */
   baseUrl: string;
@@ -30,12 +34,12 @@ export interface MathSettings {
   solveModel: string;
   /** Send `reasoning_effort` (low when reading, medium when solving); some services reject it. */
   setReasoningEffort: boolean;
-  apiKey: string;
 }
+/** What a request to the service needs: the server settings and the API key of the user. */
+export type Solver = MathSettings & { apiKey: string };
 
 export const DEFAULTS: MathSettings = {
-  baseUrl: 'https://openrouter.ai/api/v1', model: 'google/gemini-3.5-flash-lite', solveModel: '',
-  setReasoningEffort: false, apiKey: '',
+  baseUrl: 'https://openrouter.ai/api/v1', model: 'google/gemini-3.5-flash-lite', solveModel: '', setReasoningEffort: false,
 };
 
 /** Largest request body: a selection image of at most 1568 px a side is well below this. */
@@ -44,42 +48,66 @@ const MAX_EXPRESSIONS = 40, MAX_EXPRESSION = 2000;
 const TIMEOUT_MS = 3 * 60_000;
 
 const file = (dataDir: string) => join(dataDir, 'math.json');
+const clean = (v: unknown, max = 200) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max) : undefined;
 
-export function readSettings(dataDir: string): MathSettings {
-  if (!existsSync(file(dataDir))) return { ...DEFAULTS };
-  try {
-    const o = JSON.parse(readFileSync(file(dataDir), 'utf8'));
-    const str = (v: unknown, d: string) => typeof v === 'string' ? v.trim() : d;
-    return {
+/** The whole file: the server settings and the keys by user id (an old `apiKey` as the owner's). */
+function readFile(dataDir: string): { settings: MathSettings; keys: Record<string, string> } {
+  let o: any = null;
+  try { if (existsSync(file(dataDir))) o = JSON.parse(readFileSync(file(dataDir), 'utf8')); } catch { /* defaults */ }
+  if (!o || typeof o !== 'object') return { settings: { ...DEFAULTS }, keys: {} };
+  const str = (v: unknown, d: string) => typeof v === 'string' ? v.trim() : d;
+  const keys: Record<string, string> = {};
+  if (o.keys && typeof o.keys === 'object') for (const [u, k] of Object.entries(o.keys)) if (typeof k === 'string' && k) keys[u] = k;
+  if (typeof o.apiKey === 'string' && o.apiKey.trim() && !keys[OWNER]) keys[OWNER] = o.apiKey.trim();
+  return {
+    settings: {
       baseUrl: str(o.baseUrl, DEFAULTS.baseUrl) || DEFAULTS.baseUrl, model: str(o.model, DEFAULTS.model) || DEFAULTS.model,
-      solveModel: str(o.solveModel, ''), setReasoningEffort: o.setReasoningEffort === true, apiKey: str(o.apiKey, ''),
-    };
-  } catch { return { ...DEFAULTS }; }
+      solveModel: str(o.solveModel, ''), setReasoningEffort: o.setReasoningEffort === true,
+    },
+    keys,
+  };
 }
 
-/** Saves the settings; an `apiKey` that is undefined keeps the saved one. */
+function writeFile(dataDir: string, settings: MathSettings, keys: Record<string, string>) {
+  writeFileSync(file(dataDir) + '.tmp', JSON.stringify({ ...settings, keys }, null, 2) + '\n', { mode: 0o600 });
+  renameSync(file(dataDir) + '.tmp', file(dataDir));
+}
+
+export const readSettings = (dataDir: string): MathSettings => readFile(dataDir).settings;
+
+/** Saves the server settings (the admin page only); fields that are absent keep their value. */
 export function saveSettings(dataDir: string, s: Partial<MathSettings>): MathSettings {
-  const old = readSettings(dataDir);
-  const clean = (v: unknown, max = 200) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max) : undefined;
+  const { settings: old, keys } = readFile(dataDir);
   const baseUrl = clean(s.baseUrl);
-  if (baseUrl !== undefined && baseUrl && !/^https?:\/\/[^\s]+$/.test(baseUrl)) throw new Error('The service URL must start with https://');
+  if (baseUrl && !/^https:\/\/[^\s/]+[^\s]*$/.test(baseUrl)) throw new Error('The service URL must start with https://');
   const next: MathSettings = {
     baseUrl: baseUrl || old.baseUrl,
     model: clean(s.model) || old.model,
     solveModel: clean(s.solveModel) ?? old.solveModel,
     setReasoningEffort: typeof s.setReasoningEffort === 'boolean' ? s.setReasoningEffort : old.setReasoningEffort,
-    apiKey: clean(s.apiKey, 400) ?? old.apiKey,
   };
-  writeFileSync(file(dataDir) + '.tmp', JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
-  renameSync(file(dataDir) + '.tmp', file(dataDir));
+  writeFile(dataDir, next, keys);
   return next;
 }
 
-/** The settings for the admin page: the key only as whether it is set and its last 4 characters. */
-export const publicSettings = (s: MathSettings) => {
-  const { apiKey, ...rest } = s;
-  return { ...rest, keySet: !!apiKey, keyEnd: apiKey ? apiKey.slice(-4) : '' };
-};
+/** The API key of a user, '' if none. */
+export const userKey = (dataDir: string, user: string): string => readFile(dataDir).keys[user] ?? '';
+
+/** Sets the API key of a user; an empty one clears it. */
+export function setUserKey(dataDir: string, user: string, key: unknown) {
+  const { settings, keys } = readFile(dataDir);
+  const k = clean(key, 400) ?? '';
+  if (k) keys[user] = k; else delete keys[user];
+  writeFile(dataDir, settings, keys);
+}
+
+/** A key as it may be shown: whether it is set and its last 4 characters. */
+export const keyInfo = (key: string) => ({ keySet: !!key, keyEnd: key ? key.slice(-4) : '' });
+
+/** Whether each user has a key, for the admin page (never the keys themselves). */
+export function keyInfos(dataDir: string): Record<string, { keySet: boolean; keyEnd: string }> {
+  return Object.fromEntries(Object.entries(readFile(dataDir).keys).map(([u, k]) => [u, keyInfo(k)]));
+}
 
 export class MathError extends Error {
   status: number;
@@ -132,7 +160,7 @@ type Fetch = typeof fetch;
 type Message = { role: string; content: unknown };
 
 /** Sends `messages` to `model` and returns the text of the reply. */
-async function complete(s: MathSettings, model: string, effort: 'low' | 'medium', messages: Message[], f: Fetch): Promise<string> {
+async function complete(s: Solver, model: string, effort: 'low' | 'medium', messages: Message[], f: Fetch): Promise<string> {
   const url = s.baseUrl.replace(/\/+$/, '') + '/chat/completions';
   let r: Response;
   try {
@@ -169,7 +197,7 @@ async function complete(s: MathSettings, model: string, effort: 'low' | 'medium'
 }
 
 /** Transcribes the handwriting in a PNG (base64) to LaTeX, one entry per expression. */
-export async function recognize(s: MathSettings, pngBase64: string, f: Fetch = fetch): Promise<string[]> {
+export async function recognize(s: Solver, pngBase64: string, f: Fetch = fetch): Promise<string[]> {
   const reply = await complete(s, s.model, 'low', [
     { role: 'system', content: RECOGNIZE_SYSTEM },
     { role: 'user', content: [
@@ -185,7 +213,7 @@ export async function recognize(s: MathSettings, pngBase64: string, f: Fetch = f
 export interface Solved { input: string; result: string; note?: string }
 
 /** Solves the checked expressions, given as LaTeX. */
-export async function solve(s: MathSettings, expressions: string[], f: Fetch = fetch): Promise<Solved[]> {
+export async function solve(s: Solver, expressions: string[], f: Fetch = fetch): Promise<Solved[]> {
   const reply = await complete(s, s.solveModel || s.model, 'medium', [
     { role: 'system', content: SOLVE_SYSTEM },
     { role: 'user', content: expressions.map((e, i) => `${i + 1}. ${e}`).join('\n') },
@@ -203,25 +231,25 @@ const PNG_B64 = /^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/;
 const reply = (res: ServerResponse, code: number, body: unknown) =>
   res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify(body));
 
-/** POST api/math (see the top of this file). */
+/** GET and POST api/math (see the top of this file). */
 export async function handleMath(req: IncomingMessage, res: ServerResponse, dataDir: string, f: Fetch = fetch) {
   if (req.method !== 'POST' && req.method !== 'GET') { req.resume(); return reply(res, 405, { error: 'method not allowed' }); }
   const auth = /^Bearer (.+)$/.exec(req.headers.authorization ?? '');
   const entry = auth ? findKey(dataDir, auth[1]) : null;
   if (!entry) { req.resume(); return reply(res, 401, { error: 'bad key' }); }
-  const canEdit = (entry.user ?? OWNER) === OWNER;
-  const s = readSettings(dataDir);
-  if (req.method === 'GET') return reply(res, 200, { ...publicSettings(s), canEdit });
+  const user = entry.user ?? OWNER;
+  const shown = () => ({ ...readSettings(dataDir), ...keyInfo(userKey(dataDir, user)) });
+  if (req.method === 'GET') return reply(res, 200, shown());
   const body = await readJsonBody(req, MAX_BODY);
-  if (body?.step === 'settings') {
-    if (!canEdit) return reply(res, 403, { error: 'Only the owner\'s devices can change the maths solver.' });
-    try {
-      const { step: _, ...change } = body;
-      if (typeof change.apiKey === 'string' && !change.apiKey.trim()) delete change.apiKey;
-      return reply(res, 200, { ...publicSettings(saveSettings(dataDir, change)), canEdit });
-    } catch (e) { return reply(res, 400, { error: (e as Error).message }); }
+  if (body?.step === 'key') {
+    if (typeof body.key !== 'string') return reply(res, 400, { error: 'bad request' });
+    setUserKey(dataDir, user, body.key);
+    return reply(res, 200, shown());
   }
-  if (!s.apiKey) return reply(res, 503, { error: 'The maths solver has no API key yet. Set it in Settings > Maths solver, or on the admin page.' });
+  if (body?.step === 'settings') return reply(res, 403, { error: 'The service and the models are changed on the admin page.' });
+  const apiKey = userKey(dataDir, user);
+  if (!apiKey) return reply(res, 503, { error: 'You have no API key for the maths solver yet. Set your key in Settings > Maths solver.' });
+  const s: Solver = { ...readSettings(dataDir), apiKey };
   try {
     if (body?.step === 'read' && typeof body.png === 'string' && PNG_B64.test(body.png))
       return reply(res, 200, { expressions: await recognize(s, body.png, f) });
