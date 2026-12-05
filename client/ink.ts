@@ -16,9 +16,13 @@ import {
 } from '../shared/ops.ts';
 import type { Change, NoteState, PageLayout } from '../shared/state.ts';
 import type { Gesture } from './gestures.ts';
+import { colours, PAPER } from './look.ts';
 
-const BG = '#8a8f98', TILE = 512, MAX_TILES = 160, CELL = 128, BUDGET_MS = 6;
+const TILE = 512, MAX_TILES = 160, CELL = 128, BUDGET_MS = 6;
+/** The colours PDF export draws (white paper); the screen uses the look of the device (PAPER in device.ts). */
 export const LINE_COLOR = '#b9cbe6', DOT_COLOR = '#9aa3b2';
+const PAGE_R = 4, SHADOW = 24;   // page corner radius and reach of the page shadow, in pt
+let pal = PAPER.warm;   // the colours on screen; follows the look of the device
 const LASER_COLOR = '#ff2a2a', LASER_MS = 1000, SEL_COLOR = '#1a56db';
 
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse';
@@ -134,13 +138,13 @@ export function inside(poly: number[], x: number, y: number) {
 function pattern(g: CanvasRenderingContext2D, bg: BgKind, r: Box, ax: number, ay: number, lw: number, st: number) {
   if (bg === 'blank') return;
   if (bg === 'dots') {
-    g.fillStyle = DOT_COLOR; g.globalAlpha = 1;
+    g.fillStyle = pal.dot; g.globalAlpha = 1;
     const d = Math.max(0.9, 2 * lw);
     for (let y = ay + Math.ceil((r.y0 - ay) / st) * st; y <= r.y1; y += st)
       for (let x = ax + Math.ceil((r.x0 - ax) / st) * st; x <= r.x1; x += st) g.fillRect(x - d / 2, y - d / 2, d, d);
     return;
   }
-  g.strokeStyle = LINE_COLOR; g.lineWidth = lw; g.globalAlpha = 1;
+  g.strokeStyle = pal.line; g.lineWidth = lw; g.globalAlpha = 1;
   g.beginPath();
   for (let y = ay + Math.ceil((r.y0 - ay) / st) * st; y <= r.y1; y += st) { g.moveTo(r.x0, y); g.lineTo(r.x1, y); }
   if (bg === 'grid')
@@ -149,6 +153,7 @@ function pattern(g: CanvasRenderingContext2D, bg: BgKind, r: Box, ax: number, ay
 }
 
 export function createInk(host: InkHost, state: NoteState) {
+  pal = PAPER[colours()];
   const c = document.createElement('canvas'), ov = document.createElement('canvas');
   c.className = 'ink'; ov.className = 'ink ink-ov';
   // The blending overlay is shown only while a highlighter stroke is drawn: a full-screen
@@ -333,16 +338,21 @@ export function createInk(host: InkHost, state: NoteState) {
     g.globalAlpha = 1;
     const lw = Math.max(look.bgW ?? 0.5, 1 / k), step = bgStep(look.bg, look.bgGap);
     if (!layout) {
-      g.fillStyle = '#fff'; g.fillRect(tx, ty, tw, th);
+      g.fillStyle = pal.paper; g.fillRect(tx, ty, tw, th);
       pattern(g, look.bg, r, 0, 0, lw, step);
     } else {
-      g.fillStyle = BG; g.fillRect(tx, ty, tw, th);
-      const first = layout.pageAt(ty), last = Math.min(layout.count - 1, layout.pageAt(ty + th));
-      if (tx < PAGE_W && tx + tw > 0)
+      g.fillStyle = pal.desk; g.fillRect(tx, ty, tw, th);
+      const first = Math.max(0, layout.pageAt(ty - SHADOW)), last = Math.min(layout.count - 1, layout.pageAt(ty + th + SHADOW));
+      if (tx < PAGE_W + SHADOW && tx + tw > -SHADOW)
         for (let i = first; i <= last; i++) {
           const top = layout.tops[i], ph = layout.heights[i];
-          if (top >= ty + th || top + ph <= ty) continue;
-          g.fillStyle = '#fff'; g.fillRect(0, top, PAGE_W, ph);
+          if (top >= ty + th + SHADOW || top + ph <= ty - SHADOW) continue;
+          // the page: a soft shadow on the desk (drawn with the tile, cached with it), small rounded corners
+          g.save();
+          g.shadowColor = pal.shadow; g.shadowBlur = 16 * k; g.shadowOffsetY = 3 * k;
+          g.fillStyle = pal.paper; g.beginPath(); g.roundRect(0, top, PAGE_W, ph, PAGE_R); g.fill();
+          g.restore();
+          if (top >= ty + th || top + ph <= ty || tx >= PAGE_W || tx + tw <= 0) continue;   // only its shadow reaches this rectangle
           const bg = state.pageInfo(layout.ids[i]).bg;
           if (bg) {
             const sc = pdfScale(k), key = `pdf:${bg.asset}:${bg.n}:${sc}`;
@@ -352,7 +362,7 @@ export function createInk(host: InkHost, state: NoteState) {
               ?? [sc, 1, 2, 4].map(x => bitmaps.get(`pdf:${bg.asset}:${bg.n}:${x}`)).find(v => v && typeof v === 'object') as CanvasImageSource | undefined;
             if (bm) g.drawImage(bm, 0, top, PAGE_W, ph);
           } else if (look.bg !== 'blank') {
-            g.save(); g.beginPath(); g.rect(0, top, PAGE_W, ph); g.clip();
+            g.save(); g.beginPath(); g.roundRect(0, top, PAGE_W, ph, PAGE_R); g.clip();
             pattern(g, look.bg, { x0: Math.max(0, tx), y0: Math.max(top, ty), x1: Math.min(PAGE_W, tx + tw), y1: Math.min(top + ph, ty + th) },
               0, top + (look.bg === 'lined' ? 2 * step : 0), lw, step);
             g.restore();
@@ -387,7 +397,7 @@ export function createInk(host: InkHost, state: NoteState) {
     // canvas a grey fill can reach the screen before the tiles do.
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
     const kb = base * dpr, k = s / base, ir = tileRange();
-    if (k !== 1) { ctx.fillStyle = BG; ctx.fillRect(0, 0, c.width, c.height); }   // scaled tiles while zooming: seams
+    if (k !== 1) { ctx.fillStyle = pal.desk; ctx.fillRect(0, 0, c.width, c.height); }   // scaled tiles while zooming: seams
     let missing = false;
     for (let iy = ir.iy0; iy <= ir.iy1; iy++)
       for (let ix = ir.ix0; ix <= ir.ix1; ix++) {
@@ -1228,8 +1238,12 @@ export function createInk(host: InkHost, state: NoteState) {
     for (const id of ids) { hidden.delete(id); const st = strokes.get(id); if (st) refresh(st); }
     request();
   }
+  /** The look of the device changed (Settings > Look): new colours, every tile is drawn again. */
+  const onLook = () => { pal = PAPER[colours()]; setBase(s); request(true); changedAll(); };
+  window.addEventListener('jw-look', onLook);
   function destroy() {
     destroyed = true;
+    window.removeEventListener('jw-look', onLook);
     window.removeEventListener('resize', resize);
     window.visualViewport?.removeEventListener('resize', resize);
     c.remove(); ov.remove(); label?.remove();

@@ -2,6 +2,7 @@
 // list (#) or a note (#n=<id>).
 
 import './style.css';
+import { applyLook } from './look.ts';
 import { renderList } from './list.ts';
 import { getNote } from './db.ts';
 import { getKey, setKey, setReadOnly, Sync, type Status } from './sync.ts';
@@ -9,6 +10,7 @@ import { h, setDot } from './ui.ts';
 import { initUpdates } from './update.ts';
 import type { NoteMeta } from '../shared/ops.ts';
 
+applyLook();   // colours and bar shape of this device, before the first paint
 const root = document.getElementById('app')!;
 
 // Pinch and double-tap zoom of the page itself would fight the ink view's own gestures.
