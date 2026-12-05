@@ -66,6 +66,18 @@ function strokeOps(s: Stroke, hlState: PDFName): PDFOperator[] {
   return out;
 }
 
+/** A PNG of the shape (alpha) of an image in colour `color`: tinted images show in their real colour in the PDF. */
+async function tintPng(bytes: Uint8Array, color: string): Promise<Uint8Array> {
+  const bm = await createImageBitmap(new Blob([bytes as BlobPart], { type: 'image/png' }));
+  const cv = document.createElement('canvas'); cv.width = bm.width; cv.height = bm.height;
+  const g = cv.getContext('2d')!;
+  g.fillStyle = color; g.fillRect(0, 0, cv.width, cv.height);
+  g.globalCompositeOperation = 'destination-in'; g.drawImage(bm, 0, 0);
+  bm.close();
+  const blob = await new Promise<Blob>((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('could not encode the image')), 'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
 interface Item { s?: Stroke; img?: Img; box: Box }
 
 /**
@@ -87,19 +99,21 @@ export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 
     all.x1 = Math.max(all.x1, box.x1); all.y1 = Math.max(all.y1, box.y1);
   };
   // images: each file embedded once (JPEG and PNG as they are), drawn beneath the ink
-  const embedded = new Map<string, PDFRef | null>();
+  const embedded = new Map<string, PDFRef | null>();   // tinted images are keyed by asset and colour
   for (const e of state.visible()) {
     if (!e.img) continue;
     const g = e.img, box = { x0: g.x, y0: g.y, x1: g.x + g.w, y1: g.y + g.h };
-    if (!embedded.has(g.asset)) {
+    const key = g.tint ? g.asset + g.tint : g.asset;
+    if (!embedded.has(key)) {
       let ref: PDFRef | null = null;
       try {
         const f = await opts.image?.(g.asset);
-        if (f) ref = (f.type === 'image/png' ? await doc.embedPng(f.bytes) : await doc.embedJpg(f.bytes)).ref;
+        if (f && g.tint) ref = (await doc.embedPng(await tintPng(f.bytes, g.tint))).ref;
+        else if (f) ref = (f.type === 'image/png' ? await doc.embedPng(f.bytes) : await doc.embedJpg(f.bytes)).ref;
       } catch (err) { console.warn('PDF image:', err); }
-      embedded.set(g.asset, ref);
+      embedded.set(key, ref);
     }
-    if (!embedded.get(g.asset)) continue;
+    if (!embedded.get(key)) continue;
     grow(box);
     items.push({ img: g, box });
   }
@@ -130,7 +144,7 @@ export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 
     const here = items.filter(it => it.box.x0 < r.x1 && it.box.x1 > r.x0 && it.box.y0 < r.y1 && it.box.y1 > r.y0);
     for (const it of here) {
       if (!it.img) continue;
-      const g = it.img, name = page.node.newXObject('Im', embedded.get(g.asset)!);
+      const g = it.img, name = page.node.newXObject('Im', embedded.get(g.tint ? g.asset + g.tint : g.asset)!);
       // the unit square of the image, flipped back upright in our y-down coordinates
       ops.push(pushGraphicsState(), concatTransformationMatrix(g.w, 0, 0, -g.h, g.x, g.y + g.h), drawObject(name), popGraphicsState());
     }

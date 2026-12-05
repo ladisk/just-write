@@ -207,10 +207,11 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
 
   // ---------- selection actions ----------
   function recolor(color: string) {
-    const ids = ink.selection().filter(id => state.get(id)?.stroke);
+    const colorOf = (id: string) => { const e = state.get(id); return e?.stroke?.color ?? e?.img?.tint; };
+    const ids = ink.selection().filter(id => colorOf(id));
     if (!ids.length) return;
     const from: Record<string, string> = {};
-    for (const id of ids) from[id] = state.get(id)!.stroke!.color;
+    for (const id of ids) from[id] = colorOf(id)!;
     if (makeOp(id => ({ id, t: 'recolor', ids, color }))) did({ kind: 'recolor', ids, from, to: color });
   }
   /** Width or line type of the selected strokes. */
@@ -275,7 +276,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       em: lines => Math.min(40, Math.max(14, 0.45 * (b.y1 - b.y0) / Math.max(1, lines))),
       async insert(bytes, w, h) {
         const asset = await assets.store(noteId, bytes, 'image/png');
-        const ids = addItems([{ img: { asset, x: round2(b.x1 + 12), y: round2(b.y0), w: round2(w), h: round2(h) } }]);
+        const ids = addItems([{ img: { asset, x: round2(b.x1 + 12), y: round2(b.y0), w: round2(w), h: round2(h), tint: written[0].color } }]);
         if (!ids.length) throw new Error('this note cannot be changed on this device');
         did({ kind: 'add', ids });
         ink.select(ids);

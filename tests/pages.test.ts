@@ -156,5 +156,9 @@ describe('page ops', () => {
     expect(validOp(add('a:2', 5, '#1'))).toBeNull();
     expect(validOp({ id: 'a:2', t: 'img', img: { asset: 'a'.repeat(64), x: 1, y: 2, w: 3, h: 4 }, pg: 'b:1' }))
       .toMatchObject({ pg: 'b:1' });
+    const tinted = (tint: unknown) => ({ id: 'a:3', t: 'img', img: { asset: 'a'.repeat(64), x: 1, y: 2, w: 3, h: 4, tint } });
+    expect(validOp(tinted('#1a2B3c'))).toMatchObject({ img: { tint: '#1a2B3c' } });
+    for (const bad of ['red', '#12', '#12345g', 5, null]) expect(validOp(tinted(bad))).toBeNull();
+    expect('tint' in (validOp({ id: 'a:3', t: 'img', img: { asset: 'a'.repeat(64), x: 1, y: 2, w: 3, h: 4 } }) as any).img).toBe(false);
   });
 });

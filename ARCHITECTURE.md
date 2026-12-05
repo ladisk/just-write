@@ -138,7 +138,7 @@ Operation (saved):
 { id: "<device>:<n>", t: "recolor", ids: [...], color: "#rrggbb" }   // undo = recolor to the old colours
 { id: "<device>:<n>", t: "xform", ids: [...], m: [a, b, c, d, e, f] }  // resize, rotate, mirror; undo = the inverse matrix
 { id: "<device>:<n>", t: "style", ids: [...], w?: 2.5, dash?: "dash"|"dot"|"dashdot"|null, gap?: 0.5..4|null }   // undo = style to the old values
-{ id: "<device>:<n>", t: "img",  img: { asset: "<sha256>", x, y, w, h } }   // an image item
+{ id: "<device>:<n>", t: "img",  img: { asset: "<sha256>", x, y, w, h, tint?: "#rrggbb" } }   // an image item; with tint, only its alpha counts and it is drawn in that colour (shown mapped for Dark); recolor sets it
 { id: "<device>:<n>", t: "page", page: i, h?: number|null, bg?: { asset: "<sha256>", n }|null }
 ```
 

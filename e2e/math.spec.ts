@@ -76,6 +76,25 @@ test('solve maths: read, check and fix, solve, insert the result next to the han
   await expect.poll(() => p.evaluate('window.__jw.visibleIds().length')).toBe((before as number) + 1);
   await expect(p.getByTestId('selbar')).toBeVisible();
   await p.screenshot({ path: `${SHOTS}/math-inserted-1366x1024.png` });
+
+  // the result is a tinted image: shown in the ink colour, light in Dark, and the op keeps the real tint
+  const img = await p.evaluate('window.__jw.state.visible().find(e => e.img).img') as { x: number; y: number; w: number; h: number; tint: string };
+  expect(img.tint).toBe('#111111');
+  await p.keyboard.press('Escape');
+  const count = (dark: boolean) => p.evaluate(([im, dark]: [typeof img, boolean]) => {
+    const c = document.querySelector<HTMLCanvasElement>('canvas.ink')!, g = c.getContext('2d')!, r = c.width / c.getBoundingClientRect().width;
+    const v = (window as any).__jw.ink(), r0 = c.getBoundingClientRect();
+    const x0 = Math.round((im.x * v.s + v.ox) * r), y0 = Math.round((im.y * v.s + v.oy) * r), w = Math.round(im.w * v.s * r), h = Math.round(im.h * v.s * r);
+    const d = g.getImageData(Math.max(0, x0), Math.max(0, y0), Math.max(1, w), Math.max(1, h)).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) { const l = d[i] + d[i + 1] + d[i + 2]; if (dark ? l > 450 : l < 200) n++; }
+    return r0 ? n : 0;
+  }, [img, dark] as [typeof img, boolean]);
+  await expect.poll(() => count(false)).toBeGreaterThan(20);   // Warm: dark pixels
+  await p.evaluate(() => { localStorage.setItem('jw-colours', 'dark'); dispatchEvent(new Event('jw-look')); });
+  await expect.poll(() => count(true)).toBeGreaterThan(20);    // Dark: light pixels
+  expect(await p.evaluate('window.__jw.state.visible().find(e => e.img).img.tint')).toBe('#111111');
+  await p.evaluate(() => { localStorage.setItem('jw-colours', 'warm'); dispatchEvent(new Event('jw-look')); });
   await expect(p.getByTestId('status')).toHaveClass(/synced/);
   expect(errors).toEqual([]);
   await ctx.close();

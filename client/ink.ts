@@ -295,12 +295,28 @@ export function createInk(host: InkHost, state: NoteState) {
     }, () => bitmaps.set(key, 'failed'));
     return null;
   }
+  /** A tinted image: the shape of the picture (its alpha) in colour `color`, made once per asset and colour. */
+  const tints = new Map<string, HTMLCanvasElement>();
+  function tinted(asset: string, bm: CanvasImageSource, color: string) {
+    const key = asset + color;
+    let c = tints.get(key);
+    if (!c) {
+      const src = bm as { width: number; height: number };
+      c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+      const t = c.getContext('2d')!;
+      t.fillStyle = color; t.fillRect(0, 0, c.width, c.height);
+      t.globalCompositeOperation = 'destination-in'; t.drawImage(bm, 0, 0);
+      tints.set(key, c);
+    }
+    return c;
+  }
   function drawImg(g: CanvasRenderingContext2D, st: RStroke) {
     const im = st.img!;
     const bm = bitmap('img:' + im.asset, () => host.image(im.asset),
       () => [...strokes.values()].filter(o => o.img?.asset === im.asset));
     g.globalAlpha = 1;
-    if (bm) g.drawImage(bm, im.x, im.y, im.w, im.h);
+    if (bm && im.tint) g.drawImage(tinted(im.asset, bm, shown(im.tint)), im.x, im.y, im.w, im.h);
+    else if (bm) g.drawImage(bm, im.x, im.y, im.w, im.h);
     else { g.fillStyle = pal.line; g.fillRect(im.x, im.y, im.w, im.h); }
   }
   /** PDF pages are rendered at a few fixed scales (for k device px per pt), so zooming does not re-render each time. */
@@ -1241,7 +1257,7 @@ export function createInk(host: InkHost, state: NoteState) {
     request();
   }
   /** The look of the device changed (Settings > Look): new colours, every tile is drawn again. */
-  const onLook = () => { pal = PAPER[colours()]; setBase(s); request(true); changedAll(); };
+  const onLook = () => { pal = PAPER[colours()]; for (const c of tints.values()) c.width = c.height = 0; tints.clear(); setBase(s); request(true); changedAll(); };
   window.addEventListener('jw-look', onLook);
   function destroy() {
     destroyed = true;

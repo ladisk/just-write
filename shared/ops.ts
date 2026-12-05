@@ -96,7 +96,8 @@ export function invM(m: Matrix): Matrix {
 }
 
 /** An image placed on the canvas; `asset` is the sha256 (hex) of the file. */
-export interface Img { asset: string; x: number; y: number; w: number; h: number }
+/** `tint`: a hex colour; the image is then a shape mask (only its alpha counts) drawn in that colour, mapped for Dark like ink. */
+export interface Img { asset: string; x: number; y: number; w: number; h: number; tint?: string }
 
 /** Page background from a PDF: page `n` (0-based) of the PDF file `asset`. */
 export interface PageBg { asset: string; n: number }
@@ -290,7 +291,10 @@ export function validOp(o: any): Op | null {
     if (!g || typeof g.asset !== 'string' || !SHA_RE.test(g.asset)) return null;
     if (![g.x, g.y].every(isNum) || !(g.w > 0 && g.w < 1e5) || !(g.h > 0 && g.h < 1e5)) return null;
     if (o.pg !== undefined && !parseId(o.pg)) return null;
-    return { id: o.id, t: 'img', img: { asset: g.asset, x: g.x, y: g.y, w: g.w, h: g.h }, ...(o.pg !== undefined && { pg: o.pg }) };
+    if (g.tint !== undefined && !isColor(g.tint)) return null;
+    const img: Img = { asset: g.asset, x: g.x, y: g.y, w: g.w, h: g.h };
+    if (g.tint !== undefined) img.tint = g.tint;
+    return { id: o.id, t: 'img', img, ...(o.pg !== undefined && { pg: o.pg }) };
   }
   if (o.t === 'page') {
     if (!Number.isSafeInteger(o.page) || o.page < 0 || o.page > 10_000) return null;

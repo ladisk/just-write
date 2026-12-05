@@ -363,7 +363,8 @@ export class NoteState {
       if (gap) { if (gap.v) s.gap = gap.v; else delete s.gap; }
       e.stroke = s;
     } else if (b.img) {
-      const g = b.img;
+      const tint = b.img.tint && this.colors.get(id)?.v;   // a recolour of a tinted image
+      const g = tint ? { ...b.img, tint } : b.img;
       if (m) {
         // an image stays upright: it takes the bounds of its transformed corners
         const cs = [applyM(m, g.x, g.y), applyM(m, g.x + g.w, g.y), applyM(m, g.x, g.y + g.h), applyM(m, g.x + g.w, g.y + g.h)];
