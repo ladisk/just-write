@@ -143,12 +143,20 @@ export function renderList(root: HTMLElement, sync: Sync, loc: ListLoc, openNote
     const rows: HTMLElement[] = [];
     for (const id of [...picked]) if (!all.some(n => n.id === id)) picked.delete(id);
     if (query.trim()) {
-      const q = fold(query.trim());
-      const found = sortNotes(all.filter(n => fold(n.title).includes(q)), sort);
+      // every word of the query, in any order; folders by their path, notes by their title and folder,
+      // with at least one word in the folder's own name or the note's title (not everything inside a match)
+      const words = fold(query).split(/\s+/).filter(Boolean);
+      const hit = (own: string, path: string) => { const o = fold(own), t = o + ' ' + fold(path);
+        return words.every(w => t.includes(w)) && words.some(w => o.includes(w)); };
+      const fFound = folders.filter(f => hit(nameOf(f), parentOf(f)));
+      if (sort === 'name-desc') fFound.reverse();
+      const found = sortNotes(all.filter(n => hit(n.title, n.folder ?? '')), sort);
+      const count = (k: number, one: string) => `${k} ${one}${k === 1 ? '' : 's'}`;
       rows.push(h('li', { class: 'crumbs', 'data-testid': 'crumbs' }, h('span', { class: 'crumb here' },
-        found.length === 1 ? '1 note found' : `${found.length} notes found`)));
+        (fFound.length ? count(fFound.length, 'folder') + ', ' : '') + count(found.length, 'note') + ' found')));
+      for (const f of fFound) rows.push(folderRow(f, own, folders, true));
       for (const n of found) rows.push(row(n, folders, true));
-      if (!found.length) rows.push(h('li', { class: 'empty' }, 'No note has that in its title.'));
+      if (!found.length && !fFound.length) rows.push(h('li', { class: 'empty' }, 'No note or folder has that in its name.'));
     } else if (view === 'recent') {
       rows.push(viewHead('Recent'));
       for (const n of [...all].sort((a, b) => b.changed - a.changed).slice(0, RECENT)) rows.push(row(n, folders, true));
@@ -188,11 +196,12 @@ export function renderList(root: HTMLElement, sync: Sync, loc: ListLoc, openNote
     });
     return h('li', { class: 'crumbs', 'data-testid': 'crumbs' }, ...kids);
   }
-  function folderRow(f: string, all: NoteMeta[], folders: string[]) {
+  function folderRow(f: string, all: NoteMeta[], folders: string[], where = false) {
     const n = all.filter(x => x.folder && inFolder(x.folder, f)).length;
     return h('li', { class: 'folder' },
       h('button', { class: 'open', onclick: () => openFolder(f) },
-        h('span', { class: 'title' }, icon('folder'), ' ', nameOf(f)), h('span', { class: 'date' }, n === 1 ? '1 note' : `${n} notes`)),
+        h('span', { class: 'title' }, icon('folder'), ' ', nameOf(f)),
+        h('span', { class: 'date' }, (where ? showFolder(parentOf(f) || undefined) + ' · ' : '') + (n === 1 ? '1 note' : `${n} notes`))),
       ...(selecting ? [] : [
         ...(users > 1 ? [h('button', { class: 'icon', title: 'Share folder', 'aria-label': 'Share folder', onclick: () => { import('./list-share.ts').then(m => m.shareDialog(sync, 'folder', f, nameOf(f))); } }, icon('share'))] : []),
         h('button', { class: 'icon', title: 'Move folder', 'aria-label': 'Move folder', onclick: withMore(m => m.moveFolder(ctx, f, folders)) }, icon('move')),
