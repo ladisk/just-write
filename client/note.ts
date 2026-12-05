@@ -262,7 +262,10 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   /** "Solve maths": reads the selected handwriting, solves it, and can put the result to its right. */
   async function solveSelection() {
     const strokes = ink.selection().map(id => state.get(id)?.stroke).filter((st): st is Stroke => !!st);
-    const mod = await import('./math.ts');
+    let mod: typeof import('./math.ts');
+    // not in the offline cache (vite.config.ts): loaded from the server on first use
+    try { mod = await import('./math.ts'); }
+    catch { alertBox('Solve maths needs a connection to the server. Try again when online.'); return; }
     const written = mod.writing(strokes);
     if (!written.length) { alertBox('Select handwritten maths first.'); return; }
     const b = mod.strokeBounds(written);

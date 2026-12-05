@@ -1,5 +1,6 @@
 // Service worker: keeps the app shell (built files) in a cache so the app opens offline.
-// Notes themselves live in IndexedDB, not here. The build fills in FILES and VERSION.
+// Notes themselves live in IndexedDB, not here. The build fills in FILES and VERSION. A file not in
+// FILES (the maths solver's chunk) is fetched from the network as usual, and fails offline.
 const FILES = __FILES__;
 const CACHE = 'just-write-' + __VERSION__;
 

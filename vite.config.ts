@@ -5,12 +5,16 @@ import { defineConfig, type Plugin } from 'vite';
 
 // Emits sw.js with the list of built files, so the service worker can cache the whole app shell.
 // The list's hash is the cache version: a new build gives a new sw.js, and the browser updates.
+// The maths solver's chunk (client/math.ts with MathJax, about 1.6 MB) is left out: a device loads it
+// on the first "Solve maths", which needs the network anyway.
+const ONLINE_ONLY = (id: string) => id.includes('/node_modules/mathjax-full/') || /\/client\/math\.ts$/.test(id);
 function serviceWorker(): Plugin {
   return {
     name: 'just-write-sw',
     apply: 'build',
     generateBundle(_opts, bundle) {
-      const files = ['./', ...Object.keys(bundle).map(f => './' + f), './manifest.json',
+      const cached = Object.values(bundle).filter(f => !(f.type === 'chunk' && f.moduleIds.some(ONLINE_ONLY)));
+      const files = ['./', ...cached.map(f => './' + f.fileName), './manifest.json',
         './icon.svg', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
       const version = createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12);
       const src = readFileSync(new URL('./client/sw.js', import.meta.url), 'utf8')
