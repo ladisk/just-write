@@ -234,7 +234,7 @@ test('reset view: fit width with the page top in view, also with zoom locked; in
   expect(v.ox).toBeCloseTo(0, 0);
   expect(v.oy).toBeCloseTo(57 + 8 - 24 * v.s, 0);    // the top of page 1, just under the toolbar
   // the zoom lock stays on
-  expect(await p.evaluate(() => localStorage.getItem('jw-zoom-lock'))).toBe('on');
+  expect(await jw(p, 'window.__jw.locks().zoom')).toBe(true);
   await p.getByRole('button', { name: 'More' }).click();
   await p.getByRole('switch', { name: 'Lock zoom' }).click();
 

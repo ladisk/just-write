@@ -1,10 +1,12 @@
-// The Settings menu of this device: finger drawing, dim, floating palette, pen presets, help, version,
-// through the same localStorage keys (device.ts, pens.ts). Opened by the gear on the notes list and by
+// The Settings menu of this device: finger drawing, dim, floating palette, pen presets, defaults for
+// every note, gestures, one-shot tools, help, version, through the same localStorage keys
+// (device.ts, gestures.ts, pens.ts). A note reads them live, so a change shows at once. Opened by the gear on the notes list and by
 // "Settings..." in the More menu of a note, which passes `hooks` so its screen follows at once.
 // Loaded on first use.
 
 import * as dev from './device.ts';
-import { btn, paletteMenu, toggle, type PaletteCtx } from './menus.ts';
+import * as gst from './gestures.ts';
+import { btn, choiceRow, paletteMenu, sub, toggle, type PaletteCtx } from './menus.ts';
 import * as pens from './pens.ts';
 import { me } from './sync.ts';
 import { h, popMenu } from './ui.ts';
@@ -46,6 +48,20 @@ function pensMenu(anchor: Element, changed: () => void) {
   show();
 }
 
+/** The actions to pick for one gesture; a swipe action turns "Scroll up and down only" on as the default. */
+function gestureMenu(anchor: Element, g: gst.Gesture, name: string, back: () => void) {
+  const cur = gst.gestures()[g];
+  popMenu(anchor, [
+    h('div', { class: 'menu-head' }, name),
+    ...gst.ACTIONS.filter(([a]) => gst.offers(g, a)).map(([a]) =>
+      h('button', { class: a === cur ? 'on' : '', 'aria-pressed': String(a === cur), 'aria-label': gst.actionName(g, a), onclick: () => {
+        gst.setGesture(g, a);
+        if (gst.isSwipe(g) && a !== 'none' && !dev.viewDefaults().pan) dev.setViewDefault('pan', true);
+        back();
+      } }, gst.actionName(g, a))),
+  ], { stay: true, cls: 'gesturemenu' });
+}
+
 export function openSettings(anchor: Element, hooks?: SettingsHooks) {
   let pal = dev.paletteSettings();
   const choices = () => {
@@ -61,6 +77,9 @@ export function openSettings(anchor: Element, hooks?: SettingsHooks) {
   const setFinger = (on: boolean) => hooks ? hooks.setFinger(on) : dev.setFinger(on);
   const setDim = (on: boolean) => hooks ? hooks.setDim(on) : dev.setDim(on);
   const user = me();
+  const redraw = () => m.replaceChildren(...items());
+  const def = (label: string, k: keyof dev.ViewDefaults) =>
+    toggle(label, dev.viewDefaults()[k], () => { dev.setViewDefault(k, !dev.viewDefaults()[k]); redraw(); });
   const items = () => [
     h('div', { class: 'menu-head' }, 'Settings of this device'),
     ...(user.n > 1 ? [h('div', { class: 'menu-head', 'data-testid': 'signed-in' }, 'Signed in as ' + user.name)] : []),
@@ -68,6 +87,21 @@ export function openSettings(anchor: Element, hooks?: SettingsHooks) {
     toggle('Draw with finger', finger(), () => { setFinger(!finger()); m.replaceChildren(...items()); }),
     btn('Palette…', () => paletteMenu(anchor, palette), { 'data-testid': 'palette-menu' }, 'palette'),
     toggle('Dim outside the followed view', dev.dimOn(), () => { setDim(!dev.dimOn()); m.replaceChildren(...items()); }),
+    h('hr'),
+    h('div', { class: 'menu-head group' }, 'Defaults'),
+    def('Open at fit width', 'fit'), def('Lock zoom', 'zoom'), def('Scroll up and down only', 'pan'),
+    h('div', { class: 'menu-head' }, 'For every note. A switch in a note\'s More > View gives that note its own value.'),
+    h('div', { class: 'menu-head group' }, 'Gestures'),
+    ...gst.GESTURES.map(([g, name]) => sub(name, gst.actionName(g, gst.gestures()[g]),
+      () => gestureMenu(anchor, g, name, () => openSettings(anchor, hooks)), { 'data-gesture': g })),
+    ...(gst.GESTURES.some(([g]) => gst.isSwipe(g) && gst.gestures()[g] !== 'none')
+      ? [h('div', { class: 'menu-head', 'data-testid': 'swipe-hint' }, 'Works when Scroll up and down only is on. Picking a swipe action turns that default on.')] : []),
+    h('div', { class: 'menu-head group' }, 'Tools'),
+    h('div', { class: 'menu-head' }, 'After one shape'),
+    choiceRow(['Back to the pen', 'Stay on the shape'], dev.oneShot().shape ? 0 : 1, i => { dev.setOneShot({ shape: i === 0 }); redraw(); }, { 'data-testid': 'oneshot-shape' }),
+    h('div', { class: 'menu-head' }, 'After one eraser stroke'),
+    choiceRow(['Back to the pen', 'Stay on the eraser'], dev.oneShot().eraser ? 0 : 1, i => { dev.setOneShot({ eraser: i === 0 }); redraw(); }, { 'data-testid': 'oneshot-eraser' }),
+    h('hr'),
     btn('Help', () => { m.remove(); hooks ? hooks.help() : import('./help.ts').then(x => x.openHelp()); }, { 'data-testid': 'help-menu' }, 'help'),
     ...(user.admin ? [btn('Admin page', () => { m.remove(); window.open(user.admin, '_blank', 'noopener'); }, { 'data-testid': 'admin-menu' }, 'share')] : []),
     h('hr'),

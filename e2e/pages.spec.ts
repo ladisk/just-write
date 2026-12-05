@@ -156,7 +156,8 @@ test('fit width, back, and the view locks', async () => {
   await p.getByRole('switch', { name: 'Lock zoom' }).click();
   await expect(p.getByRole('switch', { name: 'Lock zoom' })).toHaveAttribute('aria-checked', 'true');   // the menu stays open
   await p.getByRole('switch', { name: 'Scroll up and down only' }).click();
-  expect(await p.evaluate(() => [localStorage.getItem('jw-zoom-lock'), localStorage.getItem('jw-pan-lock')])).toEqual(['on', 'on']);
+  expect(await jw(p, 'window.__jw.locks()')).toEqual({ zoom: true, pan: true });   // the note's own values
+  expect(await p.evaluate(() => [localStorage.getItem('jw-zoom-lock'), localStorage.getItem('jw-pan-lock')])).toEqual([null, null]);   // the defaults stay
   const s0 = await jw(p, 'window.__jw.ink().s'), ox0 = await jw(p, 'window.__jw.ink().ox');
   await p.mouse.move(700, 600);   // off the open menu, over the page
   await p.keyboard.down('Control'); await p.mouse.wheel(0, -200); await p.keyboard.up('Control');

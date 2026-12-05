@@ -1,5 +1,5 @@
 // The "More" menu of a note: title (rename); Add (paste, image, pin, page actions); View (fit width, reset,
-// zoom and scroll locks, follow); Page style (kind, background); PDF export; Settings (this device). Loaded on the first tap on
+// zoom and scroll locks of this note, follow); Page style (kind, background); PDF export; Settings (this device). Loaded on the first tap on
 // "More", so it is not in the startup bundle.
 
 import { INS_TOP, type Img, type NoteMeta, type Op, type Stroke } from '../shared/ops.ts';
@@ -7,7 +7,7 @@ import type { NoteState } from '../shared/state.ts';
 import type { Ink } from './ink.ts';
 import type { Action } from './note.ts';
 import type { SettingsHooks } from './list-settings.ts';
-import { bgMenu, btn, toggle } from './menus.ts';
+import { bgMenu, btn, sub, toggle } from './menus.ts';
 import type { Look } from './note-meta.ts';
 import { h, icon, popMenu } from './ui.ts';
 
@@ -106,9 +106,6 @@ const rowSwitch = (name: string, short: string, ic: string, on: boolean, fn: () 
       const b = e.currentTarget as HTMLElement; fn();
       const v = b.getAttribute('aria-checked') !== 'true'; b.classList.toggle('on', v); b.setAttribute('aria-checked', String(v));
     } }, icon(ic), h('span', {}, short));
-/** A submenu entry with a grey hint beside its name. */
-const sub = (label: string, hint: string, fn: () => void, attrs: Record<string, string> = {}) =>
-  h('button', { 'aria-label': label, ...attrs, onclick: fn }, label, h('span', { class: 'hint' }, hint));
 
 /** "Page style...": A4 or infinite on top, the background below. */
 function pageStyle(anchor: Element, c: MenuCtx) {
@@ -150,7 +147,7 @@ export function openMore(anchor: Element, c: MenuCtx) {
     sub('Page style…', 'A4 or infinite, background', () => pageStyle(anchor, c), { 'data-testid': 'pagestyle-menu' }),
     btn('Export PDF', () => c.exportPdf(), {}, 'pdf'),
     h('hr'),
-    sub('Settings…', 'finger, palette, dim, pens, help, version', async () => {
+    sub('Settings…', 'finger, palette, defaults, gestures, help', async () => {
       (await import('./list-settings.ts')).openSettings(anchor, c.settings());
     }, { 'data-testid': 'settings-menu' }),
   ], { cls: 'more' });

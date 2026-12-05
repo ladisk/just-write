@@ -65,3 +65,62 @@ export const paletteBase = (presets: pens.Preset[], shape: ShapeKind, color = '#
 export function paletteIds(s: PaletteSettings, all: string[]) {
   return s.tools.length ? s.tools.filter(t => all.includes(t)) : all.filter(t => !OPTIONAL.includes(t));
 }
+
+// ---------- defaults for every note, and a note's own view locks ----------
+
+export type LockKind = 'zoom' | 'pan';
+export interface ViewDefaults { fit: boolean; zoom: boolean; pan: boolean }
+/** The lock keys are the ones the per-device locks had before, so an old choice becomes the default. */
+const DEF_KEYS: Record<keyof ViewDefaults, string> = { fit: 'jw-open-fit', zoom: 'jw-zoom-lock', pan: 'jw-pan-lock' };
+let defs: ViewDefaults | null = null;
+/** "Open at fit width", "Lock zoom", "Scroll up and down only" for notes without their own value; all off by default. */
+export const viewDefaults = (): ViewDefaults => defs ??= {
+  fit: localStorage.getItem(DEF_KEYS.fit) === 'on', zoom: localStorage.getItem(DEF_KEYS.zoom) === 'on', pan: localStorage.getItem(DEF_KEYS.pan) === 'on',
+};
+export function setViewDefault(k: keyof ViewDefaults, on: boolean) {
+  localStorage.setItem(DEF_KEYS[k], on ? 'on' : 'off');
+  defs = { ...viewDefaults(), [k]: on };
+}
+
+export type OwnLocks = Partial<Record<LockKind, boolean>>;
+const OWN = 'jw-note-locks';
+/** Each note's own lock values (set by its switches in More > View), by note id; bad entries are dropped. */
+export function parseOwnLocks(raw: string | null): Record<string, OwnLocks> {
+  let v: any;
+  try { v = JSON.parse(raw ?? '{}'); } catch { return {}; }
+  const out: Record<string, OwnLocks> = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  for (const [note, l] of Object.entries<any>(v)) {
+    if (!l || typeof l !== 'object') continue;
+    const o: OwnLocks = {};
+    if (typeof l.zoom === 'boolean') o.zoom = l.zoom;
+    if (typeof l.pan === 'boolean') o.pan = l.pan;
+    if (Object.keys(o).length) out[note] = o;
+  }
+  return out;
+}
+export const ownLocks = (note: string): OwnLocks => parseOwnLocks(localStorage.getItem(OWN))[note] ?? {};
+export function setOwnLock(note: string, k: LockKind, on: boolean) {
+  const all = parseOwnLocks(localStorage.getItem(OWN));
+  all[note] = { ...all[note], [k]: on };
+  localStorage.setItem(OWN, JSON.stringify(all));
+}
+/** The locks in effect: the note's own value, else the default. */
+export const effectiveLocks = (own: OwnLocks, d: ViewDefaults = viewDefaults()) => ({ zoom: own.zoom ?? d.zoom, pan: own.pan ?? d.pan });
+
+// ---------- one-shot tools ----------
+
+/** After one shape or one eraser stroke: back to the pen (true) or stay on the tool (false, the default). */
+export interface OneShot { shape: boolean; eraser: boolean }
+const ONE = 'jw-oneshot';
+export function parseOneShot(raw: string | null): OneShot {
+  let v: any = {};
+  try { v = JSON.parse(raw ?? '{}') ?? {}; } catch { /* defaults */ }
+  return { shape: v?.shape === true, eraser: v?.eraser === true };
+}
+let one: OneShot | null = null;
+export const oneShot = () => one ??= parseOneShot(localStorage.getItem(ONE));
+export function setOneShot(change: Partial<OneShot>) {
+  one = { ...oneShot(), ...change };
+  localStorage.setItem(ONE, JSON.stringify(one));
+}

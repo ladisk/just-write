@@ -1,6 +1,7 @@
 // Ink view, ported from spike/index.html. Pen draws, one finger scrolls (with momentum), two
-// fingers pan and zoom, two-finger tap = undo, three-finger tap = redo. A mouse draws too; the
-// wheel scrolls, Ctrl + wheel zooms. Fingers never draw.
+// fingers pan and zoom. Taps, the double tap, swipes and the pen's side button are reported to the
+// host as gestures (gestures.ts picks the action). A mouse draws too; the wheel scrolls, Ctrl +
+// wheel zooms. Fingers never draw, unless the host says so.
 //
 // Speed: the live stroke is drawn straight onto the screen canvas in the pointer event (only the
 // new segments), and finished content is kept as cached 512 px tiles, so a scroll only copies
@@ -14,6 +15,7 @@ import {
   type BgKind, type Dash, type Img, type LiveMsg, type Matrix, type PageBg, type PageKind, type Stroke, type Tool,
 } from '../shared/ops.ts';
 import type { Change, NoteState, PageLayout } from '../shared/state.ts';
+import type { Gesture } from './gestures.ts';
 
 const BG = '#8a8f98', TILE = 512, MAX_TILES = 160, CELL = 128, BUDGET_MS = 6;
 export const LINE_COLOR = '#b9cbe6', DOT_COLOR = '#9aa3b2';
@@ -39,11 +41,9 @@ export interface InkHost {
   /** The lasso selection changed. */
   selection(ids: string[]): void;
   live(m: LiveMsg): void;
-  undo(): void;
-  redo(): void;
   /** Page kind and background of the note. */
   look(): Look;
-  /** View locks of this device: pinch does not zoom; fingers scroll up and down only. */
+  /** View locks of the note: pinch does not zoom; fingers scroll up and down only. */
   locks(): { zoom: boolean; pan: boolean };
   /** Whether a follower dims what lies outside the followed screen's view. */
   dim(): boolean;
@@ -59,8 +59,16 @@ export interface InkHost {
   fingerDraws?(): boolean;
   /** A pen (Pencil) touched the screen. */
   penSeen?(): void;
-  /** A double tap with one finger, or a double click with the mouse, at (x, y): true if it was used (the palette moved there). */
-  onDoubleTap?(x: number, y: number): boolean;
+  /**
+   * A gesture happened: a one-finger double tap (or a mouse double click), a two- or three-finger
+   * tap, a swipe, the pen's side button. True if it was used; for the side button, true if it has
+   * an action (then the pen does nothing until it lifts).
+   */
+  gesture(g: Gesture, at?: { x: number; y: number }): boolean;
+  /** Whether a note that opens fits the page width. */
+  openFit?(): boolean;
+  /** One shape was drawn, or one eraser stroke erased something (one-shot tools). */
+  oneDone?(kind: 'shape' | 'eraser'): void;
 }
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -249,7 +257,10 @@ export function createInk(host: InkHost, state: NoteState) {
       cv.style.width = W + 'px'; cv.style.height = H + 'px';   // exact visible area, not 100vh
     }
     // a rotation changes what this screen shows, so followers get it; opening a note does not
-    if (initial) { s = Math.min((W - 32) / PAGE_W, 3); ox = (W - PAGE_W * s) / 2; oy = host.topInset; initial = false; }
+    if (initial) {
+      if (host.openFit?.()) { s = W / PAGE_W; ox = 0; } else { s = Math.min((W - 32) / PAGE_W, 3); ox = (W - PAGE_W * s) / 2; }
+      oy = host.topInset; initial = false;
+    }
     else viewDirty = true;
     snap(); setBase(s); request(true);
   }
@@ -464,7 +475,9 @@ export function createInk(host: InkHost, state: NoteState) {
   let cur: number[] | null = null, curId: string | null = null, curInk: Omit<Line, 'p'> = { tool: 'pen', color: '#111111', w: PEN_WIDTH };
   let curLen = 0;   // length of the live stroke so far: the dash phase of its next segments
   let endX = 0, endY = 0;   // screen point of the pen now (where a stroke ends)
-  let erasing: number[] | null = null, erased: string[] = [];
+  let erasing: number[] | null = null, erased: string[] = [], eraserTool = false;
+  /** The pen's side button started this touch with an action: the pen does nothing until it lifts. */
+  let barrel = false;
   function viewTransform(g: CanvasRenderingContext2D) { g.setTransform(s * dpr, 0, 0, s * dpr, ox * dpr, oy * dpr); }
   /** Draws the points of r from point index `from`; `phase` is the dash phase there (the length before it). */
   function drawPts(g: CanvasRenderingContext2D, r: Line, from: number, phase = 0) {
@@ -530,7 +543,7 @@ export function createInk(host: InkHost, state: NoteState) {
     endX = e.clientX; endY = e.clientY;
     if (pick) { pick.a = q; pick.b = q; request(); return; }
     // the tool stays as it is: the next stroke with the tip uses it again
-    if (tool.kind === 'eraser' || isEraserEnd(e)) { erasing = q; erased = []; eraseAt(erasing); return; }
+    if (tool.kind === 'eraser' || isEraserEnd(e)) { erasing = q; erased = []; eraserTool = tool.kind === 'eraser' && !isEraserEnd(e); eraseAt(erasing); return; }
     if (tool.kind === 'lasso') { lassoDown(q); return; }
     if (tool.kind === 'laser') { laserId = Math.random().toString(36).slice(2, 10); laserAdd(q, true); return; }
     curId = host.newId();
@@ -582,8 +595,10 @@ export function createInk(host: InkHost, state: NoteState) {
     }
     if (erasing) {
       erasing = null;
-      if (erased.length) host.erase(erased);
+      const used = erased.length > 0;
+      if (used) host.erase(erased);
       erased = [];
+      if (used && eraserTool) host.oneDone?.('eraser');
       return;
     }
     if (lasso || drag || grab) { lassoUp(); return; }
@@ -593,6 +608,7 @@ export function createInk(host: InkHost, state: NoteState) {
       host.live({ t: 'e', id: sh.id });
       if (sh.p.length > 2) host.commit(sh.id, { tool: sh.tool, color: sh.color, w: sh.w, p: roundPts(sh.p), ...(sh.dash && { dash: sh.dash, ...(sh.gap !== undefined && { gap: sh.gap }) }) });
       host.ended?.(endX, endY);
+      if (sh.p.length > 2) host.oneDone?.('shape');
       return;
     }
     if (!cur) return;
@@ -911,8 +927,9 @@ export function createInk(host: InkHost, state: NoteState) {
   // ---------- fingers ----------
   const touches = new Map<number, { x: number; y: number }>();
   // axis: the direction lock of a scroll, decided in its first pixels (y = up/down only, x = sideways only)
-  let gesture: { m: { x: number; y: number; d: number }; s0: number; dx: number; dy: number; axis?: 'x' | 'y' | 'free' } | null = null;
-  let tap: { max: number; t0: number; moved: boolean } | null = null;
+  // sx, sy: where it started; lx, ly: where it is now (for a swipe)
+  let gesture: { m: { x: number; y: number; d: number }; s0: number; dx: number; dy: number; axis?: 'x' | 'y' | 'free'; sx: number; sy: number; lx: number; ly: number } | null = null;
+  let tap: { max: number; t0: number; moved: boolean; x: number; y: number } | null = null;
   let samples: { t: number; x: number; y: number }[] = [];
   let momentum: { vx: number; vy: number; t: number | null } | null = null;
   let lastClick: { t: number; x: number; y: number } | null = null;
@@ -927,10 +944,11 @@ export function createInk(host: InkHost, state: NoteState) {
   function anchor() {
     if (!touches.size) { gesture = null; return; }
     const m = centroid();
-    gesture = { m, s0: s, dx: (m.x - ox) / s, dy: (m.y - oy) / s };
+    gesture = { m, s0: s, dx: (m.x - ox) / s, dy: (m.y - oy) / s, sx: m.x, sy: m.y, lx: m.x, ly: m.y };
   }
   function touchMove() {
     const m = centroid(), g = gesture!, lk = host.locks();
+    g.lx = m.x; g.ly = m.y;
     if (touches.size >= 2 && g.m.d > 0 && !lk.zoom) {
       const ns = Math.min(Math.max(g.s0 * m.d / g.m.d, 0.3), 8);
       if (ns !== s) { s = ns; zoomLabel(); }
@@ -961,17 +979,22 @@ export function createInk(host: InkHost, state: NoteState) {
     if (touches.size) { anchor(); samples = []; return; }
     const now = performance.now();
     if (tap && !tap.moved && now - tap.t0 < 300) {
-      if (tap.max === 2) host.undo();
-      else if (tap.max === 3) host.redo();
+      if (tap.max === 2) host.gesture('tap2', { x: tap.x, y: tap.y });
+      else if (tap.max === 3) host.gesture('tap3', { x: tap.x, y: tap.y });
     } else if (tap && tap.max === 1 && samples.length >= 2) {
       const a = samples[0], b = samples[samples.length - 1], dt = b.t - a.t;
       const axis = gesture?.axis;
       if (dt > 0 && now - b.t < 60) momentum = { vx: host.locks().pan || axis === 'y' ? 0 : (b.x - a.x) / dt, vy: axis === 'x' ? 0 : (b.y - a.y) / dt, t: null };
     }
+    // a swipe: one finger, sideways from the start, while sideways scrolling is locked (so the view did not move)
+    if (tap?.max === 1 && gesture?.axis === 'x' && host.locks().pan) {
+      const dx = gesture.lx - gesture.sx, dy = gesture.ly - gesture.sy;
+      if (Math.abs(dx) >= 80 && Math.abs(dx) > 2 * Math.abs(dy)) host.gesture(dx < 0 ? 'swipeL' : 'swipeR');
+    }
     // a double tap with one finger: the palette comes there (when it is on)
     if (tap && !tap.moved && tap.max === 1 && now - tap.t0 < 300) {
       const at = samples[0] ?? lastTouch;
-      if (lastTap && now - lastTap.t < 400 && Math.hypot(at.x - lastTap.x, at.y - lastTap.y) < 40) { lastTap = null; host.onDoubleTap?.(at.x, at.y); }
+      if (lastTap && now - lastTap.t < 400 && Math.hypot(at.x - lastTap.x, at.y - lastTap.y) < 40) { lastTap = null; host.gesture('dtap', { x: at.x, y: at.y }); }
       else lastTap = { t: now, x: at.x, y: at.y };
     } else lastTap = null;
     tap = null; gesture = null; samples = [];
@@ -996,11 +1019,18 @@ export function createInk(host: InkHost, state: NoteState) {
   on('pointerdown', e => {
     if (isPen(e)) {
       if (fingerPen) cancelFinger();
-      if (e.pointerType === 'pen') host.penSeen?.();
-      if (e.pointerType === 'mouse') {   // a double click moves the palette; a pen double tap is two dots
+      if (e.pointerType === 'pen') {
+        host.penSeen?.();
+        // the side button (barrel) held as the pen comes down: its action runs once, and nothing is drawn
+        if ((e.buttons & 2) && host.gesture('pen2', { x: e.clientX, y: e.clientY })) {
+          penId = e.pointerId; barrel = true; capture(e.pointerId); momentum = null; touches.clear(); gesture = null;
+          return;
+        }
+      }
+      if (e.pointerType === 'mouse') {   // a double click is the double tap gesture; a pen double tap is two dots
         const t = performance.now(), l = lastClick;
         lastClick = l && t - l.t < 400 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 40 ? null : { t, x: e.clientX, y: e.clientY };
-        if (!lastClick && host.onDoubleTap?.(e.clientX, e.clientY)) return;
+        if (!lastClick && host.gesture('dtap', { x: e.clientX, y: e.clientY })) return;
       }
       penDown(e); return;
     }
@@ -1010,7 +1040,7 @@ export function createInk(host: InkHost, state: NoteState) {
       const first = penId!;
       cancelFinger();
       touches.set(first, { ...fingerAt });
-      tap = { max: 1, t0: fingerT0, moved: false };
+      tap = { max: 1, t0: fingerT0, moved: false, x: fingerAt.x, y: fingerAt.y };
     } else if (penId !== null || performance.now() - penUpAt < 300) return;   // palm while writing
     capture(e.pointerId);
     // a finger can take a handle of the selection too (it never draws)
@@ -1027,12 +1057,13 @@ export function createInk(host: InkHost, state: NoteState) {
     }
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     lastTouch = { x: e.clientX, y: e.clientY };
-    if (!tap) tap = { max: 0, t0: performance.now(), moved: false };
+    if (!tap) tap = { max: 0, t0: performance.now(), moved: false, x: 0, y: 0 };
     tap.max = Math.max(tap.max, touches.size);
     anchor(); samples = [];
+    if (gesture && tap.max === touches.size) { tap.x = gesture.m.x; tap.y = gesture.m.y; }
   });
   on('pointermove', e => {
-    if (e.pointerId === penId) { if (fingerPen) fingerAt = { x: e.clientX, y: e.clientY }; penMove(e); return; }
+    if (e.pointerId === penId) { if (barrel) return; if (fingerPen) fingerAt = { x: e.clientX, y: e.clientY }; penMove(e); return; }
     const p = touches.get(e.pointerId);
     if (!p || penId !== null) return;
     p.x = e.clientX; p.y = e.clientY;
@@ -1041,6 +1072,7 @@ export function createInk(host: InkHost, state: NoteState) {
   for (const type of ['pointerup', 'pointercancel'] as const)
     on(type, e => {
       if (e.pointerId === penId) {
+        if (barrel) { barrel = false; penId = null; penUpAt = performance.now(); return; }
         if (fingerPen && type === 'pointercancel') { cancelFinger(); return; }
         penUp(); fingerPen = false; return;
       }

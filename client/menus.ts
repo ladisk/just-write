@@ -12,6 +12,13 @@ const WIDTHS: (number | undefined)[] = [undefined, 0.5, 0.75, 1, 1.5, 2, 3];
 
 export const btn = (label: string, fn: () => void, attrs: Record<string, string> = {}, ic?: string) =>
   h('button', { 'aria-label': label, ...attrs, onclick: fn }, ...(ic ? [icon(ic)] : []), label);
+/** A submenu entry with a grey hint beside its name. */
+export const sub = (label: string, hint: string, fn: () => void, attrs: Record<string, string> = {}) =>
+  h('button', { 'aria-label': label, ...attrs, onclick: fn }, label, h('span', { class: 'hint' }, hint));
+/** A row of choices, one of them on; `pick` gets the index. */
+export const choiceRow = (labels: string[], on: number, pick: (i: number) => void, attrs: Record<string, string> = {}) =>
+  h('div', { class: 'row kinds', ...attrs }, ...labels.map((l, i) =>
+    h('button', { class: i === on ? 'on' : '', 'aria-pressed': String(i === on), onclick: () => pick(i) }, l)));
 export const toggle = (label: string, on: boolean, fn: () => void) =>
   h('button', { class: 'toggle' + (on ? ' on' : ''), role: 'switch', 'aria-checked': String(on), 'aria-label': label,
     // flips in place: a switch keeps its menu open

@@ -6,6 +6,7 @@ import * as assets from './assets.ts';
 import * as clip from './clipboard.ts';
 import * as db from './db.ts';
 import * as dev from './device.ts';
+import { gestures, run as runAction, type ActionCallbacks } from './gestures.ts';
 import { createInk, SHAPES, type Ink, type ShapeKind, type ToolKind } from './ink.ts';
 import { saveLook, saveTitle, type Look } from './note-meta.ts';
 import * as pens from './pens.ts';
@@ -41,7 +42,6 @@ export type { Action };
 type StyleVal = { w?: number; dash?: Dash | null; gap?: number | null };
 type Item = { stroke?: Stroke; img?: Img };
 const firstY = (e: Item) => e.stroke ? e.stroke.p[1] : e.img!.y;
-const LOCKS = { zoom: 'jw-zoom-lock', pan: 'jw-pan-lock' } as const;
 
 
 let toolKind: ToolKind = 'pen';
@@ -352,6 +352,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   if (!presets.some(p => p.id === activeId)) activeId = presets[0].id;
   const preset = () => presets.find(p => p.id === activeId) ?? presets[0];
   if (toolKind === 'pen' || toolKind === 'hl') toolKind = preset().tool;
+  /** The tool shown now and the one before it ("Last tool" of the gestures toggles between them). */
+  let shownTool = { kind: toolKind, preset: activeId }, prevTool: typeof shownTool | null = null;
   const strip = h('div', { class: 'pens', 'data-testid': 'pens' });
   const penBtn = (p: pens.Preset) => {
     const b = h('button', { class: 'tool pen', 'data-preset': p.id, 'data-tool': p.tool });
@@ -434,6 +436,9 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     toolKind = kind; markTool();
   }
   const markTool = () => {
+    if (toolKind !== shownTool.kind || ((toolKind === 'pen' || toolKind === 'hl') && activeId !== shownTool.preset)) {
+      prevTool = shownTool; shownTool = { kind: toolKind, preset: activeId };
+    }
     const isShape = (SHAPES as string[]).includes(toolKind);
     for (const [b, kind] of toolButtons) b.classList.toggle('on', kind === 'shape' ? isShape : kind === toolKind);
     for (const b of strip.querySelectorAll<HTMLElement>('.pen'))
@@ -473,7 +478,9 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     meta = await saveLook(sync, noteId, change, meta);
     ink.setLook();
   }
-  const lock = (k: keyof typeof LOCKS) => localStorage.getItem(LOCKS[k]) === 'on';
+  // view locks: the note's own value once its switch in More > View was used, else the device default
+  let ownLocks = dev.ownLocks(noteId);
+  const locks = () => dev.effectiveLocks(ownLocks);
   // ---------- pinned areas (pins.ts, loaded on first use) ----------
   let pinsP: Promise<Pins> | null = null, pinsApi: Pins | null = null, destroyed = false;
   const pins = () => pinsP ??= import('./pins.ts').then(m => {
@@ -617,8 +624,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     newOp, addItems, did, didAll, setLook, exportPdf,
     title: () => title, rename, paste, canPaste: () => !!clip.get(),
     follow: () => follow, setFollow,
-    locks: () => ({ zoom: lock('zoom'), pan: lock('pan') }),
-    setLock(k, on) { localStorage.setItem(LOCKS[k], on ? 'on' : 'off'); },
+    locks,
+    setLock(k, on) { ownLocks = { ...ownLocks, [k]: on }; dev.setOwnLock(noteId, k, on); },
   };
   async function exportPdf() {
     (await import('./pdf-export.ts')).exportNote({ id: noteId, title, meta, state: () => state });
@@ -633,6 +640,40 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     palette?.refresh();
   }
   followBtn.addEventListener('click', () => setFollow(!follow));
+
+  // ---------- gestures (the actions are chosen in Settings > Gestures, gestures.ts) ----------
+  const actions: ActionCallbacks = {
+    undo, redo,
+    penEraser: () => { if (toolKind === 'eraser') { usePreset(preset()); return pens.label(preset()); } setTool('eraser'); return 'Eraser'; },
+    lastTool: () => {
+      const p = prevTool;
+      if (!p) return false;
+      const pr = presets.find(x => x.id === p.preset);
+      if ((p.kind === 'pen' || p.kind === 'hl') && pr) usePreset(pr);
+      else if ((SHAPES as string[]).includes(p.kind)) useShape(p.kind as ShapeKind);
+      else setTool(p.kind);
+    },
+    eraser: () => setTool('eraser'), lasso: () => setTool('lasso'), laser: () => setTool('laser'),
+    arrow: () => useShape('arrow'), shape: () => setTool(shapeKind),
+    palette: at => { if (!at || !palSet.on || palSet.style !== 'float' || !palette?.openAt) return false; palette.openAt(at.x, at.y); },
+    fit: () => ink.toggleFit(),
+    follow: () => { setFollow(!follow); return follow ? 'Follow on' : 'Follow off'; },
+  };
+  /** A short label near the top centre for 0.8 s: what a gesture did. In the page only while shown. */
+  let flashEl: HTMLElement | null = null, flashTimer = 0;
+  function flash(text: string) {
+    flashEl ??= h('div', { class: 'zoom-label', role: 'status', 'data-testid': 'gesture-label' });
+    flashEl.style.top = bar.getBoundingClientRect().bottom + 12 + 'px';
+    flashEl.textContent = text;
+    if (!flashEl.isConnected) document.body.append(flashEl);
+    clearTimeout(flashTimer);
+    flashTimer = window.setTimeout(() => { flashEl?.remove(); flashEl = null; }, 800);
+  }
+  /** One-shot tools: after one shape or one eraser stroke, back to the pen in use before. */
+  function oneDone(kind: 'shape' | 'eraser') {
+    const was = kind === 'eraser' ? toolKind === 'eraser' : (SHAPES as string[]).includes(toolKind);
+    if (was && dev.oneShot()[kind]) usePreset(preset());
+  }
   const dot = statusDot();
   // "Draw with finger" as a toolbar switch on phones (touch, small screen): with it off a phone can only read
   const phone = navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) < 600;
@@ -767,17 +808,18 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       count.textContent = ids.length === 1 ? '1 item' : `${ids.length} items`;
     },
     live: (m: LiveMsg) => sync.live(noteId, m),
-    undo, redo,
     look: () => ({ pages: meta?.pages ?? 'a4', bg: meta?.bg ?? 'blank', bgGap: meta?.bgGap, bgW: meta?.bgW }),
-    locks: () => menuCtx.locks(),
+    locks,
     dim: dev.dimOn,
     // images are fetched once (kept on the device) and decoded; PDF page backgrounds are not loaded yet
     image: asset => assets.fetchAsset(noteId, asset, () => !destroyed).then(row => row ? assets.decode(row) : null),
     pdfPage: () => Promise.resolve(null),
     topInset: bar.getBoundingClientRect().bottom,   // includes the iPad status bar area
     ended: () => palette?.strokeEnd(),
-    // a double tap (or double click) brings the palette there (a finger that draws never gets here)
-    onDoubleTap: (x, y) => { if (!palSet.on || palSet.style !== 'float' || !palette?.openAt) return false; palette.openAt(x, y); return true; },
+    // a finger that draws never makes a double tap; the side button counts as used when it has an action
+    gesture: (g, at) => { const a = gestures()[g], ran = runAction(a, actions, at, flash); return g === 'pen2' ? a !== 'none' : ran; },
+    openFit: () => dev.viewDefaults().fit,
+    oneDone,
     fingerDraws, penSeen: sawPen,
   }, state);
   sync.open(noteId, () => state.have());
@@ -803,6 +845,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     pins: () => pinsApi?.debug() ?? [],
     remotePins: () => remoteApi?.debug() ?? [],
     palette: () => palette?.debug() ?? null,
+    locks,
+    tool: () => toolKind,
   };
 
   return {
@@ -828,7 +872,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
-    destroy() { destroyed = true; press.destroy(); tip?.remove(); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); remoteApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    destroy() { destroyed = true; press.destroy(); tip?.remove(); flashEl?.remove(); clearTimeout(flashTimer); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); remoteApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 
