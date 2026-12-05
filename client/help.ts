@@ -14,7 +14,7 @@ const TOOLS: [string, string, string][] = [
   ['undo', 'Undo', 'Takes back the last change.'],
   ['redo', 'Redo', 'Puts back what Undo took back.'],
   ['hand', 'Draw with finger', 'On phones: when pressed, one finger draws and two fingers move the page. On every screen it is also in More > Settings.'],
-  ['more', 'More', 'Add (paste, image, pin area, pages), View (fit width, reset, locks, follow), page style, PDF export, and Settings (finger, palette, dim, pens, help, version).'],
+  ['more', 'More', 'Add (paste, image, pin area, pages), View (fit width, reset, the locks of this note, follow), page style, PDF export, and Settings (finger, palette, dim, pens, defaults, gestures, tools, help, version).'],
   ['palette', 'Floating palette', 'Your tools in a circle. A round button you can drag; tap it to open the circle. Double tap the page to bring it there. More > Settings > Palette chooses what is in it: pens, shapes, laser, undo, redo, image, pin, paste, follow, finger, add page and colour. Hold an item to see its name.'],
   ['palette', 'Side bar', 'Tools in a slim column on the screen edge away from your writing hand, for the thumb of the free hand: one tap picks. Side bar: More > Settings > Palette > Style. Left is for right-handed writers (Side: Left or Right). Drag the grip at the top to move it; the tab at the bottom hides it to a thin handle.'],
   ['follow', 'Follow', 'Shows what the screen that moved last shows, for example the iPad on a projector.'],
@@ -27,12 +27,16 @@ const LIST: [string, string, string][] = [
 ];
 
 const GESTURES: [string, string][] = [
-  ['Pen (Apple Pencil)', 'Writes with the tool you picked. The flat end, or the side button, erases.'],
+  ['Pen (Apple Pencil)', 'Writes with the tool you picked. The flat end erases. The side button of a laptop pen erases while held, or runs its action from Settings > Gestures. Apple Pencil double tap and squeeze do not reach web pages, so they cannot be used.'],
   ['One finger', 'Moves the page up, down and sideways. With "Draw with finger" on, one finger draws instead.'],
   ['Two fingers', 'Move the page, and pinch to zoom.'],
-  ['Tap with two fingers', 'Undo.'],
-  ['Tap with three fingers', 'Redo.'],
-  ['Double tap the page', 'Brings the floating palette there (when it is on in the Floating style; the side bar ignores it); with the mouse, a double click. Not with a pen, and not while "Draw with finger" is on (then it is two dots; drag the button instead).'],
+  ['Tap with two fingers', 'Undo (by default).'],
+  ['Tap with three fingers', 'Redo (by default).'],
+  ['Double tap the page', 'By default brings the floating palette there (when it is on in the Floating style; the side bar ignores it); with the mouse, a double click. Not with a pen, and not while "Draw with finger" is on (then it is two dots; drag the button instead).'],
+  ['Swipe left or right', 'One finger sideways. Nothing by default. It works only while "Scroll up and down only" is on, so the page does not move.'],
+  ['Settings > Gestures', 'Picks what each tap, swipe and the pen side button does: undo, redo, pen or eraser, last tool, eraser, lasso, laser, arrow, shape, palette, fit width or Follow. A short label at the top names what happened.'],
+  ['Settings > Defaults', 'Open at fit width, Lock zoom and Scroll up and down only for every note. A switch in a note\'s More > View gives that note its own value.'],
+  ['Settings > Tools', 'After one shape, or one eraser stroke, go back to the pen you used before, or stay on the tool.'],
   ['Fit width', 'In the More menu, under View. Fits the page to the screen width; tap it again to go back.'],
   ['Hold a button', 'Shows the name of the button.'],
 ];

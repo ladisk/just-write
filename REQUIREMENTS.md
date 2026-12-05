@@ -35,7 +35,7 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
 - Constant line width.
 - Pen draws, one finger scrolls (with momentum), two fingers pan and zoom. A clearly
   vertical (or sideways) scroll keeps that direction; a diagonal one is free.
-  Two-finger tap undo, three-finger tap redo. Fingers never draw, unless "Draw with
+  Two-finger tap undo, three-finger tap redo (by default; see Gestures). Fingers never draw, unless "Draw with
   finger" is on (per device; on by default only on a device that has never used a pen).
   Then one finger draws and two fingers pan and zoom; a stroke that becomes a pinch is dropped.
 - A double tap with one finger (a double click with the mouse) brings the floating palette to
@@ -45,6 +45,20 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   button in the More menu (View): it fits the page width, and a second press goes back to the view
   before (only while the view has not moved since).
 - Easy copy and paste between notes.
+- Defaults for every note (Settings > Defaults, per device): "Open at fit width", "Lock zoom",
+  "Scroll up and down only". A note uses the default until its own switch in More > View is used;
+  from then it keeps its own value. "Open at fit width" applies each time a note opens.
+- Gestures (Settings > Gestures, per device): one-finger double tap, two-finger tap, three-finger
+  tap, pen side button, swipe left, swipe right. Each runs one action: Nothing, Undo, Redo,
+  Pen/eraser switch, Last tool, Eraser, Lasso, Laser, Arrow, Shape, Palette here (not for swipes),
+  Fit width, Follow on/off. Defaults: palette, undo, redo, nothing. A short label names the action.
+- The pen side button (laptop pens) with an action runs it once and does not draw while held; with
+  Nothing it erases while held. Apple Pencil double tap and squeeze do not reach web pages.
+- A swipe is one finger sideways at least 80 px, only while "Scroll up and down only" is in effect;
+  the view does not move. A slanted vertical scroll never swipes. Picking a swipe action turns the
+  default "Scroll up and down only" on.
+- One-shot tools (Settings > Tools): after one shape, and after one eraser stroke that erased
+  something, back to the pen in use before, or stay (default).
 
 - Keyboard shortcuts on a laptop, in a note only, never in a text box or while a dialog is open:
   undo, redo, copy, cut, paste, select all, Esc, pen 1 to 9, E, L, S, P, H, F, 0, zoom. They are
@@ -124,7 +138,8 @@ Two styles, chosen in More > Settings > Palette > Style (kept per device): Float
 - Sharing a note or a folder (and everything below it, also later notes) with another user, Read or
   Write, from the notes list. Shared notes are in "Shared with me", grouped by owner. Read-only notes
   open read-only with a "Read only" chip. The server checks every access. Follow works between the
-  devices of one user, on any note the user may read.
+  devices of one user, on any note the user may read. A screen that joins a note follows the
+  presenter's view and pins at once, without waiting for the presenter to move.
 - None of this costs a single user anything: the pairing screen and the sharing dialogs are lazy chunks.
 
 ## Later
