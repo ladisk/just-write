@@ -5,6 +5,8 @@ import { h, icon } from './ui.ts';
 
 const TOOLS: [string, string, string][] = [
   ['back', 'Back to notes', 'Closes the note and shows the list of notes. The note is saved all the time.'],
+  ['expand', 'Full screen', 'Next to Back. Turns full screen on and off. Shown only where the browser offers full screen (not on an iPhone). On a narrow phone it is in the row at the top of the More menu.'],
+  ['tools-hide', 'Hide the tools', 'Next to Back. Hides the tools, for working with the palette or the side bar alone: only Back, Full screen and Show the tools stay, as a small panel, and the page goes up to the top. Tap Show the tools to bring them back. Kept per device.'],
   ['pencil', 'Pens', 'The row of pens and highlighters. Tap one to write with it; tap it again to change its colour, width and line.'],
   ['plus', 'Add pen', 'Adds a pen to the row, a copy of the one in use.'],
   ['eraser', 'Stroke eraser', 'Removes every stroke it touches. Images are removed with the lasso.'],
@@ -37,7 +39,7 @@ const GESTURES: [string, string][] = [
   ['Swipe left or right', 'One finger sideways. Nothing by default. It works only while "Scroll up and down only" is on, so the page does not move.'],
   ['Settings > Gestures', 'Picks what each tap, swipe and the pen side button does: undo, redo, pen or eraser, last tool, eraser, lasso, laser, arrow, shape, palette, fit width or Follow. A short label at the top names what happened.'],
   ['Settings > Defaults', 'Open at fit width, Lock zoom and Scroll up and down only for every note. A switch in a note\'s More > View gives that note its own value.'],
-  ['Settings > Look', 'Colours: Warm paper (cream paper, soft desk, dark blue active tool) or Calm (white paper, light blue active tool). Bar: Full width, or Floating, where Back and the tools are two separate panels over the page; there the buttons next to Back turn full screen on and off (shown only where the browser offers full screen) and hide or show the tools panel, for working with the palette or the side bar alone. On a phone the bar is always full width. Kept per device; PDF export stays white.'],
+  ['Settings > Look', 'Colours: Warm paper (cream paper, soft desk, dark blue active tool) or Calm (white paper, light blue active tool). Bar: Full width, or Floating, where Back and the tools are two separate panels over the page. On a phone the bar is always full width. Kept per device; PDF export stays white.'],
   ['Settings > Tools', 'After one shape, or one eraser stroke, go back to the pen you used before, or stay on the tool.'],
   ['Fit width', 'In the More menu, under View. Fits the page to the screen width; tap it again to go back.'],
   ['Hold a button', 'Shows the name of the button.'],

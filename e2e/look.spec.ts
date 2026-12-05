@@ -87,48 +87,65 @@ test('the page of an open note takes the colours, and the floating bar keeps con
   await ctx.close();
 });
 
-test('the floating bar has a full screen switch next to Back; the full bar does not', async ({ browser }) => {
+test('both bars have a full screen switch next to Back', async ({ browser }) => {
   const { ctx, page: p } = await open(browser, 1180, 820);
   await p.goto(BASE + '#n=n1');
   await expect(p.locator('canvas.ink').first()).toBeVisible();
   const fs = p.getByTestId('fullscreen');
-  await expect(fs).toBeHidden();                            // full bar
-  await p.evaluate(() => { localStorage.setItem('jw-bar', 'float'); document.body.classList.add('bar-float'); });
-  await expect(fs).toBeVisible();
-  await expect(fs).toHaveAttribute('aria-label', 'Full screen');
-  // it sits in the left panel, after Back
-  expect(await p.evaluate(() => document.querySelector('.toolbar .bgrp')!.contains(document.querySelector('[data-testid="fullscreen"]')))).toBe(true);
-  await fs.click();
-  await expect.poll(() => p.evaluate(() => !!document.fullscreenElement)).toBe(true);
-  await expect(fs).toHaveAttribute('aria-label', 'Exit full screen');
-  await fs.click();
-  await expect.poll(() => p.evaluate(() => !!document.fullscreenElement)).toBe(false);
-  await expect(fs).toHaveAttribute('aria-label', 'Full screen');
+  for (const shape of ['full', 'float']) {
+    if (shape === 'float') await p.evaluate(() => { localStorage.setItem('jw-bar', 'float'); document.body.classList.add('bar-float'); });
+    await expect(fs).toBeVisible();
+    await expect(fs).toHaveAttribute('aria-label', 'Full screen');
+    // in the left group, after Back
+    expect(await p.evaluate(() => document.querySelector('.toolbar .bgrp')!.contains(document.querySelector('[data-testid="fullscreen"]')))).toBe(true);
+    await fs.click();
+    await expect.poll(() => p.evaluate(() => !!document.fullscreenElement)).toBe(true);
+    await expect(fs).toHaveAttribute('aria-label', 'Exit full screen');
+    await fs.click();
+    await expect.poll(() => p.evaluate(() => !!document.fullscreenElement)).toBe(false);
+    await expect(fs).toHaveAttribute('aria-label', 'Full screen');
+  }
+  // no full screen API (an iPhone): no button
+  await p.addInitScript(() => { for (const k of ['fullscreenEnabled', 'webkitFullscreenEnabled']) Object.defineProperty(Document.prototype, k, { get: () => false, configurable: true }); });
+  await p.reload();
+  await expect(p.locator('canvas.ink').first()).toBeVisible();
+  await expect(p.getByTestId('fullscreen')).toBeHidden();
+  await expect(p.getByTestId('tools-toggle')).toBeVisible();
   await ctx.close();
 });
 
-test('the floating bar can hide its tools panel; Back stays, and the choice is kept', async ({ browser }) => {
+test('both bars can hide the tools: Back stays, the page goes up to the top, the choice is kept', async ({ browser }) => {
   const { ctx, page: p } = await open(browser, 1180, 820);
   await p.goto(BASE + '#n=n1');
   await expect(p.locator('canvas.ink').first()).toBeVisible();
   const toggle = p.getByTestId('tools-toggle'), tools = p.locator('.toolbar .bgrp.tools');
-  await expect(toggle).toBeHidden();                        // full bar: no switch
-  await p.evaluate(() => { localStorage.setItem('jw-bar', 'float'); document.body.classList.add('bar-float'); });
-  await expect(tools).toBeVisible();
-  await toggle.click();
-  await expect(tools).toBeHidden();
-  await expect(p.getByRole('button', { name: 'Back to notes' })).toBeVisible();
-  await expect(toggle).toHaveAttribute('aria-label', 'Show the tools');
-  await p.reload();
-  await expect(p.locator('canvas.ink').first()).toBeVisible();
-  await expect(tools).toBeHidden();
-  await p.getByTestId('tools-toggle').click();
-  await expect(tools).toBeVisible();
-  await expect(p.getByRole('button', { name: 'More', exact: true })).toBeVisible();
-  // the full bar always shows the tools, whatever the switch says
-  await p.getByTestId('tools-toggle').click();
+  const top = () => p.evaluate(() => (window as any).__jw.topInset() as number);
+  for (const shape of ['full', 'float']) {
+    if (shape === 'float') await p.evaluate(() => { localStorage.setItem('jw-bar', 'float'); localStorage.removeItem('jw-bar-tools'); });
+    await p.reload();
+    await expect(p.locator('canvas.ink').first()).toBeVisible();
+    await expect(tools).toBeVisible();
+    const below = await top();
+    expect(below, shape).toBeGreaterThanOrEqual(56);
+    await toggle.click();
+    await expect(tools).toBeHidden();
+    for (const name of ['Back to notes', 'Full screen', 'Show the tools']) await expect(p.getByRole('button', { name, exact: true })).toBeVisible();
+    expect(await top(), shape).toBe(0);
+    // the small panel takes the clicks, the rest of the strip lets them through to the page
+    expect(await p.evaluate(() => getComputedStyle(document.querySelector('.bar.toolbar')!).pointerEvents)).toBe('none');
+    await p.reload();
+    await expect(p.locator('canvas.ink').first()).toBeVisible();
+    await expect(tools).toBeHidden();
+    expect(await top()).toBe(0);
+    await p.getByTestId('tools-toggle').click();
+    await expect(tools).toBeVisible();
+    await expect(p.getByRole('button', { name: 'More', exact: true })).toBeVisible();
+    expect(await top()).toBe(below);
+  }
+  // a change of bar style measures the page top again
   await p.evaluate(() => document.body.classList.remove('bar-float'));
-  await expect(p.getByRole('button', { name: 'More', exact: true })).toBeVisible();
+  await p.evaluate(() => dispatchEvent(new Event('jw-look')));
+  expect(await top()).toBe(await p.evaluate(() => document.querySelector('.bar.toolbar')!.getBoundingClientRect().bottom));
   await ctx.close();
 });
 

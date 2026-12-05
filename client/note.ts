@@ -616,7 +616,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
         items: () => { const ids = paletteIds(); return paletteChoices().filter(c => ids.includes(c.id)); },
         current: currentIcon,
         color: { get: () => preset().color, set: setColor, more: moreColors },
-        get topInset() { return topInset(); },
+        get topInset() { return topY; },
         longPressed: press.pressed,
       };
       palette = init(host);
@@ -710,8 +710,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   const undoBtn = h('button', { class: 'tool', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', onclick: undo }, icon('undo'));
   const redoBtn = h('button', { class: 'tool', title: 'Redo (Ctrl+Shift+Z)', 'aria-label': 'Redo', onclick: redo }, icon('redo'));
   const sep0 = h('span', { class: 'sep' }), sep1 = h('span', { class: 'sep' }), sep2 = h('span', { class: 'sep' });
-  // Full screen, in the Floating bar only (CSS hides it in the full bar); where the browser has no
-  // full screen for a page (for example an iPhone) it is not shown at all.
+  // Full screen, next to Back in both bar styles; where the browser has no full screen for a page (for
+  // example an iPhone) it is not shown at all.
   const de = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
   const doc = document as Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void; webkitFullscreenEnabled?: boolean };
   const isFull = () => !!(document.fullscreenElement ?? doc.webkitFullscreenElement);
@@ -725,11 +725,11 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     fsBtn.setAttribute('aria-label', label); fsBtn.title = label;
   };
   markFull();
-  fsBtn.hidden = !(document.fullscreenEnabled || doc.webkitFullscreenEnabled);
-  document.addEventListener('fullscreenchange', markFull);
-  document.addEventListener('webkitfullscreenchange', markFull);
-  // Hide the tools panel, in the Floating bar only (the full bar always shows it): only Back and these
-  // switches stay, the tools are on the palette or the side bar. Kept per device (jw-bar-tools).
+  const fsOk = !!(document.fullscreenEnabled || doc.webkitFullscreenEnabled);
+  fsBtn.hidden = !fsOk;
+  // Hide the tools, in both bar styles: only Back and these two switches stay, as a small panel at the
+  // top left, and the page goes up to the top; the tools are on the palette or the side bar. Kept per
+  // device (jw-bar-tools).
   const toolsBtn = h('button', { class: 'tool fs', 'data-testid': 'tools-toggle', onclick: () => {
     localStorage.setItem('jw-bar-tools', toolsOn() ? 'off' : 'on'); markTools(); fitBar();
   } });
@@ -752,22 +752,34 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       ...(phone ? [fingerBtn] : []),
       moreBtn, sep2, followBtn, dot));
   bar.style.height = TOOLBAR_H + 'px';
-  const toolsGrp = bar.querySelector('.bgrp.tools')!;
-  const topInset = () => getComputedStyle(toolsGrp).display === 'none'
-    ? Math.max(0, parseFloat(getComputedStyle(bar).paddingTop) - 10) : bar.getBoundingClientRect().bottom;
+  /** Where the page starts (CSS px from the top): below the bar, including the iPad status bar area; with
+   * the tools hidden only the status bar area, so the page goes up to the top and the small Back panel
+   * floats over it. Measured here, when it can change (fitBar), so reading it costs nothing. */
+  let topY = 0;
+  const measureTop = () => {
+    topY = toolsOn() ? bar.getBoundingClientRect().bottom : Math.max(0, parseFloat(getComputedStyle(bar).paddingTop) - 10);
+  };
   // A narrow screen: the buttons that do not fit are hidden, least needed first, and shown as a
-  // row at the top of the More menu. Back, the pens, More and Follow always stay.
-  const FOLD: HTMLElement[] = [laserBtn, redoBtn, shapeBtn, lassoBtn, eraserBtn, undoBtn, sep1, addBtn, sep0, sep2];
+  // row at the top of the More menu. Back, the pens, More and Follow always stay. With the tools hidden
+  // everything fits, so Full screen and Hide/Show are never folded then.
+  const FOLD: HTMLElement[] = [fsBtn, toolsBtn, laserBtn, redoBtn, shapeBtn, lassoBtn, eraserBtn, undoBtn, sep1, addBtn, sep0, sep2];
   let folded: HTMLElement[] = [];
   function fitBar() {
-    for (const b of FOLD) b.hidden = false;
+    for (const b of FOLD) b.hidden = b === fsBtn && !fsOk;
     folded = [];
     for (const b of FOLD) {
       if (bar.scrollWidth <= bar.clientWidth + 1) break;
+      if (b.hidden) continue;
       b.hidden = true; folded.push(b);
     }
+    measureTop();
   }
+  const onFull = () => { markFull(); fitBar(); };
+  // before the ink's own listeners (createInk below), so it reads the new value
   addEventListener('resize', fitBar);
+  addEventListener('jw-look', fitBar);
+  document.addEventListener('fullscreenchange', onFull);
+  document.addEventListener('webkitfullscreenchange', onFull);
   /** The hidden buttons, for the row at the top of the More menu. */
   function foldedTools() {
     return folded.filter(b => b.tagName === 'BUTTON').map(b => ({
@@ -877,9 +889,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     // images are fetched once (kept on the device) and decoded; PDF page backgrounds are not loaded yet
     image: asset => assets.fetchAsset(noteId, asset, () => !destroyed).then(row => row ? assets.decode(row) : null),
     pdfPage: () => Promise.resolve(null),
-    // below the bar, including the iPad status bar area; with the Floating bar's tools hidden only the
-    // status bar area, so the page goes up to the top and the small Back panel floats over it
-    get topInset() { return topInset(); },
+    get topInset() { return topY; },
     ended: () => palette?.strokeEnd(),
     // a finger that draws never makes a double tap; the side button counts as used when it has an action
     gesture: (g, at) => { const a = gestures()[g], ran = runAction(a, actions, at, flash); return g === 'pen2' ? a !== 'none' : ran; },
@@ -912,6 +922,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     palette: () => palette?.debug() ?? null,
     locks,
     tool: () => toolKind,
+    topInset: () => topY,
   };
 
   return {
@@ -937,7 +948,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
-    destroy() { destroyed = true; press.destroy(); tip?.remove(); flashEl?.remove(); clearTimeout(flashTimer); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); remoteApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); document.body.classList.remove('bar-tools-off'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); document.removeEventListener('fullscreenchange', markFull); document.removeEventListener('webkitfullscreenchange', markFull); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    destroy() { destroyed = true; press.destroy(); tip?.remove(); flashEl?.remove(); clearTimeout(flashTimer); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); remoteApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); document.body.classList.remove('bar-tools-off'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); removeEventListener('jw-look', fitBar); document.removeEventListener('fullscreenchange', onFull); document.removeEventListener('webkitfullscreenchange', onFull); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 
