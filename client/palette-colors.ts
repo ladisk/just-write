@@ -1,6 +1,7 @@
 // The colour chooser of the palettes (floating ring and side bar): recent colours, the pen editor's
 // swatches, and a way to the full sliders. Loaded with a palette, shared by both.
 
+import { shown } from './look.ts';
 import * as pens from './pens.ts';
 import { h, popMenu } from './ui.ts';
 
@@ -11,7 +12,7 @@ export async function colorMenu(c: ColorHost, anchor: HTMLElement, topInset: num
   const { PALETTE } = await import('./style-editor.ts');
   const cur = c.get().toLowerCase();
   const sw = (col: string) => {
-    const b = h('button', { class: 'sw' + (col.toLowerCase() === cur ? ' on' : ''), style: `--c:${col}`, 'aria-label': 'Colour ' + pens.colorName(col), 'data-color': col });
+    const b = h('button', { class: 'sw' + (col.toLowerCase() === cur ? ' on' : ''), style: `--c:${shown(col)}`, 'aria-label': 'Colour ' + pens.colorName(col), 'data-color': col });
     b.addEventListener('click', () => { m.remove(); c.set(col); });
     return b;
   };

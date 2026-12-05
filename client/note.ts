@@ -8,6 +8,7 @@ import * as db from './db.ts';
 import * as dev from './device.ts';
 import { gestures, run as runAction, type ActionCallbacks } from './gestures.ts';
 import { createInk, SHAPES, type Ink, type ShapeKind, type ToolKind } from './ink.ts';
+import { shown } from './look.ts';
 import { saveLook, saveTitle, type Look } from './note-meta.ts';
 import * as pens from './pens.ts';
 import { initPressNames } from './press-name.ts';
@@ -737,7 +738,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   function renderQuick() {
     const cs = [...new Set([...pens.recent(), ...penColors()])].slice(0, 4);
     quick.replaceChildren(...cs.map(c => {
-      const b = h('button', { class: 'sw', style: `--c:${c}`, 'aria-label': 'Recolour ' + pens.colorName(c), title: pens.colorName(c) });
+      const b = h('button', { class: 'sw', style: `--c:${shown(c)}`, 'aria-label': 'Recolour ' + pens.colorName(c), title: pens.colorName(c) });
       b.addEventListener('click', () => { recolor(c); });
       return b;
     }));
@@ -761,6 +762,9 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   fitBar(); markFinger();
   showTrashed();
   renderPens();
+  // Settings > Look: pen buttons, colour buttons and the palette show ink as the page does
+  const onLook = () => { renderPens(); renderQuick(); palette?.refresh(); };
+  addEventListener('jw-look', onLook);
   requestAnimationFrame(fade);   // after the toolbar is laid out
   setDot(dot, sync.currentStatus);
 
@@ -875,7 +879,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
-    destroy() { destroyed = true; press.destroy(); tip?.remove(); flashEl?.remove(); clearTimeout(flashTimer); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); remoteApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    destroy() { destroyed = true; press.destroy(); tip?.remove(); flashEl?.remove(); clearTimeout(flashTimer); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); remoteApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); removeEventListener('jw-look', onLook); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 

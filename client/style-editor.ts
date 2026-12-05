@@ -4,6 +4,7 @@
 // touchmove is not cancelled (Pencil taps and sliders work).
 
 import { GAP_MAX, GAP_MIN, type Dash, type Tool } from '../shared/ops.ts';
+import { shown } from './look.ts';
 import { W_MAX, W_MIN, addRecent, recent, sample } from './pens.ts';
 import { h, popMenu } from './ui.ts';
 
@@ -52,7 +53,7 @@ export function openEditor(anchor: Element, o: EditorOpts) {
   const preview = h('div', { class: 'preview' });
   const swatches: HTMLElement[] = [];
   const swatch = (c: string) => {
-    const b = h('button', { class: 'sw', style: `--c:${c}`, 'aria-label': 'Colour ' + c, 'data-color': c });
+    const b = h('button', { class: 'sw', style: `--c:${shown(c)}`, 'aria-label': 'Colour ' + c, 'data-color': c });
     b.addEventListener('click', () => { v.color = c; addRecent(c); fromColor(); set('color', true); });
     swatches.push(b);
     return b;

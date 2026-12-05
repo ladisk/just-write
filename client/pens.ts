@@ -1,6 +1,7 @@
 // Pen presets: the user's own pens and highlighters, kept per device in localStorage.
 // Also the recently used colours. The editor for them is in style-editor.ts (loaded when opened).
 
+import { shown } from './look.ts';
 import { DASHES, HL_COLOR, HL_WIDTH, PEN_COLORS, PEN_WIDTH, cleanGap, dashPattern, type Dash, type Tool } from '../shared/ops.ts';
 
 export interface Preset { id: string; tool: Tool; color: string; w: number; dash?: Dash; gap?: number }
@@ -62,7 +63,7 @@ export function sample(p: { tool: Tool; color: string; w: number; dash?: Dash; g
   const el = document.createElement('span');
   el.className = 'sample';
   el.innerHTML = `<svg width="${len}" height="22" viewBox="0 0 ${len} 22" aria-hidden="true"><path d="M${pad} 11H${len - pad}" `
-    + `stroke="${p.color}" stroke-width="${sw}" stroke-linecap="round"${da ? ` stroke-dasharray="${da}"` : ''}`
+    + `stroke="${shown(p.color)}" stroke-width="${sw}" stroke-linecap="round"${da ? ` stroke-dasharray="${da}"` : ''}`
     + `${p.tool === 'hl' ? ' opacity=".6"' : ''}/></svg>`;
   return el;
 }
@@ -78,7 +79,7 @@ export function penIcon(p: { tool: Tool; color: string; w: number; dash?: Dash }
   const el = document.createElement('span');
   el.className = 'sample';
   el.innerHTML = `<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M3 17C7 4 12 4 13 13S19 22 23 9" `
-    + `fill="none" stroke="${p.color}" stroke-width="${sw}" stroke-linecap="round" data-dash="${p.dash ?? 'solid'}"`
+    + `fill="none" stroke="${shown(p.color)}" stroke-width="${sw}" stroke-linecap="round" data-dash="${p.dash ?? 'solid'}"`
     + `${da ? ` stroke-dasharray="${da}"` : ''}${p.tool === 'hl' ? ' opacity=".6"' : ''}/></svg>`;
   return el;
 }
@@ -87,6 +88,6 @@ export function penIcon(p: { tool: Tool; color: string; w: number; dash?: Dash }
 export function swatchIcon(color: string) {
   const el = document.createElement('span');
   el.className = 'sample';
-  el.innerHTML = `<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="${color}" stroke="#0006" stroke-width="1.5"/></svg>`;
+  el.innerHTML = `<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="9" fill="${shown(color)}" stroke="#0006" stroke-width="1.5"/></svg>`;
   return el;
 }

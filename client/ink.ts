@@ -11,19 +11,19 @@
 // drawn onto the screen canvas in the frame, without blending and without an extra layer.
 
 import {
-  HL_ALPHA, PAGE_H, PAGE_W, PEN_WIDTH, applyM, bgStep, cleanGap, dashPattern, round2, roundPts,
+  PAGE_H, PAGE_W, PEN_WIDTH, applyM, bgStep, cleanGap, dashPattern, round2, roundPts,
   type BgKind, type Dash, type Img, type LiveMsg, type Matrix, type PageBg, type PageKind, type Stroke, type Tool,
 } from '../shared/ops.ts';
 import type { Change, NoteState, PageLayout } from '../shared/state.ts';
 import type { Gesture } from './gestures.ts';
-import { colours, PAPER } from './look.ts';
+import { colours, PAPER, shown } from './look.ts';
 
 const TILE = 512, MAX_TILES = 160, CELL = 128, BUDGET_MS = 6;
 /** The colours PDF export draws (white paper); the screen uses the look of the device (PAPER in device.ts). */
 export const LINE_COLOR = '#b9cbe6', DOT_COLOR = '#9aa3b2';
 const PAGE_R = 4, SHADOW = 24;   // page corner radius and reach of the page shadow, in pt
 let pal = PAPER.warm;   // the colours on screen; follows the look of the device
-const LASER_COLOR = '#ff2a2a', LASER_MS = 1000, SEL_COLOR = '#1a56db';
+const LASER_COLOR = '#ff2a2a', LASER_MS = 1000;
 
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse';
 export const SHAPES: ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse'];
@@ -85,6 +85,7 @@ interface RStroke extends Box {
   inkY1: number;
 }
 
+/** A stroke another screen is drawing; `color` is the one shown here (mapped for a dark page when it starts). */
 interface Remote { p: number[]; tool: Tool; color: string; w: number; dash?: Dash; gap?: number; ended: number; len: number }
 type Line = { p: number[]; tool: Tool; color: string; w: number; dash?: Dash; gap?: number };
 
@@ -300,7 +301,7 @@ export function createInk(host: InkHost, state: NoteState) {
       () => [...strokes.values()].filter(o => o.img?.asset === im.asset));
     g.globalAlpha = 1;
     if (bm) g.drawImage(bm, im.x, im.y, im.w, im.h);
-    else { g.fillStyle = '#eef0f3'; g.fillRect(im.x, im.y, im.w, im.h); }
+    else { g.fillStyle = pal.line; g.fillRect(im.x, im.y, im.w, im.h); }
   }
   /** PDF pages are rendered at a few fixed scales (for k device px per pt), so zooming does not re-render each time. */
   const pdfScale = (k: number) => Math.min(4, Math.max(1, 2 ** Math.ceil(Math.log2(k))));
@@ -308,14 +309,14 @@ export function createInk(host: InkHost, state: NoteState) {
   // ---------- tiles ----------
   function styleInk(g: CanvasRenderingContext2D, tool: Tool, color: string, w: number, dash?: Dash, phase = 0, gap?: number) {
     g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = color;
-    g.globalAlpha = tool === 'hl' ? HL_ALPHA : 1;
+    g.globalAlpha = tool === 'hl' ? pal.hl : 1;
     g.setLineDash(dashPattern(dash, w, gap)); g.lineDashOffset = phase;
   }
   function drawItems(g: CanvasRenderingContext2D, list: RStroke[]) {
     for (const st of list) if (st.img) drawImg(g, st);
     // highlighter beneath pen strokes
     for (const pass of ['hl', 'pen'] as const)
-      for (const st of list) if (!st.img && st.tool === pass) { styleInk(g, st.tool, st.color, st.w, st.dash, 0, st.gap); g.stroke(st.path); }
+      for (const st of list) if (!st.img && st.tool === pass) { styleInk(g, st.tool, shown(st.color), st.w, st.dash, 0, st.gap); g.stroke(st.path); }
     g.setLineDash([]);
   }
   function renderTile(ix: number, iy: number, into?: HTMLCanvasElement) {
@@ -419,7 +420,7 @@ export function createInk(host: InkHost, state: NoteState) {
     for (const r of remote.values()) if (r.tool === 'pen') drawPts(ctx, r, 0);
     drawSelection();
     drawPick();
-    if (shape) drawPts(ctx, shape, 0);
+    if (shape) drawPts(ctx, shape, 0, 0, shown(shape.color));
     const laserOn = drawLaser(now);
     if (cur) drawLive(0);
     else if (clearOverlay) { clearOverlay = false; octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height); ov.style.display = 'none'; }
@@ -473,7 +474,7 @@ export function createInk(host: InkHost, state: NoteState) {
   // Dims what lies outside the followed screen's view.
   function letterbox(v: { x0: number; y0: number; w: number; h: number }) {
     const x = (v.x0 * s + ox) * dpr, y = (v.y0 * s + oy) * dpr, w = v.w * s * dpr, h = v.h * s * dpr;
-    ctx.fillStyle = 'rgba(40,44,52,0.55)';
+    ctx.fillStyle = pal.dim;
     ctx.fillRect(0, 0, c.width, Math.max(0, y));
     ctx.fillRect(0, y + h, c.width, c.height - y - h);
     ctx.fillRect(0, y, Math.max(0, x), h);
@@ -483,16 +484,17 @@ export function createInk(host: InkHost, state: NoteState) {
   // ---------- pen ----------
   let penId: number | null = null, penUpAt = 0;
   let cur: number[] | null = null, curId: string | null = null, curInk: Omit<Line, 'p'> = { tool: 'pen', color: '#111111', w: PEN_WIDTH };
+  let curShow = '';   // the colour the live stroke shows (the stored one, mapped for a dark page once at its start)
   let curLen = 0;   // length of the live stroke so far: the dash phase of its next segments
   let endX = 0, endY = 0;   // screen point of the pen now (where a stroke ends)
   let erasing: number[] | null = null, erased: string[] = [], eraserTool = false;
   /** The pen's side button started this touch with an action: the pen does nothing until it lifts. */
   let barrel = false;
   function viewTransform(g: CanvasRenderingContext2D) { g.setTransform(s * dpr, 0, 0, s * dpr, ox * dpr, oy * dpr); }
-  /** Draws the points of r from point index `from`; `phase` is the dash phase there (the length before it). */
-  function drawPts(g: CanvasRenderingContext2D, r: Line, from: number, phase = 0) {
+  /** Draws the points of r from point index `from`; `phase` is the dash phase there (the length before it); `color` is the one shown. */
+  function drawPts(g: CanvasRenderingContext2D, r: Line, from: number, phase = 0, color = r.color) {
     const p = r.p;
-    viewTransform(g); styleInk(g, r.tool, r.color, r.w, r.dash, phase, r.gap);
+    viewTransform(g); styleInk(g, r.tool, color, r.w, r.dash, phase, r.gap);
     if (r.dash && p.length - from > 2) { g.setLineDash([]); strokeDashed(g, p, from, phase, dashPattern(r.dash, r.w, r.gap)); return; }
     g.beginPath();
     g.moveTo(p[from], p[from + 1]);
@@ -530,10 +532,10 @@ export function createInk(host: InkHost, state: NoteState) {
   // Only the new segments are drawn; a dashed stroke keeps its dash phase from the length so far.
   function drawLive(from: number) {
     const r = { p: cur!, ...curInk }, phase = from === 0 ? 0 : curLen;
-    if (curInk.tool === 'pen') drawPts(ctx, r, from, phase);
+    if (curInk.tool === 'pen') drawPts(ctx, r, from, phase, curShow);
     else {
       if (from === 0) { ov.style.display = ''; octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height); }
-      drawPts(octx, r, from, phase); octx.globalAlpha = 1;
+      drawPts(octx, r, from, phase, curShow); octx.globalAlpha = 1;
     }
     curLen = phase + polyLen(cur!, from);
   }
@@ -560,7 +562,7 @@ export function createInk(host: InkHost, state: NoteState) {
     if (!curId) { penId = null; return; }
     const ink = { tool: tool.ink, color: tool.color, w: tool.w, ...(tool.dash && { dash: tool.dash, ...(tool.gap !== undefined && { gap: tool.gap }) }) };
     if (tool.kind === 'pen' || tool.kind === 'hl') {
-      curInk = ink;
+      curInk = ink; curShow = shown(ink.color);
       cur = q;
       host.live({ t: 'b', id: curId, p: roundPts(cur), ...curInk });
       drawLive(0);
@@ -660,7 +662,7 @@ export function createInk(host: InkHost, state: NoteState) {
     if (!pick?.a) return;
     const [a, b] = [pick.a, pick.b!];
     viewTransform(ctx);
-    ctx.globalAlpha = 1; ctx.lineWidth = 2 / s; ctx.strokeStyle = SEL_COLOR; ctx.setLineDash([6 / s, 4 / s]);
+    ctx.globalAlpha = 1; ctx.lineWidth = 2 / s; ctx.strokeStyle = pal.sel; ctx.setLineDash([6 / s, 4 / s]);
     ctx.strokeRect(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
     ctx.setLineDash([]);
   }
@@ -865,7 +867,7 @@ export function createInk(host: InkHost, state: NoteState) {
   function drawSelection() {
     if (lasso && lasso.length >= 4) {
       viewTransform(ctx);
-      ctx.globalAlpha = 1; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = SEL_COLOR; ctx.setLineDash([6 / s, 4 / s]);
+      ctx.globalAlpha = 1; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = pal.sel; ctx.setLineDash([6 / s, 4 / s]);
       ctx.beginPath(); ctx.moveTo(lasso[0], lasso[1]);
       for (let i = 2; i < lasso.length; i += 2) ctx.lineTo(lasso[i], lasso[i + 1]);
       ctx.stroke(); ctx.setLineDash([]);
@@ -887,7 +889,7 @@ export function createInk(host: InkHost, state: NoteState) {
     if (!b) return;
     const m = 6 / s;
     viewTransform(ctx);
-    ctx.globalAlpha = 1; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = SEL_COLOR; ctx.setLineDash([5 / s, 4 / s]);
+    ctx.globalAlpha = 1; ctx.lineWidth = 1.5 / s; ctx.strokeStyle = pal.sel; ctx.setLineDash([5 / s, 4 / s]);
     ctx.strokeRect(b.x0 - m, b.y0 - m, b.x1 - b.x0 + 2 * m, b.y1 - b.y0 + 2 * m);
     ctx.setLineDash([]);
     if (drag || grab) return;
@@ -1178,7 +1180,7 @@ export function createInk(host: InkHost, state: NoteState) {
         if (state.has(m.id)) break;
         // a shape being dragged sends all its points again each time
         const again = remote.has(m.id);
-        const r: Remote = { p: m.p, tool: m.tool === 'hl' ? 'hl' : 'pen', color: m.color ?? '#111111', w: m.w ?? PEN_WIDTH,
+        const r: Remote = { p: m.p, tool: m.tool === 'hl' ? 'hl' : 'pen', color: shown(m.color ?? '#111111'), w: m.w ?? PEN_WIDTH,
           ...(m.dash && { dash: m.dash, gap: cleanGap(m.gap) }), ended: 0, len: 0 };
         r.len = polyLen(r.p, 0);
         remote.set(m.id, r);
