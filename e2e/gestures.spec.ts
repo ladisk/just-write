@@ -162,6 +162,18 @@ test('reassigning the two-finger tap; swipes only with up/down on; a slanted scr
   expect(errors).toEqual([]);
 });
 
+test('no browser menu on the page (a two-finger tap or a long press opens it on touch screens)', async ({ browser }) => {
+  const { ctx, page: p } = await device(browser, 'phone', PHONE, { touch: true });
+  await newNote(p);
+  const prevented = await p.evaluate(() => {
+    const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 150, clientY: 500 });
+    document.querySelector('canvas.ink')!.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+  expect(prevented).toBe(true);
+  await ctx.close();
+});
+
 test('one-shot shape returns to the pen; the eraser stays by default', async ({ browser }) => {
   const { ctx, page: p } = await device(browser, 'ipad');
   const m = await settings(p);
