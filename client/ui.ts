@@ -55,6 +55,9 @@ export function alertBox(text: string): Promise<void> {
 let closedBy: { anchor: Element; t: number } | null = null;
 /** True if the last menu was closed just now by a tap on `anchor` (so that tap does not open it again). */
 export function menuClosedBy(anchor: Element) { return !!closedBy && closedBy.anchor === anchor && performance.now() - closedBy.t < 800; }
+let closedAt = -Infinity;
+/** True if a tap just closed a menu (that tap does nothing else on buttons that check this). */
+export const menuJustClosed = () => performance.now() - closedAt < 800;
 
 /**
  * A small menu under a button; closes on the next tap outside. Items are buttons, so a Pencil tap
@@ -71,6 +74,7 @@ export function popMenu(anchor: Element, items: (HTMLElement | null)[], opts: { 
     if (!m.isConnected) { document.removeEventListener('pointerdown', off, true); return; }
     if (m.contains(e.target as Node)) return;
     closedBy = anchor.contains(e.target as Node) ? { anchor, t: performance.now() } : null;
+    closedAt = performance.now();
     close();
   };
   // a button closes the menu; a switch (role="switch") keeps it open
@@ -109,8 +113,10 @@ export function confirmBox(text: string, yes: string): Promise<boolean> {
     h('button', { class: 'danger', onclick: () => close(true) }, yes))]).then(v => v === true);
 }
 
+/** The status dot, in a button: a tap opens the note another screen of this user has open, and follows it (main.ts). */
 export function statusDot() {
-  return h('span', { class: 'dot offline', title: 'offline', 'data-testid': 'status' });
+  return h('button', { class: 'dotbtn', 'data-testid': 'follow-other', 'aria-label': 'Follow another screen', title: 'Follow another screen' },
+    h('span', { class: 'dot offline', title: 'offline', 'data-testid': 'status' }));
 }
 export function setDot(el: Element | null, s: string) {
   if (!el) return;

@@ -6,7 +6,7 @@ import { applyLook } from './look.ts';
 import { renderList } from './list.ts';
 import { getNote } from './db.ts';
 import { getKey, setKey, setReadOnly, Sync, type Status } from './sync.ts';
-import { h, setDot } from './ui.ts';
+import { alertBox, h, menuJustClosed, setDot } from './ui.ts';
 import { initUpdates } from './update.ts';
 import type { NoteMeta } from '../shared/ops.ts';
 
@@ -44,7 +44,7 @@ if (pairCode) history.replaceState(null, '', location.pathname + location.search
 initUpdates();
 
 type View = { ops?: (note: string, ops: any[]) => void; live?: (note: string, m: any) => void;
-  status?: (s: Status) => void; meta?: (m: NoteMeta) => void; refresh?: () => void; gone?: (ids: string[]) => void; destroy?: () => void };
+  status?: (s: Status) => void; meta?: (m: NoteMeta) => void; refresh?: () => void; gone?: (ids: string[]) => void; follow?: () => void; destroy?: () => void };
 let view: View = {};
 let renderSeq = 0;
 
@@ -100,6 +100,17 @@ function start() {
       requestAnimationFrame(prefetchNote);   // after the first paint of the list
     }
   }
+  // The status dot: opens the note another screen of this user has open (the one moved last) and
+  // follows it; in that note already, Follow goes on.
+  document.addEventListener('click', async e => {
+    if (!(e.target as Element).closest?.('.dotbtn') || menuJustClosed()) return;   // a tap that closes a menu only closes it
+    const r = await sync.ask({ t: 'where' }, 'where');
+    if (!r) return alertBox('Following another screen works only while connected.');
+    if (!r.note) return alertBox('No other screen has a note open.');
+    localStorage.setItem('jw-follow', 'on');
+    if (r.note === openId) view.follow?.();
+    else location.hash = 'n=' + r.note;
+  });
   addEventListener('hashchange', route);
   route();
   sync.connect();

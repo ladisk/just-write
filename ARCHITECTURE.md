@@ -288,8 +288,15 @@ note. They go away when the screen turns Follow off, takes the lead by moving it
 follows another device; they are never stored. Collapsed pins are not shown. `pins.ts` loads on a
 follower only when the first `n` message with a pin arrives.
 
+A tap on the status dot (list or note) sends `{t: "where"}`; the server answers `{t: "where", note,
+device}`: the note open on another device of the same user, the one whose `v` came last (it keeps,
+per user, each device's note of its last `v`), else any other device's open note, else `note: null`.
+The screen then opens that note with Follow on, or, already in it, turns Follow on and sends `open`
+again, so the server sends the cached views at once. A tap that only closes a menu does nothing more.
+
 The notes list keeps its sort per device in localStorage `jw-sort` (`edit-desc`, `edit-asc`,
-`name-asc`, `name-desc`). Search compares titles folded to plain lower-case letters (`fold` in
+`name-asc`, `name-desc`). Search finds folders by their name and notes by their title (every word, in any
+order, may also match the folder path; at least one in the name), folded to plain lower-case letters (`fold` in
 `shared/ops.ts`: no accents, đ = d, ß = ss), so "Analiticna" finds "Analitična". The whiteboard
 is the note with id `whiteboard` (infinite canvas); the list does not show it.
 

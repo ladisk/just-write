@@ -44,6 +44,8 @@ header.bar { border-bottom-color: transparent; box-shadow: 0 1px 0 #0000000f, 0 
 .ico { display: inline-flex; }
 
 .dot { width: 12px; height: 12px; border-radius: 50%; margin: 0 8px; flex: none; }
+/* the status dot is a button (tap: follow another screen) with a finger-sized target */
+.bar .dotbtn { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 28px; height: 44px; padding: 0; border: 0; background: none; }
 .dot.synced { background: var(--ok); }
 .dot.pending { background: #f59e0b; }
 .dot.offline { background: #9ca3af; }

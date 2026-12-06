@@ -27,6 +27,8 @@ export class Hub {
    * user that joins follows at once. Dropped when that device leaves the note.
    */
   private lastView = new Map<string, Map<string, string>>();
+  /** Per user: each device's note where its view moved, the latest last (for "where", the tap on the status dot). */
+  private moved = new Map<string, Map<string, string>>();
   /** Last pins message per user and note and device (as relayed), for a screen that joins. */
   private lastPins = new Map<string, Map<string, string>>();
   /** When each device was last connected (ms); kept in data/seen.json. */
@@ -266,6 +268,13 @@ export class Hub {
       case 'close':
         this.leave(c);
         return;
+      case 'where': {
+        // the note open on another device of this user: the one whose view moved last there, else any
+        const open = [...this.clients].filter(o => o.device && o.device !== device && o.user === user && o.note);
+        const last = [...this.moved.get(user) ?? []].reverse().find(([d, n]) => open.some(o => o.device === d && o.note === n));
+        const o = last ? { device: last[0], note: last[1] } : open[0];
+        return this.send(c, { t: 'where', note: o?.note ?? null, device: o?.device ?? null });
+      }
       case 'ops': {
         if (typeof m.note !== 'string' || !NAME_RE.test(m.note) || !Array.isArray(m.ops)) return;
         const ok: Op[] = [];
@@ -297,6 +306,9 @@ export class Hub {
         if (m.m.t === 'v' || m.m.t === 'n') {
           const out = JSON.stringify({ ...m, m: { ...m.m, d: device } }), k = this.key(c, m.note);
           if (m.m.t === 'v') {
+            const mv = this.moved.get(user) ?? new Map<string, string>();
+            mv.delete(device); mv.set(device, m.note);
+            this.moved.set(user, mv);
             const by = this.lastView.get(k) ?? new Map<string, string>();
             by.delete(device); by.set(device, out);   // the latest last
             this.lastView.set(k, by);

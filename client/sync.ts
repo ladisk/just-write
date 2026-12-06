@@ -255,6 +255,10 @@ export class Sync {
       this.waits.set(t, end);
     });
   }
+  /** Asks for the open note again: the server sends the latest views of the other screens in it. */
+  reopen() {
+    if (this.openNote && this.authed) this.send({ t: 'open', note: this.openNote.note, have: this.openNote.have() });
+  }
   close() {
     if (this.openNote && this.authed) this.send({ t: 'close' });
     this.openNote = null;

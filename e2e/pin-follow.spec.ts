@@ -143,3 +143,48 @@ test('a follower that joins gets the presenter\'s view and pins at once', async 
   expect(Math.abs(docY * b.s + b.oy - (lt + (lh - h) / 2))).toBeLessThan(3);
   expect(b.s).toBeCloseTo(a.s * Math.min(1100 / 1366, lh / (1024 - topA)), 2);
 });
+
+test('a tap on the status dot opens the note another screen has open and follows it', async ({ browser }) => {
+  const mk = async (name: string, viewport: { width: number; height: number }, follow: 'on' | 'off') => {
+    const ctx = await browser.newContext({ viewport });
+    await ctx.addInitScript(f => { if (!localStorage.getItem('jw-follow')) localStorage.setItem('jw-follow', f); }, follow);
+    const page = await ctx.newPage();
+    await page.goto(links[name]);
+    await expect(page.getByTestId('status')).toHaveClass(/synced/);
+    return page;
+  };
+  const A = await mk('ipad', { width: 1366, height: 1024 }, 'off');
+  const B = await mk('laptop', { width: 1100, height: 700 }, 'off');
+  await A.getByRole('button', { name: '+ New note' }).click();
+  await expect(A).toHaveURL(/#n=/);
+  await expect.poll(() => jw(A, 'window.__jw.ink().pages')).toBeGreaterThan(0);
+  await A.mouse.move(600, 600);
+  for (let i = 0; i < 6; i++) await A.mouse.wheel(0, 150);   // the iPad's view moves down the page
+  const top = (p: Page) => p.evaluate('(() => { const i = window.__jw.ink(); return (window.__jw.topInset() - i.oy) / i.s; })()') as Promise<number>;
+  await expect.poll(() => top(A)).toBeGreaterThan(300);
+  const aTop = await top(A), aMid = aTop + (1024 - await jw(A, 'window.__jw.topInset()')) / 2 / (await jw(A, 'window.__jw.ink()')).s;
+
+  // the laptop, in the list with Follow off: the dot opens the note and follows the iPad's view
+  await B.getByTestId('follow-other').click();
+  await expect.poll(() => new URL(B.url()).hash).toBe(new URL(A.url()).hash);
+  await expect(B.getByTestId('follow')).toHaveAttribute('aria-pressed', 'true');
+  const bMid = async () => { const i = await jw(B, 'window.__jw.ink()'), t = await jw(B, 'window.__jw.topInset()'); return (t - i.oy) / i.s + (700 - t) / 2 / i.s; };
+  await expect.poll(async () => Math.abs(await bMid() - aMid)).toBeLessThan(5);   // the same middle of the view
+
+  // in that note, Follow off: the dot turns it on and jumps to the iPad's view at once
+  await B.getByTestId('follow').click();
+  await expect(B.getByTestId('follow')).toHaveAttribute('aria-pressed', 'false');
+  await B.mouse.move(500, 400);
+  for (let i = 0; i < 4; i++) await B.mouse.wheel(0, 200);
+  await expect.poll(async () => Math.abs(await bMid() - aMid)).toBeGreaterThan(50);
+  await B.getByTestId('follow-other').click();
+  await expect(B.getByTestId('follow')).toHaveAttribute('aria-pressed', 'true');
+  expect(new URL(B.url()).hash).toBe(new URL(A.url()).hash);   // not another note open elsewhere
+  await expect.poll(async () => Math.abs(await bMid() - aMid)).toBeLessThan(5);
+  // no other screen in a note any more (the first test's screens closed too)
+  for (const c of browser.contexts()) if (c !== B.context()) await c.close();
+  await B.getByTestId('follow-other').click();
+  await expect(B.getByText('No other screen has a note open.')).toBeVisible();
+  await B.getByRole('button', { name: 'OK', exact: true }).click();
+  await B.context().close();
+});
