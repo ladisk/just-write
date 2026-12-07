@@ -4,7 +4,7 @@
 //   npm run -s build
 //   SHOTS=1 npx playwright test e2e/screenshots.spec.ts
 //
-// Writes docs/screens/*.png (device scale 2, then shrunk with ImageMagick).
+// Writes docs/screens/*.png (device scale 2, then shrunk and joined with ImageMagick).
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, statSync } from 'node:fs';
@@ -132,19 +132,18 @@ const plotPng = (p: Page) => p.evaluate(() => {
   return c.toDataURL('image/png').split(',')[1];
 });
 
-async function shoot(p: Page, name: string) {
+/** Takes the screenshot, shrinks it to `width` px and, with `to`, writes it as a 128-colour PNG8 into docs/screens. */
+async function shoot(p: Page, name: string, width: number, to = `${OUT}/${name}.png`) {
   const raw = `${RAW}/${name}.png`;
   await p.screenshot({ path: raw });
-  // shrink: 1600 px wide (1000 for the phone), 128 colours; plain PNG
-  const w = p.viewportSize()!.width < 500 ? 824 : 1600;
-  execFileSync('magick', [raw, '-resize', `${w}x`, '-colors', '128', '-strip', `PNG8:${OUT}/${name}.png`]);
-  console.log(name, statSync(`${OUT}/${name}.png`).size);
+  execFileSync('magick', [raw, '-resize', `${width}x`, '-colors', '128', '-strip', `PNG8:${to}`]);
+  console.log(name, statSync(to).size);
 }
 
 test('make the README screenshots', async ({ browser }) => {
   test.setTimeout(300_000);
   // ---- 1. draw the note on a wide screen ----
-  const D = await device(browser, { width: 1366, height: 1024 }, { 'jw-palette': JSON.stringify(SIDE) });
+  const D = await device(browser, { width: 1366, height: 1024 }, { 'jw-palette': JSON.stringify(SIDE), 'jw-colours': 'warm', 'jw-bar': 'float' });
   const p = D.page;
   await openNote(p);
   const cdp = await D.ctx.newCDPSession(p);
@@ -230,30 +229,28 @@ test('make the README screenshots', async ({ browser }) => {
   await p.mouse.move(px - pb.width / 2 - 10, py + pb.height / 2, { steps: 8 }); await p.mouse.up();
   await p.mouse.move(700, 1010);   // park the pointer away from buttons (no hover labels)
   await p.waitForTimeout(1200);
-  await shoot(p, 'note-ipad-landscape');
+  await shoot(p, 'note-light', 700, `${RAW}/half-light.png`);
+  // the same note in Dark (the look is a device setting; the reload applies it)
+  await p.evaluate(() => localStorage.setItem('jw-colours', 'dark'));
+  await p.reload();
+  await expect.poll(() => jw(p, 'window.__jw.ink().pages')).toBeGreaterThan(0);
+  await expect(p.getByTestId('pin')).toHaveCount(1);
+  await p.mouse.move(700, 1010);
+  await p.waitForTimeout(1200);
+  await shoot(p, 'note-dark', 700, `${RAW}/half-dark.png`);
   await D.ctx.close();
+  // side by side, a small white gap between
+  execFileSync('magick', [`${RAW}/half-light.png`, '-background', 'white', '-gravity', 'east', '-splice', '20x0', `${RAW}/half-dark.png`, '+append', '+dither', '-colors', '256', '-strip', `PNG8:${OUT}/note-light-dark.png`]);
+  console.log('note-light-dark', statSync(`${OUT}/note-light-dark.png`).size);
 
-  // ---- b. iPad portrait with the More menu ----
-  const B = await device(browser, { width: 820, height: 1180 }, {}, true);
-  await openNote(B.page);
-  await B.page.waitForTimeout(1200);
-  await B.page.getByRole('button', { name: 'More' }).click();
-  await B.page.waitForTimeout(800);
-  await shoot(B.page, 'more-menu-ipad-portrait');
-  await B.ctx.close();
-
-  // ---- c. notes list ----
-  const L = await device(browser, { width: 1366, height: 1024 }, {}, true);
+  // ---- notes list with the Settings panel open ----
+  const L = await device(browser, { width: 1366, height: 1024 }, { 'jw-colours': 'warm', 'jw-bar': 'float' }, true);
   await L.page.goto(BASE);
   await expect(L.page.locator('li.folder').first()).toBeVisible();
+  await L.page.getByRole('button', { name: 'Settings' }).click();
+  await expect(L.page.getByTestId('settings-panel')).toBeVisible();
+  await L.page.mouse.move(700, 1010);
   await L.page.waitForTimeout(800);
-  await shoot(L.page, 'notes-list');
+  await shoot(L.page, 'settings', 1000);
   await L.ctx.close();
-
-  // ---- d. phone ----
-  const P = await device(browser, { width: 412, height: 915 }, {}, true);
-  await openNote(P.page);
-  await P.page.waitForTimeout(1500);
-  await shoot(P.page, 'note-phone');
-  await P.ctx.close();
 });
