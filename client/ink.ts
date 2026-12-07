@@ -1044,6 +1044,8 @@ export function createInk(host: InkHost, state: NoteState) {
   // ---------- events ----------
   const on = <K extends keyof HTMLElementEventMap>(t: K, fn: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) =>
     c.addEventListener(t, fn as EventListener, o);
+  // no browser menu on the page: a two-finger tap (undo) or a long press opens it on touch screens
+  on('contextmenu', e => e.preventDefault());
   on('pointerdown', e => {
     if (isPen(e)) {
       if (fingerPen) cancelFinger();
