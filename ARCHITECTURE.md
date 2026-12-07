@@ -320,6 +320,11 @@ reply, then sends `close`, so the export has the latest ops without opening the 
 Pen presets are kept per device, not synced: localStorage `jw-pens` holds
 `[{id, tool: "pen"|"hl", color, w, dash?, gap?}, ...]`, `jw-pen` the id of the active one and
 `jw-recent-colors` up to 8 recently used colours.
+The view each note was left at is per device too: localStorage `jw-views` holds `{<note>: {x0, y0, z}}`
+(the doc point at the top left under the toolbar and the zoom as a share of the fit-width zoom, so it suits a
+rotated or resized screen), written half a second after the view stops and when the note closes, the latest 300
+notes. A note opens there; without an entry at the top (fit width or not, as Settings > Defaults says). A followed
+screen's view that arrives on open still moves it.
 Pinned areas are per device too, never synced (the `n` live message above only shows them to a follower): localStorage `jw-pins` holds
 `{<note>: [{id, x0, y0, x1, y1, pg?, dy?, wx, wy, ww, collapsed?}, ...]}` (the area in doc
 coordinates; on A4 notes also its page and offset from the page top, so it follows the page; the
