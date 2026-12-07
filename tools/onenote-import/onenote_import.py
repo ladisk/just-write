@@ -1,14 +1,20 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pymupdf"]
+# dependencies = ["pymupdf", "numpy"]
 # ///
 """Turn a OneNote page, printed to PDF, into a just-write note with real strokes.
 
-OneNote (web or desktop, printed from the browser) keeps the ink in the PDF as
-stroked polylines. We read them with PyMuPDF, join the printed sheets (which
-overlap, so strokes on both sheets are dropped once), split the result into A4
-pages at the biggest gaps between blocks of writing, and write the note in the
-server's storage format: <out>/<note id>/note.json and ops/onenote.jsonl.
+Two kinds of PDF:
+- printed from OneNote in the browser: the ink is stroked polylines, and the
+  printed sheets overlap (strokes on both sheets are dropped once);
+- exported from OneNote desktop (File > Export): pressure strokes are filled
+  outlines; we take the line through the middle of each outline as the stroke,
+  with the outline's typical width. The page background (ruled or grid lines in
+  a light colour) is left out.
+We join the sheets, scale the writing to the A4 width if it is small, split the
+result into A4 pages at the biggest gaps between blocks of writing, and write
+the note in the server's storage format: <out>/<note id>/note.json and
+ops/onenote.jsonl.
 
 Usage
 -----
@@ -27,6 +33,7 @@ import secrets
 import sys
 from pathlib import Path
 
+import numpy as np
 import pymupdf
 
 # just-write page layout in pt (shared/ops.ts)
@@ -42,11 +49,70 @@ def page_top(i):
     return GAP + i * (PAGE_H + GAP)
 
 
+def is_background(color):
+    """Ruled and grid lines of the page and the white page itself: light colours."""
+    return color is None or min(color) > 0.7
+
+
+def flatten(items):
+    """Points of a path; Bezier curves sampled at 8 points."""
+    pts = []
+    for it in items:
+        if it[0] == 'l':
+            a, b = it[1], it[2]
+            if not pts:
+                pts.append((a.x, a.y))
+            pts.append((b.x, b.y))
+        elif it[0] == 'c':
+            p0, p1, p2, p3 = it[1:5]
+            if not pts:
+                pts.append((p0.x, p0.y))
+            for t in np.linspace(0, 1, 9)[1:]:
+                u = 1 - t
+                pts.append((u ** 3 * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t ** 3 * p3.x,
+                            u ** 3 * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t ** 3 * p3.y))
+    return np.array(pts)
+
+
+def centerline(items):
+    """Center line and width of a filled stroke outline. The outline goes out along one side of the
+    stroke and back along the other; we split it into two halves of equal length where they lie
+    closest together and average them."""
+    P = flatten(items)
+    if len(P) < 3:
+        return None
+    seg = np.hypot(*np.diff(np.vstack([P, P[:1]]), axis=0).T)
+    per = seg.sum()
+    if per < 1e-6:
+        return None
+    K = int(np.clip(per / 0.5, 8, 400)) // 2
+    d = np.r_[0, np.cumsum(seg)]
+    Pc = np.vstack([P, P[:1]])
+    t = np.linspace(0, per, 2 * K, endpoint=False)
+    Q = np.c_[np.interp(t, d, Pc[:, 0]), np.interp(t, d, Pc[:, 1])]
+    idx = np.arange(K)
+    best = None
+    for s in range(0, 2 * K, max(1, K // 60)):
+        A, B = Q[(s + idx) % (2 * K)], Q[(s + 2 * K - 1 - idx) % (2 * K)]
+        dist = np.hypot(*(A - B).T)
+        if best is None or dist.mean() < best[0]:
+            best = (dist.mean(), A, B, dist)
+    _, A, B, dist = best
+    mid = dist[len(dist) // 6: len(dist) - len(dist) // 6] if len(dist) > 6 else dist
+    return [tuple(c) for c in (A + B) / 2], max(float(np.median(mid)), 0.2)
+
+
 def raw_strokes(page):
-    """Stroked polylines of one sheet: (colour, width, [(x, y), ...]), split where a path jumps."""
+    """Ink of one sheet: (colour, width, [(x, y), ...]). Stroked paths are split where they jump;
+    filled outlines become their center line."""
     out = []
     for d in page.get_drawings():
-        if d['type'] != 's':
+        if d['type'] == 'f' and not is_background(d.get('fill')) and d['rect'].width < page.rect.width * 0.9:
+            r = centerline(d['items'])
+            if r:
+                out.append((d['fill'], r[1], r[0]))
+            continue
+        if d['type'] != 's' or is_background(d.get('color')):
             continue
         cur = []
         for it in d['items']:
@@ -108,33 +174,54 @@ def heading(doc):
         for l in b.get('lines', []):
             s = ''.join(x['text'] for x in l['spans']).strip()
             if s and 30 < l['bbox'][1] < 100:
-                lines.append((l['bbox'][1], s))
+                lines.append((round(l['bbox'][1]), l['bbox'][0], s))
     lines.sort()
-    title = lines[0][1] if lines else 'OneNote'
+    title = lines[0][2] if lines else 'OneNote'
     date = None
-    for _, s in lines[1:]:
-        m = re.search(r'(\d{1,2})\. (\w+) (\d{4})\s+(\d{1,2}):(\d{2})', s)
-        if m and m.group(2) in MONTHS:
-            date = datetime.datetime(int(m.group(3)), MONTHS[m.group(2)], int(m.group(1)), int(m.group(4)), int(m.group(5)))
-            break
+    rest = ' '.join(s for _, _, s in lines[1:4])
+    m = re.search(r'(\d{1,2})\.? (\w+),? (\d{4})\s+(\d{1,2}):(\d{2})', rest)
+    if m and m.group(2) in MONTHS:
+        date = datetime.datetime(int(m.group(3)), MONTHS[m.group(2)], int(m.group(1)), int(m.group(4)), int(m.group(5)))
     return title, date
 
 
 def collect(doc):
-    """All strokes in one coordinate system, sheets joined, strokes printed twice dropped once."""
+    """All strokes in one coordinate system, sheets joined. Printed sheets overlap by a fixed step
+    (strokes printed twice are dropped once); exported sheets do not, and are stacked by their ink."""
     sheets = [raw_strokes(p) for p in doc]
-    off = sheet_offset(sheets) or doc[0].rect.height
-    seen, out, dup = set(), [], 0
+    off = sheet_offset(sheets)
+    seen, out, dup, y = set(), [], 0, 0.0
     for k, sheet in enumerate(sheets):
+        if not sheet:
+            continue
+        if off is None:   # exported: this sheet's ink follows the ink above with a small gap
+            y0 = min(p[1] for _, _, pts in sheet for p in pts)
+            shift = (y + 12 if out else 0) - y0
+        else:
+            shift = k * off
         for color, w, pts in sheet:
-            pts = [(x, y + k * off) for x, y in pts]
-            key = (tuple(round(c, 2) for c in color), len(pts), tuple((round(x), round(y)) for x, y in pts[:4]))
+            pts = [(x, yy + shift) for x, yy in pts]
+            key = (tuple(round(c, 2) for c in color), len(pts), tuple((round(x), round(yy)) for x, yy in pts[:4]))
             if key in seen:
                 dup += 1
                 continue
             seen.add(key)
             out.append({'color': '#%02x%02x%02x' % tuple(round(c * 255) for c in color), 'w': w, 'pts': simplify(pts)})
+        y = max(p[1] for s in out for p in s['pts'])
     return out, off, dup
+
+
+def fit_width(strokes, page_w=595, margin=40, max_scale=2.0):
+    """Scales small writing (an export shrunk to fit the sheet) up to the A4 width, at most `max_scale`."""
+    xs = [x for s in strokes for x, _ in s['pts']]
+    x0, x1 = min(xs), max(xs)
+    k = min(max_scale, (page_w - 2 * margin) / max(x1 - x0, 1))
+    if k <= 1.05:
+        return 1.0
+    for s in strokes:
+        s['pts'] = [(margin + (x - x0) * k, y * k) for x, y in s['pts']]
+        s['w'] *= k
+    return k
 
 
 def paginate(strokes):
@@ -180,6 +267,7 @@ def main():
     ap.add_argument('--date', help='YYYY-MM-DD HH:MM')
     ap.add_argument('--width', type=float, default=0.75, help='factor on pen widths (not highlighter), default 0.75')
     ap.add_argument('--out', type=Path, default=Path('onenote-out'))
+    ap.add_argument('--no-fit', dest='fit', action='store_false', help='keep the size of small writing (desktop exports)')
     a = ap.parse_args()
 
     doc = pymupdf.open(a.pdf)
@@ -187,6 +275,7 @@ def main():
     title = a.title or title
     date = datetime.datetime.strptime(a.date, '%Y-%m-%d %H:%M') if a.date else date or datetime.datetime.now()
     strokes, off, dup = collect(doc)
+    scale = fit_width(strokes) if a.fit and off is None else 1.0
     pages = paginate(strokes)
 
     nid = 'onenote-' + secrets.token_hex(4)
@@ -202,7 +291,7 @@ def main():
                       'w': round(s['w'] * (1 if hl else a.width), 2),
                       'p': [round(v, 2) for xy in s['pts'] for v in xy]}
             f.write(json.dumps({'id': f'onenote:{i}', 't': 'add', 'stroke': stroke}, separators=(',', ':')) + '\n')
-    print(f'{nid}: "{title}" {date:%Y-%m-%d %H:%M}, {len(strokes)} strokes ({dup} printed twice, sheet step {off} pt), '
+    print(f'{nid}: "{title}" {date:%Y-%m-%d %H:%M}, {len(strokes)} strokes ({dup} printed twice, sheet step {off} pt, scale {scale:.2f}), '
           f'{pages} A4 pages -> {d}', file=sys.stderr)
     print(nid)
 

@@ -5,8 +5,13 @@ you can erase, recolour and lasso them. The page is split into A4 pages at the
 biggest gaps between blocks of writing.
 
 What comes over: ink in its colours (one even width per stroke, no pressure),
-highlighter as highlighter strokes, the page title and date. Typed text and
-pictures on the page do not.
+highlighter as highlighter strokes, the page title and date. Typed text,
+pictures and the ruled or grid background of the page do not.
+
+Both kinds of PDF work: printed from the browser (the ink is lines; the
+printed sheets overlap and strokes on two sheets are kept once) and exported
+from OneNote desktop (pressure strokes are filled outlines; we use the line
+through the middle of each outline, with its typical width).
 
 ## 1. Export
 
@@ -20,7 +25,9 @@ uv run tools/onenote-import/onenote_import.py ~/Downloads/PAGE.pdf --folder "VD/
 ```
 
 Options: `--title`, `--date "YYYY-MM-DD HH:MM"`, `--width 0.75` (factor on pen
-widths), `--out onenote-out`. It prints the new note id; the note is in
+widths; use `--width 1` for desktop exports, their lines are thin already),
+`--no-fit` (keep the size of small writing in a desktop export),
+`--out onenote-out`. It prints the new note id; the note is in
 `onenote-out/<id>/`. Check it with the app's validation:
 
 ```bash
