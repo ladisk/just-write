@@ -196,6 +196,7 @@ test('follower: the dimmed area outside the followed view can be switched off', 
   const dimmed = await px();
   await B.page.getByRole('button', { name: 'More' }).click();
   await B.page.getByTestId('settings-menu').click();
+  await B.page.getByTestId('follow-menu').click();
   const sw = B.page.getByRole('switch', { name: 'Dim outside the followed view' });
   await expect(sw).toHaveAttribute('aria-checked', 'true');   // on by default
   await B.page.screenshot({ path: `${SHOTS}/follower-dim-on.png` });
@@ -207,7 +208,7 @@ test('follower: the dimmed area outside the followed view can be switched off', 
   const oy = await jw(B.page, 'window.__jw.ink().oy');
   await A.page.mouse.wheel(0, 200);
   await expect.poll(() => jw(B.page, 'window.__jw.ink().oy')).not.toBe(oy);
-  await B.page.getByRole('switch', { name: 'Dim outside the followed view' }).click();   // the menu is still open
+  await B.page.getByRole('switch', { name: 'Dim outside the followed view' }).click();   // the panel is still open
   await expect.poll(px).toBeLessThan(dimmed + 10);
   await B.ctx.close();
   expect(errors).toEqual([]);
@@ -336,7 +337,7 @@ for (const [w, h] of [[412, 915], [820, 1180], [1366, 1024], [360, 740]])
       await p.getByTestId('status').click();
       await p.getByRole('button', { name: 'More' }).click();
       await p.getByTestId('settings-menu').click();
-      await expect(p.getByRole('switch', { name: 'Draw with finger' })).toBeVisible();
+      await expect(p.getByTestId('settings-panel').getByRole('switch', { name: 'Draw with finger' })).toBeVisible();
       await p.screenshot({ path: `${SHOTS}/more-settings-820x1180.png` });
       // pens edited here show in the toolbar at once
       const n0 = await p.getByTestId('pens').locator('.pen').count();
@@ -358,15 +359,15 @@ test('app version, check for update, reload; the new version chip waits for the 
   await expect(p.getByTestId('status')).toHaveClass(/synced/);
   await p.getByRole('button', { name: 'More' }).click();
   await p.getByTestId('settings-menu').click();
-  const check = p.locator('.menu .check-update');
-  await expect(p.locator('.menu').getByTestId('version')).toHaveText(/^Version /);
+  const check = p.locator('.spanel .check-update');
+  await expect(p.locator('.spanel').getByTestId('version')).toHaveText(/^Version /);
   await check.click();
   await expect(check).toHaveText('Up to date');
   // a new build on the server: the check finds it, it takes over, the button offers a reload
   appendFileSync(join(dir, 'dist', 'sw.js'), '\n// build 2\n');
   await check.click();
   await expect(check).toHaveText('Update ready: Reload', { timeout: 30_000 });
-  await expect(p.locator('.menu')).toBeVisible();        // the menu stayed open
+  await expect(p.locator('.spanel')).toBeVisible();        // the panel stayed open
   await expect(p.getByTestId('update-chip')).toBeVisible({ timeout: 5000 });
   await p.screenshot({ path: `${SHOTS}/update-ready.png` });
   // a stroke right before the reload is kept (ops are in IndexedDB first)

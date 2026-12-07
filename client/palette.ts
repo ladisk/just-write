@@ -152,7 +152,7 @@ export function initPalette(host: PaletteHost) {
 
   // a ring opened by a double tap closes on a tap or a stroke outside it
   const outside = (e: PointerEvent) => {
-    if (open && placed && !(e.target as Element).closest?.('.palette, .menu')) { open = false; build(); }
+    if (open && placed && !(e.target as Element).closest?.('.palette, .menu, .spanel')) { open = false; build(); }
   };
   document.addEventListener('pointerdown', outside, true);
   const onResize = loadPos;

@@ -339,7 +339,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       else ok = false;
     } else if (e.shiftKey || (e.repeat && !sel)) ok = false;
     else if ((k === 'delete' || k === 'backspace') && sel) deleteSelection();
-    else if (k === 'escape' && sel && !document.querySelector('.menu')) ink.select([]);
+    else if (k === 'escape' && sel && !document.querySelector('.menu, .spanel')) ink.select([]);
     else if (k === '0') ink.toggleFit();
     else if (/^[1-9]$/.test(k) && presets[+k - 1]) usePreset(presets[+k - 1]);
     else if (k === 'e') setTool('eraser');

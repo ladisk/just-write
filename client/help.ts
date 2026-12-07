@@ -1,4 +1,4 @@
-// The help page (More > Settings > Help in a note, Settings > Help in the list): every toolbar button with its name and what it does, and the
+// The help page (Settings > Help, in a note under More): every toolbar button with its name and what it does, and the
 // gestures, in plain words. A solid page over the note, loaded on first use.
 
 import { h, icon } from './ui.ts';
@@ -16,7 +16,7 @@ const TOOLS: [string, string, string][] = [
   ['undo', 'Undo', 'Takes back the last change.'],
   ['redo', 'Redo', 'Puts back what Undo took back.'],
   ['hand', 'Draw with finger', 'On phones: when pressed, one finger draws and two fingers move the page. On every screen it is also in More > Settings.'],
-  ['more', 'More', 'Add (paste, image, pin area, pages), View (fit width, reset, the locks of this note, follow), page style, PDF export, and Settings (finger, palette, dim, pens, defaults, gestures, tools, help, version).'],
+  ['more', 'More', 'Add (paste, image, pin area, pages), View (fit width, reset, the locks of this note, follow), page style, PDF export, and Settings (the panel: finger, pens, palette, gestures, defaults, look, tools, follow, help, version).'],
   ['palette', 'Floating palette', 'Your tools in a circle. A round button you can drag; tap it to open the circle. Double tap the page to bring it there. More > Settings > Palette chooses what is in it: pens, shapes, laser, undo, redo, image, pin, paste, follow, finger, add page and colour. Hold an item to see its name.'],
   ['palette', 'Side bar', 'Tools in a slim column on the screen edge away from your writing hand, for the thumb of the free hand: one tap picks. Side bar: More > Settings > Palette > Style. Left is for right-handed writers (Side: Left or Right). Drag the grip at the top to move it; the tab at the bottom hides it to a thin handle.'],
   ['math', 'Solve maths', 'On the selection bar. Reads the selected handwriting as maths, lets you check and fix it, solves it with an AI model and puts the result next to it. Check the results: they are worked out by the model, not computed. Each user sets their own API key in Settings > Maths solver; the service and models are set on the admin page.'],
@@ -24,7 +24,7 @@ const TOOLS: [string, string, string][] = [
 ];
 
 const LIST: [string, string, string][] = [
-  ['gear', 'Settings', 'On the list of notes. Settings of this device: pens, "Draw with finger", the floating palette, dimming, this help and the version with "Check for update". In a note the same menu is More > Settings. "Admin page" opens the page for devices, users and pairing codes in a new tab; only the owner sees it, and only when the server knows its address.'],
+  ['gear', 'Settings', 'On the list of notes. Opens the Settings panel on the right (the whole screen on a phone) with the settings of this device: "Draw with finger", then Pens, Palette, Gestures, Defaults for notes, Look, Tools and Follow (tap a row to go in, tap the name at the top left to go back), the maths solver, this help and the version with "Check for update". Done closes it; so does Esc. In a note the same panel is More > Settings. "Admin page" opens the page for devices, users and pairing codes in a new tab; only the owner sees it, and only when the server knows its address.'],
   ['more', 'Note actions', 'The \u22ef button on a note in the list: rename, move to a folder, delete, A4 pages or infinite canvas, background, and PDF export. Export first fetches the latest changes from the server.'],
   ['share', 'Share', 'Only with more than one user. "Share\u2026" in a note\'s \u22ef menu, or the Share button on a folder: pick a user and Read or Write. Notes shared with you are in "Shared with me"; a read-only note shows "Read only" and cannot be changed.'],
 ];

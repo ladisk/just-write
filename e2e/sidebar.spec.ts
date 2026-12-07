@@ -66,7 +66,7 @@ test('side bar: switched on in Settings, left edge, floating button gone, taps p
   await expect(p.getByTestId('sidebar')).toHaveCount(1);
   await expect(p.getByTestId('pal-side').getByRole('button', { name: 'Left' })).toHaveAttribute('aria-pressed', 'true');
   expect(JSON.parse(await p.evaluate(() => localStorage.getItem('jw-palette')!))).toMatchObject({ on: true, style: 'side', side: 'left' });
-  await p.getByTestId('status').click();   // closes the menu
+  await p.getByRole('button', { name: 'Done' }).click();   // closes the panel
 
   const sb = p.getByTestId('sidebar');
   const box = (await sb.boundingBox())!;

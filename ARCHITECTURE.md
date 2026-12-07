@@ -293,9 +293,13 @@ The notes list keeps its sort per device in localStorage `jw-sort` (`edit-desc`,
 `shared/ops.ts`: no accents, đ = d, ß = ss), so "Analiticna" finds "Analitična". The whiteboard
 is the note with id `whiteboard` (infinite canvas); the list does not show it.
 
-The notes list has a Settings menu (`list-settings.ts`) and a ⋯ menu on each note row
-(`list-note.ts`), both loaded on the first tap. The Settings menu is also the note's More > Settings: the note passes hooks
-so its toolbar, palette and dim follow (`device.ts`, `pens.ts`, `menus.ts`). Row changes use the note's own
+The notes list has a Settings panel (`list-settings.ts` with `settings-panel.css`) and a ⋯ menu on each note row
+(`list-note.ts`), both loaded on the first tap. The panel is fixed on the right (360 px; the whole screen under 600 px),
+with no backdrop or layer over the page: only its own area takes pointer input, its body scrolls. A stack of screens
+(root, then Pens, Palette, Gestures > one gesture, Defaults for notes, Look, Tools, Follow); the header has
+"‹ parent", the title and Done; Esc, Done and a route change (`hashchange`) close it, and only one is open. The panel is also
+the note's More > Settings: the note passes hooks so its toolbar, palette and dim follow (`device.ts`, `pens.ts`,
+`menus.ts`). The maths solver row still opens its dialog (`math-settings.ts`), Help closes the panel and opens the help page. Row changes use the note's own
 meta path (`note-meta.ts`: `meta` messages), so other devices see them live. "Export PDF" from
 the list calls `Sync.pull`: it sends `open` with the ops the device has, takes the server's `ops`
 reply, then sends `close`, so the export has the latest ops without opening the note

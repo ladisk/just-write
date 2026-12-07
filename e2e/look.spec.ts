@@ -35,9 +35,12 @@ async function open(browser: import('@playwright/test').Browser, width: number, 
   await expect(page.getByTestId('status')).toHaveClass(/synced/);
   return { ctx, page };
 }
+/** Opens Settings > Look (the panel stays open) and picks one choice of a row of choices. */
 const pick = async (p: Page, row: string, label: string) => {
-  await p.getByRole('button', { name: 'Settings' }).click();
-  await p.locator('.menu').last().getByTestId(row).getByRole('button', { name: label }).click();
+  const panel = p.getByTestId('settings-panel');
+  if (!await panel.count()) await p.getByRole('button', { name: 'Settings' }).click();
+  if (!await panel.getByTestId(row).count()) { await panel.getByTestId('look-menu').click(); }
+  await panel.getByTestId(row).getByRole('button', { name: label }).click();
 };
 const cls = (p: Page) => p.evaluate(() => document.body.className);
 
@@ -50,7 +53,7 @@ test('Settings > Look changes the body class at once and keeps it after a reload
   expect(await cls(p)).toContain('look-calm');
   expect(await cls(p)).not.toContain('look-warm');
   expect(await p.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe(warmDesk);
-  await p.locator('.menu').last().getByTestId('look-bar').getByRole('button', { name: 'Floating' }).click();
+  await p.getByTestId('settings-panel').getByTestId('look-bar').getByRole('button', { name: 'Floating' }).click();
   expect(await cls(p)).toContain('bar-float');
   await p.reload();
   await expect(p.getByTestId('status')).toHaveClass(/synced/);
@@ -58,7 +61,7 @@ test('Settings > Look changes the body class at once and keeps it after a reload
   expect(await cls(p)).toContain('bar-float');
   // back to the defaults
   await pick(p, 'look-colours', 'Warm paper');
-  await p.locator('.menu').last().getByTestId('look-bar').getByRole('button', { name: 'Full width' }).click();
+  await p.getByTestId('settings-panel').getByTestId('look-bar').getByRole('button', { name: 'Full width' }).click();
   expect(await cls(p)).toContain('look-warm');
   expect(await cls(p)).not.toContain('bar-float');
   await ctx.close();
@@ -105,7 +108,7 @@ test('Dark is kept after a reload, and Auto follows the device as it switches', 
   await expect.poll(() => cls(p)).toContain('look-dark');
   await p.emulateMedia({ colorScheme: 'light' });
   await expect.poll(() => cls(p)).toContain('look-warm');
-  await p.locator('.menu').last().getByTestId('look-colours').getByRole('button', { name: 'Warm paper' }).click();
+  await p.getByTestId('settings-panel').getByTestId('look-colours').getByRole('button', { name: 'Warm paper' }).click();
   await ctx.close();
 });
 
@@ -261,8 +264,9 @@ test('screenshots of Dark', async ({ browser }) => {
     await p.getByRole('button', { name: 'Settings' }).click();
     await p.waitForTimeout(200);
     await p.screenshot({ path: `${OUTD}/settings-${sz}-${col}.png` });
-    await p.locator('.menu').last().getByTestId('look-colours').scrollIntoViewIfNeeded();
+    await p.getByTestId('look-menu').click();
     await p.screenshot({ path: `${OUTD}/settings-look-${sz}-${col}.png` });
+    await p.getByRole('button', { name: /^Back to/ }).click();
     if (sz === 'ipad') {
       await p.getByTestId('help-menu').click();
       await p.waitForTimeout(200);

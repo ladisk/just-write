@@ -195,7 +195,7 @@ test('the "Draw with finger" switch in More > Settings', async ({ browser }) => 
   await expect(sw).toHaveAttribute('aria-checked', 'false');
   await sw.click();
   expect(await p.evaluate(() => localStorage.getItem('jw-finger'))).toBe('on');
-  await p.getByTestId('status').click();
+  await p.getByRole('button', { name: 'Done' }).click();
   const dot = (await p.getByTestId('status').boundingBox())!;
   await p.touchscreen.tap(dot.x + 4, dot.y + 4); await p.waitForTimeout(600);   // the first touch in a page is slow in Chromium
   const cdp = await ctx.newCDPSession(p);

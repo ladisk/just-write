@@ -6,7 +6,7 @@
 import { h } from './ui.ts';
 
 export const PRESS_MS = 500;
-const SEL = '.toolbar button, .menu .rb, .palette button, .sidebar button, .selbar button, .listtools button, ul.notes .icon, header.bar button[aria-label]';
+const SEL = '.toolbar button, .menu .rb, .palette button, .sidebar button, .selbar button, .spanel .sp-head button, .listtools button, ul.notes .icon, header.bar button[aria-label]';
 
 /** The name of a button as shown: its label, and its tooltip when that says more. */
 function nameOf(b: HTMLElement): [string, string] {

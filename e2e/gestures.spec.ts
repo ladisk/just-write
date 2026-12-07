@@ -46,25 +46,30 @@ async function draw(p: Page, x: number, y: number) {
   for (let i = 1; i <= 10; i++) await p.mouse.move(x + i * 10, y + Math.sin(i) * 12);
   await p.mouse.up();
 }
-/** The Settings menu: from the gear on the notes list, or More > Settings in a note. */
+/** The Settings panel: from the gear on the notes list, or More > Settings in a note. */
 async function settings(p: Page) {
-  if (await p.locator('.menu').count()) { await p.keyboard.press('Escape'); }
+  if (await p.locator('.menu, .spanel').count()) { await p.keyboard.press('Escape'); }
   if (p.url().includes('#n=')) {
     await p.getByRole('button', { name: 'More' }).click();
     await p.getByTestId('settings-menu').click();
   } else await p.getByRole('button', { name: 'Settings' }).click();
-  return p.locator('.menu.settings');
+  return p.getByTestId('settings-panel');
 }
+/** Goes into a screen of the open panel from its root. */
+const into = (p: Page, testid: string) => p.getByTestId('settings-panel').getByTestId(testid).click();
+const back = (p: Page) => p.getByTestId('settings-panel').getByRole('button', { name: /^Back to/ }).click();
 async function assign(p: Page, gesture: string, action: string) {
   const m = await settings(p);
-  await m.getByRole('button', { name: gesture }).click();
-  await p.locator('.menu.gesturemenu').getByRole('button', { name: action, exact: true }).click();
-  await expect(p.locator('.menu.settings').getByRole('button', { name: gesture })).toContainText(action);
+  await into(p, 'gestures-menu');
+  await m.getByRole('button', { name: gesture, exact: true }).click();
+  await m.getByRole('button', { name: action, exact: true }).click();   // choosing goes back to Gestures
+  await expect(m.getByRole('button', { name: gesture, exact: true })).toContainText(action);
 }
 
 test('a default lock applies to a new note; the note\'s own switch overrides it', async ({ browser }) => {
   const { ctx, page: p } = await device(browser, 'ipad');
   const m = await settings(p);
+  await into(p, 'defaults-menu');
   await m.getByRole('switch', { name: 'Open at fit width' }).click();
   await m.getByRole('switch', { name: 'Lock zoom' }).click();
   await expect(m.getByRole('switch', { name: 'Lock zoom' })).toHaveAttribute('aria-checked', 'true');
@@ -86,6 +91,7 @@ test('a default lock applies to a new note; the note\'s own switch overrides it'
   expect(await jw(p, 'window.__jw.locks()')).toEqual({ zoom: false, pan: false });
   // a default changed from inside the note reaches it at once where it has no own value
   const m2 = await settings(p);
+  await into(p, 'defaults-menu');
   await m2.getByRole('switch', { name: 'Scroll up and down only' }).click();
   expect(await jw(p, 'window.__jw.locks()')).toEqual({ zoom: false, pan: true });
   await p.keyboard.press('Escape');
@@ -130,11 +136,13 @@ test('reassigning the two-finger tap; swipes only with up/down on; a slanted scr
 
   // a swipe action turns the default "Scroll up and down only" on, and says so
   const m = await settings(p);
-  await expect(m.getByTestId('swipe-hint')).toHaveCount(0);
+  await into(p, 'defaults-menu');
   await expect(m.getByRole('switch', { name: 'Scroll up and down only' })).toHaveAttribute('aria-checked', 'false');
   await assign(p, 'Swipe left', 'Lasso');
   await expect(p.getByTestId('swipe-hint')).toBeVisible();
-  await expect(p.locator('.menu.settings').getByRole('switch', { name: 'Scroll up and down only' })).toHaveAttribute('aria-checked', 'true');
+  await back(p);
+  await into(p, 'defaults-menu');
+  await expect(m.getByRole('switch', { name: 'Scroll up and down only' })).toHaveAttribute('aria-checked', 'true');
   await p.keyboard.press('Escape');
   expect(await jw(p, 'window.__jw.locks().pan')).toBe(true);
 
@@ -177,6 +185,7 @@ test('no browser menu on the page (a two-finger tap or a long press opens it on 
 test('one-shot shape returns to the pen; the eraser stays by default', async ({ browser }) => {
   const { ctx, page: p } = await device(browser, 'ipad');
   const m = await settings(p);
+  await into(p, 'tools-menu');
   await m.getByTestId('oneshot-shape').getByRole('button', { name: 'Back to the pen' }).click();
   await expect(m.getByTestId('oneshot-shape').getByRole('button', { name: 'Back to the pen' })).toHaveAttribute('aria-pressed', 'true');
   await expect(m.getByTestId('oneshot-eraser').getByRole('button', { name: 'Stay on the eraser' })).toHaveAttribute('aria-pressed', 'true');

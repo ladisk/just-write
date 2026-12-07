@@ -274,8 +274,8 @@ test('floating palette: off by default, loaded when on, picks tools, moves by dr
   await p.getByRole('switch', { name: 'Floating palette' }).click();
   await expect(p.getByTestId('palette')).toHaveCount(1);
   expect(scripts.some(u => /\/palette-[\w-]+\.js$/.test(u))).toBe(true);
-  await expect(p.locator('.palmenu')).toContainText('Double tap the page to bring it there.');
-  await p.getByTestId('status').click();   // closes the menu
+  await expect(p.getByTestId('settings-panel')).toContainText('Double tap the page to bring it there.');
+  await p.getByRole('button', { name: 'Done' }).click();
 
   // a tap on the button opens the ring; picking a tool keeps it open; nothing is drawn
   const hub = p.getByTestId('palette-hub');
@@ -312,14 +312,14 @@ test('floating palette: off by default, loaded when on, picks tools, moves by dr
   await p.getByTestId('palette-menu').click();
   await p.getByRole('switch', { name: 'Floating palette' }).click();
   await expect(p.getByTestId('palette')).toHaveCount(0);
-  await p.getByTestId('status').click();
+  await p.getByRole('button', { name: 'Done' }).click();
   await A.ctx.close();
   expect(errors).toEqual([]);
 });
 
 /** Ticks every item that is not yet in "Tools in the palette" (More > Palette). */
 async function tickAll(p: Page) {
-  const off = p.locator('.palmenu .paltools button[aria-pressed="false"]');
+  const off = p.locator('.spanel .paltools button[aria-pressed="false"]');
   while (await off.count()) await off.first().click();
 }
 const strokeColors = (p: Page) => jw(p, 'window.__jw.state.visible().map(e => e.stroke?.color)') as Promise<string[]>;
@@ -340,7 +340,7 @@ test('palette: more items (undo, redo, line, colour, follow), existing choices s
   await expect(p.getByRole('button', { name: 'In palette: Undo' })).toHaveText('Undo');
   await expect(p.getByRole('button', { name: 'In palette: Undo' })).toHaveAttribute('aria-pressed', 'false');
   for (const n of ['Undo', 'Redo', 'Line', 'Colour', 'Follow']) await p.getByRole('button', { name: 'In palette: ' + n }).click();
-  await p.getByTestId('status').click();   // closes the menu
+  await p.getByRole('button', { name: 'Done' }).click();
   expect(JSON.parse(await p.evaluate(() => localStorage.getItem('jw-palette')!)).tools).toEqual(['shape', 'lasso', 'line', 'undo', 'redo', 'follow', 'color']);
   await expect(p.locator('.palette .it')).toHaveCount(7);
   for (const it of await p.locator('.palette .it').all()) expect(await it.getAttribute('aria-label')).toMatch(/^Palette: \S/);
@@ -406,7 +406,7 @@ for (const [w, hh] of [[820, 1180], [1366, 1024], [412, 915]]) {
     await p.getByTestId('palette-menu').click();
     await p.getByRole('switch', { name: 'Floating palette' }).click();
     await tickAll(p);
-    await p.getByTestId('status').click();
+    await p.getByRole('button', { name: 'Done' }).click();
     await p.getByTestId('palette-hub').click();
     const items = p.locator('.palette .it');
     expect(await items.count()).toBeGreaterThanOrEqual(20);
@@ -445,10 +445,10 @@ test('screens at 820x1180: pin, image selected, palette open, palette settings',
   await p.getByTestId('settings-menu').click();
   await p.getByTestId('palette-menu').click();
   await p.getByRole('switch', { name: 'Floating palette' }).click();
-  const menu = (await p.locator('.palmenu').boundingBox())!;
+  const menu = (await p.getByTestId('settings-panel').boundingBox())!;
   expect(menu.x + menu.width).toBeLessThanOrEqual(820);
   await p.screenshot({ path: `${SHOTS}/palette-settings-820x1180.png` });
-  await p.getByTestId('status').click();
+  await p.getByRole('button', { name: 'Done' }).click();
   await p.getByTestId('palette-hub').click();
   await p.screenshot({ path: `${SHOTS}/palette-open-820x1180.png` });
   await P.ctx.close();

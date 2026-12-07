@@ -130,6 +130,7 @@ test('two users: B sees none of A\'s notes', async ({ browser }) => {
   const popup = A.page.waitForEvent('popup');
   await A.page.getByTestId('admin-menu').click();
   expect((await popup).url()).toBe(ADMIN_LINK);
+  await A.page.getByRole('button', { name: 'Done' }).click();
   B = await paired(browser, 'Ana iPad', userB);
   await expect(B.page.getByText('No notes yet.')).toBeVisible();
   await expect(B.page.locator('li.folder')).toHaveCount(0);

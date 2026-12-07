@@ -128,6 +128,7 @@ test('Settings > Maths solver sets and clears the user\'s key on the server, nev
   await expect(p.getByTestId('status')).toHaveClass(/synced/);
   const box = p.getByTestId('math-settings');
   const open = async () => {
+    if (await p.getByTestId('settings-panel').count()) await p.getByRole('button', { name: 'Done' }).click();
     await p.getByRole('button', { name: 'Settings' }).click();
     await p.getByTestId('math-menu').click();
     await expect(box.getByText('Model for reading')).toBeVisible();

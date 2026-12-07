@@ -54,6 +54,9 @@ async function device(browser: Browser, name: string, viewport = { width: 1366, 
 }
 const rowOf = (p: Page, title: string) => p.locator('ul.notes li', { has: p.locator('.title', { hasText: new RegExp(`^${title}$`) }) });
 const menu = (p: Page) => p.locator('.menu').last();
+/** The Settings panel. */
+const panel = (p: Page) => p.getByTestId('settings-panel');
+const done = (p: Page) => p.getByRole('button', { name: 'Done' }).click();
 /** The menu is inside the window, with a little room at the sides. */
 async function fits(p: Page, sel = '.menu') {
   const vp = p.viewportSize()!;
@@ -80,32 +83,35 @@ test('Settings: finger switch, dim, palette and pens are the same settings as in
   // no ADMIN_URL on this server: no Admin page row
   await expect(p.getByTestId('help-menu')).toBeVisible();
   await expect(p.getByTestId('admin-menu')).toHaveCount(0);
-  const finger = menu(p).getByRole('switch', { name: 'Draw with finger' });
+  const finger = panel(p).getByRole('switch', { name: 'Draw with finger' });
   await expect(finger).toHaveAttribute('aria-checked', 'false');
   await finger.click();
   await expect(finger).toHaveAttribute('aria-checked', 'true');
   expect(await p.evaluate(() => localStorage.getItem('jw-finger'))).toBe('on');
-  const dim = menu(p).getByRole('switch', { name: 'Dim outside the followed view' });
+  await panel(p).getByTestId('follow-menu').click();
+  const dim = panel(p).getByRole('switch', { name: 'Dim outside the followed view' });
   await expect(dim).toHaveAttribute('aria-checked', 'true');
   await dim.click();
   expect(await p.evaluate(() => localStorage.getItem('jw-dim'))).toBe('off');
 
   // palette: on, from the list
-  await menu(p).getByRole('button', { name: 'Palette…' }).click();
-  await menu(p).getByRole('switch', { name: 'Floating palette' }).click();
+  await panel(p).getByRole('button', { name: /^Back to/ }).click();
+  await panel(p).getByTestId('palette-menu').click();
+  await panel(p).getByRole('switch', { name: 'Floating palette' }).click();
   expect(JSON.parse(await p.evaluate(() => localStorage.getItem('jw-palette')!)).on).toBe(true);
-  await p.getByTestId('crumbs').or(p.locator('h1')).first().click();   // closes the menu
+  await done(p);
 
   // pens: add one and edit its colour
   await gear.click();
-  await menu(p).getByRole('button', { name: 'Pens…' }).click();
-  const before = await menu(p).locator('button[data-preset]').count();
-  await menu(p).getByRole('button', { name: 'Add pen' }).click();
+  await panel(p).getByTestId('pens-menu').click();
+  const before = await panel(p).locator('button[data-preset]').count();
+  await panel(p).getByRole('button', { name: 'Add pen' }).click();
   await p.locator('.menu.editor .sw[data-color="#d92d20"]').first().click();
   const pensNow = await p.evaluate(() => JSON.parse(localStorage.getItem('jw-pens')!));
   expect(pensNow).toHaveLength(before + 1);
   expect(pensNow.at(-1).color).toBe('#d92d20');
-  await p.locator('h1').click();
+  await p.keyboard.press('Escape');   // the editor
+  await done(p);
 
   // the note sees all of it
   await p.goto(BASE + '#n=n1');
@@ -113,17 +119,19 @@ test('Settings: finger switch, dim, palette and pens are the same settings as in
   await expect(p.locator('.pens .pen')).toHaveCount(pensNow.length);
   await p.getByRole('button', { name: 'More' }).click();
   await menu(p).getByTestId('settings-menu').click();
-  await expect(menu(p).getByRole('switch', { name: 'Draw with finger' })).toHaveAttribute('aria-checked', 'true');
-  await expect(menu(p).getByRole('switch', { name: 'Dim outside the followed view' })).toHaveAttribute('aria-checked', 'false');
-  await menu(p).getByRole('button', { name: 'Palette…' }).click();
-  await expect(menu(p).getByRole('switch', { name: 'Floating palette' })).toHaveAttribute('aria-checked', 'true');
+  await expect(panel(p).getByRole('switch', { name: 'Draw with finger' })).toHaveAttribute('aria-checked', 'true');
+  await panel(p).getByTestId('follow-menu').click();
+  await expect(panel(p).getByRole('switch', { name: 'Dim outside the followed view' })).toHaveAttribute('aria-checked', 'false');
+  await panel(p).getByRole('button', { name: /^Back to/ }).click();
+  await panel(p).getByTestId('palette-menu').click();
+  await expect(panel(p).getByRole('switch', { name: 'Floating palette' })).toHaveAttribute('aria-checked', 'true');
   // and the other way: switched in the note, shown in the list
-  await menu(p).getByRole('switch', { name: 'Floating palette' }).click();
-  await p.locator('.ntitle').click({ force: true });
+  await panel(p).getByRole('switch', { name: 'Floating palette' }).click();
+  await done(p);
   await p.goto(BASE + '#');
   await p.getByRole('button', { name: 'Settings' }).click();
-  await menu(p).getByRole('button', { name: 'Palette…' }).click();
-  await expect(menu(p).getByRole('switch', { name: 'Floating palette' })).toHaveAttribute('aria-checked', 'false');
+  await panel(p).getByTestId('palette-menu').click();
+  await expect(panel(p).getByRole('switch', { name: 'Floating palette' })).toHaveAttribute('aria-checked', 'false');
   expect(errors).toEqual([]);
   await ctx.close();
 });
@@ -134,23 +142,24 @@ for (const [w, h] of SIZES) {
     expect(await noOverflow(p)).toBe(true);
     await expect(p.getByRole('button', { name: 'Settings' })).toBeVisible();
     await p.getByRole('button', { name: 'Settings' }).click();
-    await expect(menu(p).getByText('Version')).toBeVisible();
-    await fits(p);
+    await expect(panel(p).getByText('Version')).toBeVisible();
+    await fits(p, '.spanel');
     await p.screenshot({ path: `${SHOTS}/list-settings-${w}x${h}.png` });
-    await menu(p).getByRole('button', { name: 'Palette…' }).click();
-    await fits(p);
+    await panel(p).getByTestId('palette-menu').click();
+    await fits(p, '.spanel');
     await p.screenshot({ path: `${SHOTS}/list-settings-palette-${w}x${h}.png` });
-    await p.locator('h1').click();
-    await p.getByRole('button', { name: 'Settings' }).click();
-    await menu(p).getByRole('button', { name: 'Pens…' }).click();
-    await fits(p);
-    await menu(p).locator('button[data-preset]').first().click();
+    await panel(p).getByRole('button', { name: /^Back to/ }).click();
+    await panel(p).getByTestId('pens-menu').click();
+    await fits(p, '.spanel');
+    await panel(p).locator('button[data-preset]').first().click();
     await expect(p.locator('.menu.editor')).toBeVisible();
+    await fits(p, '.spanel');
     await fits(p);
     await p.screenshot({ path: `${SHOTS}/list-settings-pens-${w}x${h}.png` });
-    await p.locator('h1').click();
+    await p.keyboard.press('Escape');   // the editor
+    await done(p);
     await p.getByRole('button', { name: 'Settings' }).click();
-    await menu(p).getByRole('button', { name: 'Help' }).click();
+    await panel(p).getByRole('button', { name: 'Help' }).click();
     await expect(p.getByTestId('help')).toContainText('Note actions');
     await expect(p.getByTestId('help')).toContainText('Settings');
     await p.screenshot({ path: `${SHOTS}/list-settings-help-${w}x${h}.png` });
