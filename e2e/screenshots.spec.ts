@@ -1,5 +1,5 @@
 // README screenshots. Skipped unless SHOTS=1. Everything is made up: a temp data dir, a demo note
-// drawn here with a tiny handwriting generator, made-up folder and note names.
+// drawn here with a tiny handwriting generator (Hershey script font), made-up folder and note names.
 //
 //   npm run -s build
 //   SHOTS=1 npx playwright test e2e/screenshots.spec.ts
@@ -7,7 +7,7 @@
 // Writes docs/screens/*.png (device scale 2, then shrunk and joined with ImageMagick).
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -56,28 +56,35 @@ test.afterAll(async () => {
 });
 
 // ---------- tiny handwriting generator ----------
-// A word is one pen stroke: a row of loops (a prolate cycloid) whose height follows the letters
-// (tall for b d f h k l t, deep for g j p q y). Seeded, so every run gives the same page.
+// Glyphs: Hershey "script simplex" single-stroke font (public domain), subset in e2e/fixtures/hershey-script.json
+// as char -> [advance, left offset, strokes of flat x,y lists]; y grows downwards, baseline y=9, x-height 9 units.
+// Seeded, so every run gives the same page.
 let seed = 7;
 const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-const TALL = 'bdfhklt', DEEP = 'gjpqy';
+const FONT: Record<string, [number, number, number[][]]> = JSON.parse(readFileSync('e2e/fixtures/hershey-script.json', 'utf8'));
 type Pt = [number, number];
-/** Points of a word starting at (x0, base) in doc pt; size scales the letters. Returns the points and the end x. */
-function word(w: string, x0: number, base: number, size = 1): { pts: Pt[]; end: number } {
-  const xh = 4.6 * size, pts: Pt[] = [];
-  const hs = [...w].map(c => (TALL.includes(c) ? 2.2 : DEEP.includes(c) ? -1.1 : 1) * (0.8 + rnd() * 0.35));
-  const pitch = 5 * size, k = pitch / (2 * Math.PI), loop = 1.7 + rnd() * 0.5, slant = 0.35;
-  const n = hs.length, steps = 14, ph = rnd() * 6;
-  for (let i = 0; i <= n * steps; i++) {
-    const t = (i / steps) * 2 * Math.PI;
-    const u = Math.min(n - 1, Math.floor(i / steps)), f = (i % steps) / steps;
-    const h0 = hs[u], h1 = hs[Math.min(n - 1, u + 1)];
-    const hh = (h0 + (h1 - h0) * (f * f * (3 - 2 * f))) * xh;
-    // rounded humps; a little second harmonic makes the letters differ
-    const up = hh * ((1 - Math.cos(t)) / 2 + 0.04 * Math.sin(2 * t + ph));
-    pts.push([x0 + k * (t - loop * Math.sin(t)) + slant * up, base - up]);
+/** Points of a word as a few strokes, starting at (x0, base) in doc pt; xh is the x-height in pt. Returns the strokes and the end x. */
+function word(w: string, x0: number, base: number, xh = 6): { strokes: Pt[][]; end: number } {
+  const u = xh / 9, slant = 0.12 + rnd() * 0.08, strokes: Pt[][] = [];
+  let x = x0, last: Pt | null = null, cur: Pt[] = [], wob = rnd() * 6;
+  for (const ch of w) {
+    const g = FONT[ch];
+    if (!g) continue;
+    const s = u * (0.95 + rnd() * 0.1), dy = (rnd() - 0.5) * 0.5 * u * 2 + Math.sin(wob += 0.9) * 0.35;
+    for (const flat of g[2]) {
+      const pts: Pt[] = [];
+      for (let i = 0; i < flat.length; i += 2) {
+        const gx = flat[i] - g[1], gy = flat[i + 1] - 9;   // gy < 0 is above the baseline
+        pts.push([x + (gx - slant * gy) * s, base + gy * s + dy]);
+      }
+      const joins = last && Math.hypot(pts[0][0] - last[0], pts[0][1] - last[1]) < 2.2 * u;
+      if (joins) cur.push(...pts); else { if (cur.length) strokes.push(cur); cur = pts; }
+      last = pts[pts.length - 1];
+    }
+    x += g[0] * u * 0.97;
   }
-  return { pts, end: x0 + pitch * n };
+  if (cur.length) strokes.push(cur);
+  return { strokes, end: x };
 }
 /** A gently wavy line through doc points (for underlines). */
 const wavy = (a: Pt, b: Pt, amp = 1): Pt[] => Array.from({ length: 30 }, (_, i) => {
@@ -162,7 +169,7 @@ test('make the README screenshots', async ({ browser }) => {
   // title in blue, underlined in red
   await pen(/^Blue pen/);
   let x = 48;
-  for (const w of ['Modal', 'analysis']) { const r = word(w, x, 70, 1.9); await stroke(r.pts); x = r.end + 12; }
+  for (const w of ['Modal', 'analysis']) { const r = word(w, x, 70, 11); for (const s of r.strokes) await stroke(s); x = r.end + 14; }
   await pen(/^Red pen/);
   await stroke(wavy([44, 80], [380, 82]));
   // handwriting lines on every second ruled line
@@ -170,7 +177,7 @@ test('make the README screenshots', async ({ browser }) => {
   for (let l = 0; l < TEXT.length; l++) {
     let cx = 48; const base = 120 + l * 24;
     for (const w of TEXT[l].split(' ')) {
-      const r = word(w, cx, base); await stroke(r.pts); cx = r.end + 6.5;
+      const r = word(w, cx, base); for (const s of r.strokes) await stroke(s); cx = r.end + 5;
     }
   }
   // highlighter over one line
@@ -194,7 +201,7 @@ test('make the README screenshots', async ({ browser }) => {
   await shape('Line', [172, 330], [220, 330]);
   // two more labels next to the shapes
   await pen(/^Black pen/);
-  for (const [w, wx, wy] of [['mass', 100, 384], ['node', 236, 384]] as [string, number, number][]) await stroke(word(w, wx, wy).pts);
+  for (const [w, wx, wy] of [['mass', 100, 384], ['node', 236, 384]] as [string, number, number][]) for (const s of word(w, wx, wy).strokes) await stroke(s);
 
   // the plot, as an image from the More menu
   await p.getByRole('button', { name: 'More' }).click();
