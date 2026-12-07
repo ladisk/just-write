@@ -14,6 +14,8 @@ export interface SyncHandlers {
   ops(note: string, ops: Op[]): void;
   live(note: string, m: LiveMsg): void;
   status(s: Status): void;
+  /** Another screen of this user asks this one to open a note and follow it. */
+  go(note: string): void;
   badKey(): void;
 }
 
@@ -175,6 +177,9 @@ export class Sync {
         this.updateStatus();
         break;
       }
+      case 'go':
+        if (typeof m.note === 'string') this.h.go(m.note);
+        break;
       default:
         this.waits.get(m.t)?.(m);
     }
@@ -255,6 +260,8 @@ export class Sync {
       this.waits.set(t, end);
     });
   }
+  /** Asks another screen of this user to open a note and follow this one. */
+  show(device: string, note: string) { return this.send({ t: 'show', device, note }); }
   /** Asks for the open note again: the server sends the latest views of the other screens in it. */
   reopen() {
     if (this.openNote && this.authed) this.send({ t: 'open', note: this.openNote.note, have: this.openNote.have() });

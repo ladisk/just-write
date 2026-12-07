@@ -288,11 +288,16 @@ note. They go away when the screen turns Follow off, takes the lead by moving it
 follows another device; they are never stored. Collapsed pins are not shown. `pins.ts` loads on a
 follower only when the first `n` message with a pin arrives.
 
-A tap on the status dot (list or note) sends `{t: "where"}`; the server answers `{t: "where", note,
-device}`: the note open on another device of the same user, the one whose `v` came last (it keeps,
-per user, each device's note of its last `v`), else any other device's open note, else `note: null`.
-The screen then opens that note with Follow on, or, already in it, turns Follow on and sends `open`
-again, so the server sends the cached views at once. A tap that only closes a menu does nothing more.
+A tap on the status dot (list or note, a button named "Screens") opens a menu (`screens.ts`, loaded on the
+first tap): the sync state in words, then one row per other connected device of the same user with the note it
+has open (title, or "Notes list"). The menu asks `{t: "devices"}`; the server answers `{t: "devices", list:
+[{device, note, title}]}`, the screens that moved last first (`moved`: per user, each device's note of its last
+`v`), a device's note being the one it moved in, else any it has open. "Open here" turns Follow on and opens
+that note, or, already in it, sends `open` again so the server sends the cached views at once. "Show this note
+there" (only in a note) sends `{t: "show", device, note}`; if the device is another one of the same user and
+the user may read the note, the server sends `{t: "go", note}` to its sockets, and that screen turns Follow on
+and opens the note without asking. Offline, the menu shows only the state. A tap that closes the menu does not
+open it again (`menuClosedBy`).
 
 The notes list keeps its sort per device in localStorage `jw-sort` (`edit-desc`, `edit-asc`,
 `name-asc`, `name-desc`). Search finds folders by their name and notes by their title (every word, in any

@@ -113,9 +113,9 @@ export function confirmBox(text: string, yes: string): Promise<boolean> {
     h('button', { class: 'danger', onclick: () => close(true) }, yes))]).then(v => v === true);
 }
 
-/** The status dot, in a button: a tap opens the note another screen of this user has open, and follows it (main.ts). */
+/** The status dot, in a button: a tap opens the menu of the user's other screens (screens.ts, from main.ts). */
 export function statusDot() {
-  return h('button', { class: 'dotbtn', 'data-testid': 'follow-other', 'aria-label': 'Follow another screen', title: 'Follow another screen' },
+  return h('button', { class: 'dotbtn', 'data-testid': 'screens', 'aria-label': 'Screens', title: 'Screens' },
     h('span', { class: 'dot offline', title: 'offline', 'data-testid': 'status' }));
 }
 export function setDot(el: Element | null, s: string) {

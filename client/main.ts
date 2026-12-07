@@ -6,7 +6,7 @@ import { applyLook } from './look.ts';
 import { renderList } from './list.ts';
 import { getNote } from './db.ts';
 import { getKey, setKey, setReadOnly, Sync, type Status } from './sync.ts';
-import { alertBox, h, menuJustClosed, setDot } from './ui.ts';
+import { h, menuJustClosed, setDot } from './ui.ts';
 import { initUpdates } from './update.ts';
 import type { NoteMeta } from '../shared/ops.ts';
 
@@ -64,6 +64,7 @@ function start() {
     },
     ops: (note, ops) => view.ops?.(note, ops),
     live: (note, m) => view.live?.(note, m),
+    go: note => followNote(note),   // another screen of this user shows this note
     status(s) {
       view.status?.(s); setDot(document.querySelector('.bar .dot'), s);
       // online again: send images inserted offline (assets.ts is loaded only for this)
@@ -100,16 +101,17 @@ function start() {
       requestAnimationFrame(prefetchNote);   // after the first paint of the list
     }
   }
-  // The status dot: opens the note another screen of this user has open (the one moved last) and
-  // follows it; in that note already, Follow goes on.
-  document.addEventListener('click', async e => {
-    if (!(e.target as Element).closest?.('.dotbtn') || menuJustClosed()) return;   // a tap that closes a menu only closes it
-    const r = await sync.ask({ t: 'where' }, 'where');
-    if (!r) return alertBox('Following another screen works only while connected.');
-    if (!r.note) return alertBox('No other screen has a note open.');
+  // Open a note and follow the screen that moved last in it; in that note already, Follow goes on.
+  const followNote = (note: string) => {
     localStorage.setItem('jw-follow', 'on');
-    if (r.note === openId) view.follow?.();
-    else location.hash = 'n=' + r.note;
+    if (note === openId) view.follow?.();
+    else location.hash = 'n=' + note;
+  };
+  // The status dot: a menu of the user's other screens (screens.ts loads on the first tap).
+  document.addEventListener('click', e => {
+    const b = (e.target as Element).closest?.('.dotbtn');
+    if (!b || menuJustClosed()) return;   // a tap that closes a menu only closes it
+    import('./screens.ts').then(m => m.screensMenu(b, sync, openId, followNote));
   });
   addEventListener('hashchange', route);
   route();

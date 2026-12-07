@@ -5,6 +5,8 @@ import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { createKey } from '../server/keys.ts';
 
 const PORT = 20000 + Math.floor(Math.random() * 20000);
 const BASE = `http://127.0.0.1:${PORT}/write/`;
@@ -17,6 +19,9 @@ test.beforeAll(async () => {
   mkdirSync(SHOTS, { recursive: true });
   for (const n of ['ipad', 'laptop'])
     links[n] = execFileSync(process.execPath, ['scripts/key.ts', n], { env: { ...process.env, DATA_DIR: dir, PUBLIC_URL: BASE } }).toString().trim();
+  // a second user with one device: its screens must never show in the menu of the first
+  writeFileSync(join(dir, 'users.json'), JSON.stringify({ users: [{ id: 'u1', name: 'Ana', created: new Date().toISOString() }] }));
+  links.guest = `${BASE}#key=${createKey(dir, 'guest', { user: 'u1' })}`;
   server = spawn(process.execPath, ['server/main.ts'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, BASE_PATH: '/write' } });
   await new Promise<void>(res => server.stdout!.on('data', d => { if (String(d).includes('just-write on')) res(); }));
 });
@@ -144,17 +149,21 @@ test('a follower that joins gets the presenter\'s view and pins at once', async 
   expect(b.s).toBeCloseTo(a.s * Math.min(1100 / 1366, lh / (1024 - topA)), 2);
 });
 
-test('a tap on the status dot opens the note another screen has open and follows it', async ({ browser }) => {
-  const mk = async (name: string, viewport: { width: number; height: number }, follow: 'on' | 'off') => {
+test('the status dot opens a menu of the other screens: open here, show this note there', async ({ browser }) => {
+  const mk = async (name: string, viewport: { width: number; height: number }) => {
     const ctx = await browser.newContext({ viewport });
-    await ctx.addInitScript(f => { if (!localStorage.getItem('jw-follow')) localStorage.setItem('jw-follow', f); }, follow);
+    await ctx.addInitScript(() => { if (!localStorage.getItem('jw-follow')) localStorage.setItem('jw-follow', 'off'); });
     const page = await ctx.newPage();
     await page.goto(links[name]);
     await expect(page.getByTestId('status')).toHaveClass(/synced/);
     return page;
   };
-  const A = await mk('ipad', { width: 1366, height: 1024 }, 'off');
-  const B = await mk('laptop', { width: 1100, height: 700 }, 'off');
+  for (const c of browser.contexts()) await c.close();   // the screens of the tests before are still connected
+  const A = await mk('ipad', { width: 1366, height: 1024 });
+  const B = await mk('laptop', { width: 1100, height: 700 });
+  const G = await mk('guest', { width: 800, height: 600 });
+  await G.getByRole('button', { name: '+ New note' }).click();
+  await expect(G).toHaveURL(/#n=/);
   await A.getByRole('button', { name: '+ New note' }).click();
   await expect(A).toHaveURL(/#n=/);
   await expect.poll(() => jw(A, 'window.__jw.ink().pages')).toBeGreaterThan(0);
@@ -163,28 +172,51 @@ test('a tap on the status dot opens the note another screen has open and follows
   const top = (p: Page) => p.evaluate('(() => { const i = window.__jw.ink(); return (window.__jw.topInset() - i.oy) / i.s; })()') as Promise<number>;
   await expect.poll(() => top(A)).toBeGreaterThan(300);
   const aTop = await top(A), aMid = aTop + (1024 - await jw(A, 'window.__jw.topInset()')) / 2 / (await jw(A, 'window.__jw.ink()')).s;
+  const menu = B.locator('.menu.screens');
+  const bMid = async () => { const i = await jw(B, 'window.__jw.ink()'), t = await jw(B, 'window.__jw.topInset()'); return (t - i.oy) / i.s + (700 - t) / 2 / i.s; };
 
-  // the laptop, in the list with Follow off: the dot opens the note and follows the iPad's view
-  await B.getByTestId('follow-other').click();
+  // the laptop, in the list: the menu names the state and the iPad with its note, not the other user's screen
+  await B.getByTestId('screens').click();
+  await expect(menu.getByTestId('screens-state')).toHaveText('Synced');
+  await expect(menu.locator('.screen')).toHaveCount(1);
+  await expect(menu.locator('.screen')).toContainText('ipad');
+  await expect(menu.locator('.screen')).not.toContainText('Notes list');
+  await expect(menu).not.toContainText('guest');
+  await expect(menu.getByRole('button', { name: 'Show this note there' })).toHaveCount(0);   // no note open here
+  // a tap on the dot again only closes it
+  await B.getByTestId('screens').click();
+  await expect(menu).toHaveCount(0);
+  await B.waitForTimeout(900);   // the closing tap is over
+  await B.getByTestId('screens').click();
+  await menu.getByRole('button', { name: 'Open here' }).click();
   await expect.poll(() => new URL(B.url()).hash).toBe(new URL(A.url()).hash);
   await expect(B.getByTestId('follow')).toHaveAttribute('aria-pressed', 'true');
-  const bMid = async () => { const i = await jw(B, 'window.__jw.ink()'), t = await jw(B, 'window.__jw.topInset()'); return (t - i.oy) / i.s + (700 - t) / 2 / i.s; };
   await expect.poll(async () => Math.abs(await bMid() - aMid)).toBeLessThan(5);   // the same middle of the view
 
-  // in that note, Follow off: the dot turns it on and jumps to the iPad's view at once
+  // in that note, Follow off: "Open here" turns it on and jumps to the iPad's view at once
   await B.getByTestId('follow').click();
   await expect(B.getByTestId('follow')).toHaveAttribute('aria-pressed', 'false');
   await B.mouse.move(500, 400);
   for (let i = 0; i < 4; i++) await B.mouse.wheel(0, 200);
   await expect.poll(async () => Math.abs(await bMid() - aMid)).toBeGreaterThan(50);
-  await B.getByTestId('follow-other').click();
+  await B.getByTestId('screens').click();
+  await menu.getByRole('button', { name: 'Open here' }).click();
   await expect(B.getByTestId('follow')).toHaveAttribute('aria-pressed', 'true');
-  expect(new URL(B.url()).hash).toBe(new URL(A.url()).hash);   // not another note open elsewhere
   await expect.poll(async () => Math.abs(await bMid() - aMid)).toBeLessThan(5);
-  // no other screen in a note any more (the first test's screens closed too)
-  for (const c of browser.contexts()) if (c !== B.context()) await c.close();
-  await B.getByTestId('follow-other').click();
-  await expect(B.getByText('No other screen has a note open.')).toBeVisible();
-  await B.getByRole('button', { name: 'OK', exact: true }).click();
-  await B.context().close();
+
+  // the iPad goes back to its list: it shows "Notes list", and the laptop shows its note there at once
+  await A.evaluate(() => { location.hash = ''; });
+  await expect(A.getByRole('button', { name: '+ New note' })).toBeVisible();
+  await B.getByTestId('follow').click();   // Follow off here
+  await expect.poll(async () => { await B.getByTestId('screens').click(); const t = await menu.textContent(); await B.keyboard.press('Escape'); await B.waitForTimeout(900); return t; }).toContain('Notes list');
+  await B.getByTestId('screens').click();
+  await expect(menu.getByRole('button', { name: 'Open here' })).toBeDisabled();
+  await menu.getByRole('button', { name: 'Show this note there' }).click();
+  await expect.poll(() => new URL(A.url()).hash).toBe(new URL(B.url()).hash);
+  await expect(A.getByTestId('follow')).toHaveAttribute('aria-pressed', 'true');
+
+  // no other screen of this user: only the guest's is left, and it is not listed
+  await A.context().close();
+  await expect.poll(async () => { await B.getByTestId('screens').click(); const t = await menu.textContent(); await B.keyboard.press('Escape'); await B.waitForTimeout(900); return t; }).toContain('No other screen is connected.');
+  await B.context().close(); await G.context().close();
 });

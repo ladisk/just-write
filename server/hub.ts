@@ -27,7 +27,7 @@ export class Hub {
    * user that joins follows at once. Dropped when that device leaves the note.
    */
   private lastView = new Map<string, Map<string, string>>();
-  /** Per user: each device's note where its view moved, the latest last (for "where", the tap on the status dot). */
+  /** Per user: each device's note where its view moved, the latest last (orders the screens menu of the status dot). */
   private moved = new Map<string, Map<string, string>>();
   /** Last pins message per user and note and device (as relayed), for a screen that joins. */
   private lastPins = new Map<string, Map<string, string>>();
@@ -268,12 +268,26 @@ export class Hub {
       case 'close':
         this.leave(c);
         return;
-      case 'where': {
-        // the note open on another device of this user: the one whose view moved last there, else any
-        const open = [...this.clients].filter(o => o.device && o.device !== device && o.user === user && o.note);
-        const last = [...this.moved.get(user) ?? []].reverse().find(([d, n]) => open.some(o => o.device === d && o.note === n));
-        const o = last ? { device: last[0], note: last[1] } : open[0];
-        return this.send(c, { t: 'where', note: o?.note ?? null, device: o?.device ?? null });
+      case 'devices': {
+        // the user's other connected devices and the note each has open (the screens menu of the status dot)
+        const mv = [...this.moved.get(user) ?? []].map(([d]) => d).reverse();   // moved last first
+        const list = new Map<string, { device: string; note: string | null; title?: string }>();
+        for (const o of this.clients) {
+          if (!o.device || o.device === device || o.user !== user) continue;
+          const e = list.get(o.device) ?? { device: o.device, note: null };
+          if (o.note && this.access(user, o.note) && (!e.note || this.moved.get(user)?.get(o.device) === o.note)) e.note = o.note;
+          list.set(o.device, e);
+        }
+        const out = [...list.values()].sort((x, y) => (mv.indexOf(x.device) + 1 || 1e9) - (mv.indexOf(y.device) + 1 || 1e9));
+        for (const e of out) if (e.note) e.title = this.store.meta(e.note)?.title ?? '';
+        return this.send(c, { t: 'devices', list: out });
+      }
+      case 'show': {
+        // this screen asks another device of the same user to open a note it may read, and follow this screen
+        if (typeof m.device !== 'string' || typeof m.note !== 'string' || !NAME_RE.test(m.note) || m.device === device) return;
+        if (!this.access(user, m.note)) return;
+        for (const o of this.clients) if (o.device === m.device && o.user === user) this.send(o, { t: 'go', note: m.note });
+        return;
       }
       case 'ops': {
         if (typeof m.note !== 'string' || !NAME_RE.test(m.note) || !Array.isArray(m.ops)) return;
