@@ -702,7 +702,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     const was = kind === 'eraser' ? toolKind === 'eraser' : (SHAPES as string[]).includes(toolKind);
     if (was && dev.oneShot()[kind]) usePreset(preset());
   }
-  const dot = statusDot();
+  const dotBtn = statusDot(), dot = dotBtn.firstElementChild!;
   // "Draw with finger" as a toolbar switch on phones (touch, small screen): with it off a phone can only read
   const phone = navigator.maxTouchPoints > 0 && Math.min(screen.width, screen.height) < 600;
   const fingerBtn = h('button', { class: 'tool finger', title: 'One finger draws; two fingers move the page',
@@ -754,7 +754,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     h('div', { class: 'bgrp tools' }, h('span', { class: 'pens-wrap' }, strip), addBtn, sep0,   // the pens on the right, by the tools
       eraserBtn, lassoBtn, shapeBtn, laserBtn, sep1, undoBtn, redoBtn,
       ...(phone ? [fingerBtn] : []),
-      moreBtn, sep2, followBtn, dot));
+      moreBtn, sep2, followBtn, dotBtn));
   bar.style.height = TOOLBAR_H + 'px';
   /** Where the page starts (CSS px from the top): below the bar, including the iPad status bar area; with
    * the tools hidden only the status bar area, so the page goes up to the top and the small Back panel
@@ -953,6 +953,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (m.t === 'v' && m.d !== lead) { lead = m.d; remotePins(pinsBy.get(lead) ?? []); }
     },
     status(s: string) { setDot(dot, s); },
+    /** Follow on, and the latest view of the other screens in this note at once. */
+    follow() { setFollow(true); sync.reopen(); },
     meta(m: NoteMeta) {
       if (m.id !== noteId) return;
       title = m.title; showTitle();

@@ -44,6 +44,8 @@ header.bar { border-bottom-color: transparent; box-shadow: 0 1px 0 #0000000f, 0 
 .ico { display: inline-flex; }
 
 .dot { width: 12px; height: 12px; border-radius: 50%; margin: 0 8px; flex: none; }
+/* the status dot is a button (tap: the menu of other screens) with a finger-sized target */
+.bar .dotbtn { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 28px; height: 44px; padding: 0; border: 0; background: none; }
 .dot.synced { background: var(--ok); }
 .dot.pending { background: #f59e0b; }
 .dot.offline { background: #9ca3af; }
@@ -302,3 +304,11 @@ body.bar-tools-off { --bh: 74px; }
 .mathset .ro-head { color: var(--muted); font-size: 13px; font-weight: 600; margin: 4px 0 6px; }
 .mathset .ro { display: flex; gap: 12px; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px; }
 .mathset .ro .val { color: var(--muted); text-align: right; word-break: break-all; }
+/* the screens menu of the status dot */
+.menu.screens { min-width: 240px; max-width: 340px; }
+.menu.screens .screen .row { flex-wrap: wrap; }
+.menu.screens .screen .row button:disabled { opacity: .4; }
+.menu.screens .screen { padding: 4px 10px 6px; }
+.menu.screens .screen .name { font-weight: 600; }
+.menu.screens .screen .what { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu.screens .screen .row { padding-top: 4px; }

@@ -1,6 +1,6 @@
 // The server over a real WebSocket: auth, device-prefix check, open with `have`, room broadcast.
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -8,11 +8,13 @@ import WebSocket from 'ws';
 import { createKey } from '../server/keys.ts';
 
 const PORT = 20000 + Math.floor(Math.random() * 20000);
-let dir: string, proc: ChildProcess, keyA: string, keyB: string, keyC: string;
+let dir: string, proc: ChildProcess, keyA: string, keyB: string, keyC: string, keyG: string;
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'jw-hub-'));
   keyA = createKey(dir, 'ipad'); keyB = createKey(dir, 'laptop'); keyC = createKey(dir, 'phone');
+  writeFileSync(join(dir, 'users.json'), JSON.stringify({ users: [{ id: 'u1', name: 'Ana', created: new Date().toISOString() }] }));
+  keyG = createKey(dir, 'guest', { user: 'u1' });
   proc = spawn(process.execPath, ['server/main.ts'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, BASE_PATH: '/write' } });
   await new Promise<void>(res => proc.stdout!.on('data', d => { if (String(d).includes('just-write on')) res(); }));
 });
@@ -141,6 +143,32 @@ describe('hub', () => {
     await d.send({ t: 'open', note: 'v1', have: {} }); await d.next(m => m.t === 'ops');
     await noLive(d);
     for (const x of [a, b, c, d]) x.ws.close();
+  });
+
+  it('lists the user\'s other screens and lets one show a note on another', async () => {
+    const a = client(), b = client(), g = client(), c = client();
+    for (const [x, k] of [[a, keyA], [b, keyB], [g, keyG], [c, keyC]] as const) { await x.send({ t: 'auth', key: k }); await x.next(m => m.t === 'auth'); }
+    await a.send({ t: 'meta', note: 'sc1', title: 'Screens one' });
+    await a.send({ t: 'open', note: 'sc1', have: {} }); await a.next(m => m.t === 'ops');
+    await a.send({ t: 'live', note: 'sc1', m: { t: 'v', x0: 0, y0: 0, w: 100, h: 50 } });
+    await g.send({ t: 'meta', note: 'sc2', title: 'Ana only' });
+    await g.send({ t: 'open', note: 'sc2', have: {} }); await g.next(m => m.t === 'ops');
+    // the laptop: the iPad (note, moved) and the phone (list); not itself, not the guest
+    await b.send({ t: 'devices' });
+    expect((await b.next(m => m.t === 'devices')).list).toEqual([{ device: 'ipad', note: 'sc1', title: 'Screens one' }, { device: 'phone', note: null }]);
+    // show: only to a device of the same user, and only a note the user may read; always answered
+    const shown = async (m: object) => { await b.send({ t: 'show', ...m }); return b.next(x => x.t === 'shown'); };
+    expect(await shown({ device: 'guest', note: 'sc1' })).toEqual({ t: 'shown', ok: false, reason: 'device' });   // another user's screen
+    expect(await shown({ device: 'phone', note: 'sc2' })).toEqual({ t: 'shown', ok: false, reason: 'note' });    // a note b may not read
+    expect(await shown({ device: 'phone', note: 'nope' })).toEqual({ t: 'shown', ok: false, reason: 'note' });   // not on the server yet
+    expect(await shown({ device: 'phone', note: '../x' })).toEqual({ t: 'shown', ok: false, reason: 'note' });
+    expect(await shown({ device: 'tablet', note: 'sc1' })).toEqual({ t: 'shown', ok: false, reason: 'device' }); // not connected
+    expect(await shown({ device: 'laptop', note: 'sc1' })).toEqual({ t: 'shown', ok: false, reason: 'device' }); // itself
+    expect(await shown({ device: 'phone', note: 'sc1' })).toEqual({ t: 'shown', ok: true });
+    expect(await c.next(m => m.t === 'go')).toEqual({ t: 'go', note: 'sc1' });
+    // the guest (another user) was not asked, and the earlier refusals reached nobody
+    expect(await Promise.race([g.next(m => m.t === 'go'), c.next(m => m.t === 'go'), new Promise(r => setTimeout(r, 150, 'none'))])).toBe('none');
+    for (const x of [a, b, g, c]) x.ws.close();
   });
 
   it('ignores everything before auth', async () => {

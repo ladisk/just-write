@@ -6,7 +6,7 @@ import { applyLook } from './look.ts';
 import { renderList } from './list.ts';
 import { getNote } from './db.ts';
 import { getKey, setKey, setReadOnly, Sync, type Status } from './sync.ts';
-import { h, setDot } from './ui.ts';
+import { h, menuJustClosed, setDot } from './ui.ts';
 import { initUpdates } from './update.ts';
 import type { NoteMeta } from '../shared/ops.ts';
 
@@ -44,7 +44,7 @@ if (pairCode) history.replaceState(null, '', location.pathname + location.search
 initUpdates();
 
 type View = { ops?: (note: string, ops: any[]) => void; live?: (note: string, m: any) => void;
-  status?: (s: Status) => void; meta?: (m: NoteMeta) => void; refresh?: () => void; gone?: (ids: string[]) => void; destroy?: () => void };
+  status?: (s: Status) => void; meta?: (m: NoteMeta) => void; refresh?: () => void; gone?: (ids: string[]) => void; follow?: () => void; destroy?: () => void };
 let view: View = {};
 let renderSeq = 0;
 
@@ -64,6 +64,7 @@ function start() {
     },
     ops: (note, ops) => view.ops?.(note, ops),
     live: (note, m) => view.live?.(note, m),
+    go: note => followNote(note),   // another screen of this user shows this note
     status(s) {
       view.status?.(s); setDot(document.querySelector('.bar .dot'), s);
       // online again: send images inserted offline (assets.ts is loaded only for this)
@@ -100,6 +101,18 @@ function start() {
       requestAnimationFrame(prefetchNote);   // after the first paint of the list
     }
   }
+  // Open a note and follow the screen that moved last in it; in that note already, Follow goes on.
+  const followNote = (note: string) => {
+    localStorage.setItem('jw-follow', 'on');
+    if (note === openId) view.follow?.();
+    else location.hash = 'n=' + note;
+  };
+  // The status dot: a menu of the user's other screens (screens.ts loads on the first tap).
+  document.addEventListener('click', e => {
+    const b = (e.target as Element).closest?.('.dotbtn');
+    if (!b || menuJustClosed()) return;   // a tap that closes a menu only closes it
+    import('./screens.ts').then(m => m.screensMenu(b, sync, openId, followNote));   // opens at once, fills in when the server answers
+  });
   addEventListener('hashchange', route);
   route();
   sync.connect();
