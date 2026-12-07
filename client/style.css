@@ -308,3 +308,7 @@ body.bar-tools-off { --bh: 74px; }
 .menu.screens { min-width: 240px; max-width: 340px; }
 .menu.screens .screen .row { flex-wrap: wrap; }
 .menu.screens .screen .row button:disabled { opacity: .4; }
+.menu.screens .screen { padding: 4px 10px 6px; }
+.menu.screens .screen .name { font-weight: 600; }
+.menu.screens .screen .what { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu.screens .screen .row { padding-top: 4px; }

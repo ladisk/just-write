@@ -220,3 +220,103 @@ test('the status dot opens a menu of the other screens: open here, show this not
   await expect.poll(async () => { await B.getByTestId('screens').click(); const t = await menu.textContent(); await B.keyboard.press('Escape'); await B.waitForTimeout(900); return t; }).toContain('No other screen is connected.');
   await B.context().close(); await G.context().close();
 });
+
+/** A page whose WebSocket goes through `rule`: it sees each message of the page (`out`) and of the server (`in`) and returns false to drop it. */
+type Rule = (dir: 'out' | 'in', m: any) => boolean | void;
+async function routed(browser: import('@playwright/test').Browser, link: string, rule: Rule, connect = true) {
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 700 } });
+  await ctx.addInitScript(() => { if (!localStorage.getItem('jw-follow')) localStorage.setItem('jw-follow', 'off'); });
+  const page = await ctx.newPage();
+  await page.routeWebSocket(/api\/ws/, ws => {
+    if (!connect) return;   // never connects: the page stays offline
+    const server = ws.connectToServer();
+    ws.onMessage(raw => { let m: any = {}; try { m = JSON.parse(String(raw)); } catch { /* binary */ } if (rule('out', m) !== false) server.send(raw); });
+    server.onMessage(raw => { let m: any = {}; try { m = JSON.parse(String(raw)); } catch { /* binary */ } if (rule('in', m) !== false) ws.send(raw); });
+  });
+  await page.goto(link);
+  return page;
+}
+
+test('the screens menu opens at once, fills in, and says why when it cannot', async ({ browser }) => {
+  for (const c of browser.contexts()) await c.close();
+  const sent: string[] = [];
+  let hold: 'drop' | 'pass' = 'pass';
+  const B = await routed(browser, links.laptop, (dir, m) => {
+    if (dir === 'out') sent.push(m.t);
+    else if (m.t === 'devices' && hold === 'drop') return false;
+  });
+  await expect(B.getByTestId('status')).toHaveClass(/synced/);
+  const A = await browser.newContext({ viewport: { width: 1100, height: 700 } }).then(async c => { const p = await c.newPage(); await p.goto(links.ipad); await expect(p.getByTestId('status')).toHaveClass(/synced/); return p; });
+  const menu = B.locator('.menu.screens');
+  const dot = B.getByTestId('screens');
+
+  // the answer never comes: the menu is there at once with the state, then says so after about 3 s
+  hold = 'drop';
+  await dot.click();
+  await expect(menu.getByTestId('screens-state')).toHaveText('Synced');
+  await expect(menu).toContainText('Looking for other screens…');
+  await expect(menu).toContainText('No answer from the server.', { timeout: 6000 });
+  // closed before the answer: a late answer does not bring it back
+  await B.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await B.waitForTimeout(900);
+  hold = 'pass';
+  await dot.click();
+  await expect(menu.locator('.screen')).toHaveCount(1);
+  await expect(menu.locator('.screen .name')).toHaveText('ipad');
+  await expect(menu.locator('.screen .what')).toHaveText('Notes list');
+  await expect(menu.getByRole('button', { name: 'Open here' })).toBeDisabled();
+  await B.keyboard.press('Escape');
+  await B.context().close(); await A.context().close();
+
+  // offline: the menu names it and asks the server nothing
+  const asked: string[] = [];
+  const O = await routed(browser, links.laptop, (dir, m) => { if (dir === 'out') asked.push(m.t); }, false);
+  await expect(O.getByTestId('status')).toHaveClass(/offline/);
+  await O.getByTestId('screens').click();
+  await expect(O.locator('.menu.screens').getByTestId('screens-state')).toHaveText('Offline');
+  await expect(O.locator('.menu.screens')).toContainText('Other screens show while connected.');
+  await O.waitForTimeout(500);
+  expect(asked).toEqual([]);
+  await O.context().close();
+});
+
+test('"Show this note there" says why when the note is not on the server or the screen is gone', async ({ browser }) => {
+  for (const c of browser.contexts()) await c.close();
+  let cut = true;   // this screen's notes and ops do not reach the server
+  const B = await routed(browser, links.laptop, (dir, m) => { if (dir === 'out' && cut && (m.t === 'meta' || m.t === 'ops')) return false; });
+  await expect(B.getByTestId('status')).toHaveClass(/synced/);
+  const actx = await browser.newContext({ viewport: { width: 1100, height: 700 } });
+  const A = await actx.newPage();
+  await A.goto(links.ipad);
+  await expect(A.getByTestId('status')).toHaveClass(/synced/);
+  await B.getByRole('button', { name: '+ New note' }).click();
+  await expect(B).toHaveURL(/#n=/);
+  await expect.poll(() => jw(B, 'window.__jw.ink().pages')).toBeGreaterThan(0);
+  const menu = B.locator('.menu.screens');
+  await B.getByTestId('screens').click();
+  await expect(menu.locator('.screen')).toHaveCount(1);
+  await menu.getByRole('button', { name: 'Show this note there' }).click();
+  await expect(B.getByText(/hasn't reached the server/)).toBeVisible();
+  await B.getByRole('button', { name: 'OK', exact: true }).click();
+  expect(new URL(A.url()).hash).toBe('');   // nothing was opened there
+
+  // the same note, once it has reached the server: it works (the menu sends it first)
+  cut = false;
+  await B.waitForTimeout(900);
+  await B.getByTestId('screens').click();
+  await expect(menu.locator('.screen')).toHaveCount(1);
+  await menu.getByRole('button', { name: 'Show this note there' }).click();
+  await expect.poll(() => new URL(A.url()).hash).toBe(new URL(B.url()).hash);
+
+  // the screen goes away while the menu is open
+  await A.evaluate(() => { location.hash = ''; });
+  await B.waitForTimeout(900);
+  await B.getByTestId('screens').click();
+  await expect(menu.locator('.screen')).toHaveCount(1);
+  await actx.close();
+  await B.waitForTimeout(800);
+  await menu.getByRole('button', { name: 'Show this note there' }).click();
+  await expect(B.getByText('That screen is no longer connected.')).toBeVisible();
+  await B.context().close();
+});

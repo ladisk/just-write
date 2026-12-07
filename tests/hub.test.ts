@@ -156,14 +156,18 @@ describe('hub', () => {
     // the laptop: the iPad (note, moved) and the phone (list); not itself, not the guest
     await b.send({ t: 'devices' });
     expect((await b.next(m => m.t === 'devices')).list).toEqual([{ device: 'ipad', note: 'sc1', title: 'Screens one' }, { device: 'phone', note: null }]);
-    // show: only to a device of the same user, and only a note the user may read
-    await b.send({ t: 'show', device: 'guest', note: 'sc1' });
-    await b.send({ t: 'show', device: 'phone', note: 'sc2' });
-    await b.send({ t: 'show', device: 'phone', note: '../x' });
-    await b.send({ t: 'show', device: 'phone', note: 'sc1' });
+    // show: only to a device of the same user, and only a note the user may read; always answered
+    const shown = async (m: object) => { await b.send({ t: 'show', ...m }); return b.next(x => x.t === 'shown'); };
+    expect(await shown({ device: 'guest', note: 'sc1' })).toEqual({ t: 'shown', ok: false, reason: 'device' });   // another user's screen
+    expect(await shown({ device: 'phone', note: 'sc2' })).toEqual({ t: 'shown', ok: false, reason: 'note' });    // a note b may not read
+    expect(await shown({ device: 'phone', note: 'nope' })).toEqual({ t: 'shown', ok: false, reason: 'note' });   // not on the server yet
+    expect(await shown({ device: 'phone', note: '../x' })).toEqual({ t: 'shown', ok: false, reason: 'note' });
+    expect(await shown({ device: 'tablet', note: 'sc1' })).toEqual({ t: 'shown', ok: false, reason: 'device' }); // not connected
+    expect(await shown({ device: 'laptop', note: 'sc1' })).toEqual({ t: 'shown', ok: false, reason: 'device' }); // itself
+    expect(await shown({ device: 'phone', note: 'sc1' })).toEqual({ t: 'shown', ok: true });
     expect(await c.next(m => m.t === 'go')).toEqual({ t: 'go', note: 'sc1' });
-    // the guest (another user) was not asked
-    expect(await Promise.race([g.next(m => m.t === 'go'), new Promise(r => setTimeout(r, 150, 'none'))])).toBe('none');
+    // the guest (another user) was not asked, and the earlier refusals reached nobody
+    expect(await Promise.race([g.next(m => m.t === 'go'), c.next(m => m.t === 'go'), new Promise(r => setTimeout(r, 150, 'none'))])).toBe('none');
     for (const x of [a, b, g, c]) x.ws.close();
   });
 

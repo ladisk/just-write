@@ -111,7 +111,7 @@ function start() {
   document.addEventListener('click', e => {
     const b = (e.target as Element).closest?.('.dotbtn');
     if (!b || menuJustClosed()) return;   // a tap that closes a menu only closes it
-    import('./screens.ts').then(m => m.screensMenu(b, sync, openId, followNote));
+    import('./screens.ts').then(m => m.screensMenu(b, sync, openId, followNote));   // opens at once, fills in when the server answers
   });
   addEventListener('hashchange', route);
   route();

@@ -251,17 +251,21 @@ export class Sync {
       this.pulls.set(note, () => end(true));
     });
   }
-  /** Sends a request and waits for the answer of type `t`; null when offline or no answer in 8 s. */
-  ask(m: unknown, t: string): Promise<any> {
+  /** Sends a request and waits for the answer of type `t`; null when offline or no answer in `ms` (8 s). */
+  ask(m: unknown, t: string, ms = 8000): Promise<any> {
     if (!this.authed || !this.send(m)) return Promise.resolve(null);
     return new Promise(res => {
       const end = (v: any) => { clearTimeout(timer); this.waits.delete(t); res(v); };
-      const timer = setTimeout(end, 8000, null);
+      const timer = setTimeout(end, ms, null);
       this.waits.set(t, end);
     });
   }
-  /** Asks another screen of this user to open a note and follow this one. */
-  show(device: string, note: string) { return this.send({ t: 'show', device, note }); }
+  /** Asks another screen of this user to open a note and follow this one. The note's pending meta and ops go first
+   * (the same socket keeps the order), so the server knows the note. Returns the server's `shown` answer, null if none. */
+  async show(device: string, note: string): Promise<{ ok: boolean; reason?: string } | null> {
+    await this.flush();
+    return this.ask({ t: 'show', device, note }, 'shown', 3000);
+  }
   /** Asks for the open note again: the server sends the latest views of the other screens in it. */
   reopen() {
     if (this.openNote && this.authed) this.send({ t: 'open', note: this.openNote.note, have: this.openNote.have() });

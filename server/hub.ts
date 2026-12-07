@@ -283,11 +283,15 @@ export class Hub {
         return this.send(c, { t: 'devices', list: out });
       }
       case 'show': {
-        // this screen asks another device of the same user to open a note it may read, and follow this screen
-        if (typeof m.device !== 'string' || typeof m.note !== 'string' || !NAME_RE.test(m.note) || m.device === device) return;
-        if (!this.access(user, m.note)) return;
-        for (const o of this.clients) if (o.device === m.device && o.user === user) this.send(o, { t: 'go', note: m.note });
-        return;
+        // this screen asks another device of the same user to open a note it may read, and follow this screen;
+        // always answered: ok, or why not (`device`: that screen is not connected, `note`: not on the server yet or not readable)
+        const ack = (ok: boolean, reason?: string) => this.send(c, { t: 'shown', ok, ...(reason && { reason }) });
+        if (typeof m.device !== 'string' || typeof m.note !== 'string' || !NAME_RE.test(m.note)) return ack(false, 'note');
+        if (!this.access(user, m.note)) return ack(false, 'note');
+        const to = [...this.clients].filter(o => o.device === m.device && o.device !== device && o.user === user);
+        if (!to.length) return ack(false, 'device');
+        for (const o of to) this.send(o, { t: 'go', note: m.note });
+        return ack(true);
       }
       case 'ops': {
         if (typeof m.note !== 'string' || !NAME_RE.test(m.note) || !Array.isArray(m.ops)) return;
