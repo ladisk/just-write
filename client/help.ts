@@ -25,7 +25,7 @@ const TOOLS: [string, string, string][] = [
 
 const LIST: [string, string, string][] = [
   ['gear', 'Settings', 'On the list of notes. Opens the Settings panel on the right (the whole screen on a phone) with the settings of this device: "Draw with finger", then Pens, Palette, Gestures, Defaults for notes, Look, Tools and Follow (tap a row to go in, tap the name at the top left to go back), the maths solver, this help and the version with "Check for update". Done closes it; so does Esc. In a note the same panel is More > Settings. "Admin page" opens the page for devices, users and pairing codes in a new tab; only the owner sees it, and only when the server knows its address.'],
-  ['more', 'Note actions', 'The \u22ef button on a note in the list: rename, move to a folder, delete, A4 pages or infinite canvas, background, and PDF export. Export first fetches the latest changes from the server.'],
+  ['more', 'Note actions', 'The \u22ef button on a note in the list: rename ("Add date" puts the note creation date at the start of the title, e.g. 26-12-07), move to a folder, delete, A4 pages or infinite canvas, background, and PDF export. Export first fetches the latest changes from the server.'],
   ['share', 'Share', 'Only with more than one user. "Share\u2026" in a note\'s \u22ef menu, or the Share button on a folder: pick a user and Read or Write. Notes shared with you are in "Shared with me"; a read-only note shows "Read only" and cannot be changed.'],
 ];
 

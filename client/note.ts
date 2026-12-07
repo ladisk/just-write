@@ -9,7 +9,7 @@ import * as dev from './device.ts';
 import { gestures, run as runAction, type ActionCallbacks } from './gestures.ts';
 import { createInk, SHAPES, type Ink, type ShapeKind, type ToolKind } from './ink.ts';
 import { shown } from './look.ts';
-import { saveLook, saveTitle, type Look } from './note-meta.ts';
+import { dateButton, saveLook, saveTitle, type Look } from './note-meta.ts';
 import * as pens from './pens.ts';
 import { initPressNames } from './press-name.ts';
 import { nextId, raiseCounter, type Sync } from './sync.ts';
@@ -367,7 +367,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   const titleEl = h('div', { class: 'ntitle', 'data-testid': 'note-title' }, title);
   const showTitle = () => { titleEl.textContent = title; titleEl.title = title; };
   async function rename() {
-    const t = await ask('Rename note', title);
+    const t = await ask('Rename note', title, dateButton(meta?.created ?? Date.now()));
     if (!t) return;
     title = t; showTitle();
     await saveTitle(sync, noteId, t);

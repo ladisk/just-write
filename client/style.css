@@ -74,6 +74,7 @@ ul.notes .icon:active { background: var(--list); }
 .modal .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 17px; }
 .modal .check input { width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; }
 .modal-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.modal-buttons .left { margin-right: auto; }
 .modal-buttons button { min-height: 44px; min-width: 88px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
 .modal-buttons .primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .modal-buttons .danger { background: var(--danger); color: #fff; border-color: var(--danger); }

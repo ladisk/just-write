@@ -18,6 +18,14 @@ export async function saveLook(sync: Sync, note: string, change: Look, fallback?
   return next;
 }
 
+/** "Add date" in the Rename dialog: the note's creation date (YY-MM-DD) at the start, replacing one already there. */
+export function withDate(title: string, created: number): string {
+  const d = new Date(created), p = (n: number) => String(n).padStart(2, '0');
+  const rest = title.replace(/^\d{2}-\d{2}-\d{2}\s*/, '').replace(/^Untitled$/, '');
+  return `${p(d.getFullYear() % 100)}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${rest}`;
+}
+export const dateButton = (created: number) => ({ label: 'Add date', apply: (v: string) => withDate(v, created) });
+
 export async function saveTitle(sync: Sync, note: string, title: string) {
   const m = await db.getNote(note);
   if (m) await db.putNotes([{ ...m, title }]);

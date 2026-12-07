@@ -184,6 +184,11 @@ test('row menu: rename, page kind and background reach a second device live', as
   await p.screenshot({ path: `${SHOTS}/list-note-menu-1366x1024.png` });
   await menu(p).getByRole('button', { name: 'Rename', exact: true }).click();
   await p.locator('.modal input').fill('Beta renamed');
+  await p.locator('.modal').getByRole('button', { name: 'Add date' }).click();   // the note's date goes first, once
+  await p.locator('.modal').getByRole('button', { name: 'Add date' }).click();
+  await expect(p.locator('.modal input')).toHaveValue(/^\d{2}-\d{2}-\d{2} Beta renamed$/);
+  await p.screenshot({ path: `${SHOTS}/rename-add-date-1366x1024.png` });
+  await p.locator('.modal input').fill('Beta renamed');
   await p.locator('.modal button[type=submit]').click();
   await expect(rowOf(p, 'Beta renamed')).toHaveCount(1);
   await expect(B.page.getByTestId('note-title')).toHaveText('Beta renamed');

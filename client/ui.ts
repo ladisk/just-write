@@ -28,11 +28,14 @@ export function modal(build: (close: (v: unknown) => void) => Node[]): Promise<u
 }
 
 /** Asks for a line of text; null if cancelled. */
-export function ask(title: string, value: string): Promise<string | null> {
+export function ask(title: string, value: string, extra?: { label: string; apply: (v: string) => string }): Promise<string | null> {
   return modal(close => {
     const input = h('input', { type: 'text', value, 'aria-label': title, enterkeyhint: 'done' });
+    const more = extra && h('button', { type: 'button', class: 'left', onclick: () => {
+      input.value = extra.apply(input.value); input.focus(); input.setSelectionRange(input.value.length, input.value.length);
+    } }, extra.label);
     const form = h('form', {}, h('h2', {}, title), input,
-      h('div', { class: 'modal-buttons' },
+      h('div', { class: 'modal-buttons' }, ...(more ? [more] : []),
         h('button', { type: 'button', onclick: () => close(null) }, 'Cancel'),
         h('button', { type: 'submit', class: 'primary' }, 'OK')));
     form.addEventListener('submit', e => { e.preventDefault(); close(input.value.trim() || null); });

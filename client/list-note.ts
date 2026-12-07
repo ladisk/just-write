@@ -9,7 +9,7 @@ import type { NoteMeta, PageKind } from '../shared/ops.ts';
 import * as db from './db.ts';
 import { me } from './sync.ts';
 import { bgMenu, btn, type LookCtx } from './menus.ts';
-import { saveLook, saveTitle } from './note-meta.ts';
+import { dateButton, saveLook, saveTitle } from './note-meta.ts';
 import { deleteNote, moveNote, type ListCtx } from './list-more.ts';
 import { ask, h, popMenu } from './ui.ts';
 
@@ -46,7 +46,7 @@ export function noteMenu(anchor: Element, c: ListCtx, n: NoteMeta, folders: stri
     h('div', { class: 'menu-head nt' }, n.title),
     me().n > 1 ? btn('Share…', () => { import('./list-share.ts').then(m => m.shareDialog(c.sync, 'note', n.id, cur.title)); }, {}, 'share') : null,
     btn('Rename', async () => {
-      const t = await ask('Rename note', n.title);
+      const t = await ask('Rename note', n.title, dateButton(cur.created ?? Date.now()));
       if (!t || t === n.title) return;
       await saveTitle(c.sync, n.id, t);
       c.draw();
