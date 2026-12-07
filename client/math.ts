@@ -14,6 +14,7 @@ import 'mathjax-full/js/input/tex/ams/AmsConfiguration.js';
 import 'mathjax-full/js/input/tex/newcommand/NewcommandConfiguration.js';
 import 'mathjax-full/js/input/tex/noundefined/NoUndefinedConfiguration.js';
 import type { Stroke } from '../shared/ops.ts';
+import { tracePath } from './curve.ts';
 import { getKey } from './sync.ts';
 import { h, modal } from './ui.ts';
 
@@ -55,10 +56,7 @@ export async function selectionPng(strokes: Stroke[]): Promise<string> {
   for (const s of strokes) {
     g.lineWidth = s.w;
     g.beginPath();
-    g.moveTo(s.p[0], s.p[1]);
-    // a dot: a line of length 0 draws nothing with some engines, so make it a tiny one
-    if (s.p.length === 2) g.lineTo(s.p[0] + 0.01, s.p[1]);
-    for (let i = 2; i + 1 < s.p.length; i += 2) g.lineTo(s.p[i], s.p[i + 1]);
+    tracePath(g, s.p);
     g.stroke();
   }
   const url = cv.toDataURL('image/png');

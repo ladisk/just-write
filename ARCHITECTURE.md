@@ -62,6 +62,15 @@ is plain JSON lines and is documented in the repo.
   grey on a page. When the view is still, and in time left over in a frame, the ring of tiles
   just outside the screen is rendered, so a pan mostly finds its tiles ready. Nothing of this runs
   while the pen is down.
+- **Smooth handwriting** (`client/curve.ts`): Safari gives a pen's points on whole CSS pixels and
+  repeats some, so raw strokes are a staircase, and the hand's tremor shows. The points are
+  cleaned as they come (repeats and A, B, A back-steps dropped) and smoothed along the stroke with a
+  Gaussian 2.5 screen px wide; the window is cut to the same length on both sides, so the ends stay
+  where the pen touched and lifted. The live stroke is drawn from the settled points, about 5 px
+  behind the pen. When the pen lifts, Ramer–Douglas–Peucker keeps the points needed to stay within
+  0.5 px (a fifth to a tenth of the raw ones), and that is what is saved. Every stroke (old ones
+  and Saber's too) is drawn, on screen and in the PDF, as a smooth curve through its points; a turn
+  sharper than 80° stays a corner, so shapes and cusps stay sharp.
 - **Menus and the notes list**: a small UI library (Preact or Svelte). It is used only for
   menus, never for the ink.
 - **Offline**: the app's files are cached by the browser (service worker), and notes are

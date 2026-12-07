@@ -246,6 +246,22 @@ test('the eraser end of a pen erases, then the tip draws again', async () => {
   expect(errors).toEqual([]);
 });
 
+test('a shaky straight line on whole pixels is saved smooth, with a few points', async () => {
+  const p = A.page;
+  // 400 moves along a line, jittering a pixel up and down, as Safari gives a pen's points
+  await p.mouse.move(300, 800); await p.mouse.down();
+  for (let i = 1; i <= 400; i++) await p.mouse.move(300 + i, 800 + (i % 3 === 0 ? 1 : 0) - (i % 5 === 0 ? 1 : 0));
+  await p.mouse.up();
+  await expect.poll(() => visible(B.page)).toBe(6);
+  const st = (await strokes(B.page))[5];
+  expect(st.p.length / 2).toBeLessThanOrEqual(6);
+  const [x0, y0] = await jw(p, `window.__jw.ink().toScreen(${st.p[0]}, ${st.p[1]})`);
+  const [x1, y1] = await jw(p, `window.__jw.ink().toScreen(${st.p.at(-2)}, ${st.p.at(-1)})`);
+  expect(Math.hypot(x0 - 300, y0 - 800)).toBeLessThan(1);   // the ends stay where the pen touched and lifted
+  expect(Math.hypot(x1 - 700, y1 - 800)).toBeLessThan(1.5);
+  expect(errors).toEqual([]);
+});
+
 test('toolbar on iPad portrait: nothing cut off, the pens scroll', async ({ browser }) => {
   const S = await device(browser, 'small', { width: 820, height: 1180 });
   const p = S.page;

@@ -23,9 +23,9 @@ describe('buildPdf', () => {
     expect(doc.getPageCount()).toBe(3);
     for (const p of doc.getPages()) expect(size(p)).toEqual([PAGE_W, PAGE_H]);
     const c0 = content(doc.getPage(0));
-    expect(c0).toMatch(/ m\n/); expect(c0).toMatch(/ l\n/); expect(c0).toMatch(/\nS\n/);
+    expect(c0).toMatch(/ m\n/); expect(c0).toMatch(/ c\n/); expect(c0).toMatch(/\nS\n/);   // a smooth curve
     expect(c0).toMatch(/1 J\n/); expect(c0).toMatch(/1 j\n/);
-    expect(content(doc.getPage(1))).not.toMatch(/ l\n/);
+    expect(content(doc.getPage(1))).not.toMatch(/ c\n/);
     expect(doc.getTitle()).toBe('T');
   });
 
@@ -111,7 +111,7 @@ describe('buildPdf', () => {
   it('uses the line spacing and width of the note', async () => {
     const s = note([pen('a:1', 100)]);
     const lines = async (m: any) => content((await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4', ...m }))).getPage(0))
-      .split('\n').filter(l => / l$/.test(l)).length - 2;
+      .split('\n').filter(l => / l$/.test(l)).length;   // the stroke is curves (c), the lines are the background
     const n24 = await lines({ bg: 'lined' }), n48 = await lines({ bg: 'lined', bgGap: 48 });
     expect(n24).toBeGreaterThanOrEqual(Math.floor(PAGE_H / 24) - 2);
     expect(Math.abs(n48 - n24 / 2)).toBeLessThanOrEqual(1);

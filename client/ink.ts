@@ -17,6 +17,7 @@ import {
 import type { Change, NoteState, PageLayout } from '../shared/state.ts';
 import type { Gesture } from './gestures.ts';
 import { colours, PAPER, shown } from './look.ts';
+import { SIMPLIFY_PX, SMOOTH_PX, Smoother, simplify, tracePath } from './curve.ts';
 
 const TILE = 512, MAX_TILES = 160, CELL = 128, BUDGET_MS = 6;
 /** The colours PDF export draws (white paper); the screen uses the look of the device (PAPER in device.ts). */
@@ -98,9 +99,7 @@ function polyLen(p: number[], from: number) {
 
 function makePath(p: ArrayLike<number>) {
   const path = new Path2D();
-  path.moveTo(p[0], p[1]);
-  if (p.length === 2) path.lineTo(p[0] + 0.01, p[1]);
-  for (let i = 2; i < p.length; i += 2) path.lineTo(p[i], p[i + 1]);
+  tracePath(path, p);
   return path;
 }
 
@@ -500,6 +499,7 @@ export function createInk(host: InkHost, state: NoteState) {
   // ---------- pen ----------
   let penId: number | null = null, penUpAt = 0;
   let cur: number[] | null = null, curId: string | null = null, curInk: Omit<Line, 'p'> = { tool: 'pen', color: '#111111', w: PEN_WIDTH };
+  let smoother: Smoother | null = null;   // cleans and smooths the pen's points into `cur` (its `out`)
   let curShow = '';   // the colour the live stroke shows (the stored one, mapped for a dark page once at its start)
   let curLen = 0;   // length of the live stroke so far: the dash phase of its next segments
   let endX = 0, endY = 0;   // screen point of the pen now (where a stroke ends)
@@ -579,7 +579,9 @@ export function createInk(host: InkHost, state: NoteState) {
     const ink = { tool: tool.ink, color: tool.color, w: tool.w, ...(tool.dash && { dash: tool.dash, ...(tool.gap !== undefined && { gap: tool.gap }) }) };
     if (tool.kind === 'pen' || tool.kind === 'hl') {
       curInk = ink; curShow = shown(ink.color);
-      cur = q;
+      smoother = new Smoother(SMOOTH_PX / s);
+      smoother.push(q[0], q[1]);
+      cur = smoother.out;
       host.live({ t: 'b', id: curId, p: roundPts(cur), ...curInk });
       drawLive(0);
       return;
@@ -607,7 +609,8 @@ export function createInk(host: InkHost, state: NoteState) {
     if (!cur) return;
     endX = e.clientX; endY = e.clientY;
     const from = cur.length - 2;
-    for (const ce of coalesced(e)) { const [x, y] = toDoc(ce.clientX, ce.clientY); cur.push(x, y); }
+    for (const ce of coalesced(e)) { const [x, y] = toDoc(ce.clientX, ce.clientY); smoother!.push(x, y); }
+    if (cur.length - 2 === from) return;
     drawLive(from);
     host.live({ t: 'p', id: curId!, p: roundPts(cur.slice(from + 2)) });
   }
@@ -640,10 +643,13 @@ export function createInk(host: InkHost, state: NoteState) {
       return;
     }
     if (!cur) return;
-    const id = curId!, stroke: Stroke = { ...curInk, p: roundPts(cur) };
+    const from = cur.length - 2;
+    smoother!.finish();
+    if (cur.length - 2 > from) host.live({ t: 'p', id: curId!, p: roundPts(cur.slice(from + 2)) });
+    const id = curId!, stroke: Stroke = { ...curInk, p: roundPts(simplify(cur, SIMPLIFY_PX / s)) };
     host.live({ t: 'e', id });
     if (curInk.tool === 'hl') { clearOverlay = true; request(); }
-    cur = null; curId = null;
+    cur = null; curId = null; smoother = null;
     host.commit(id, stroke);   // comes back through apply(), which adds it to the tiles
     host.ended?.(endX, endY);
   }
@@ -660,7 +666,7 @@ export function createInk(host: InkHost, state: NoteState) {
       const id = cur ? curId! : shape!.id;
       host.live({ t: 'x', id }); host.live({ t: 'e', id });   // 'x' drops it at once; older screens drop it after 'e'
       if (cur && curInk.tool === 'hl') clearOverlay = true;
-      cur = null; curId = null; shape = null;
+      cur = null; curId = null; shape = null; smoother = null;
     } else if (erasing) {
       erasing = null;
       for (const id of erased) { hidden.delete(id); const st = strokes.get(id); if (st) refresh(st); }
