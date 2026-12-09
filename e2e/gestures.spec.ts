@@ -182,6 +182,21 @@ test('no browser menu on the page (a two-finger tap or a long press opens it on 
   await ctx.close();
 });
 
+test('no arrow under a pen or a finger on the page; the mouse keeps it', async ({ browser }) => {
+  const { ctx, page: p } = await device(browser, 'ipad');
+  await newNote(p);
+  const cursorAfter = (pointerType: string) => p.evaluate(t => {
+    const c = document.querySelector('canvas.ink') as HTMLCanvasElement;
+    c.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: t, clientX: 400, clientY: 500 }));
+    return getComputedStyle(c).cursor;
+  }, pointerType);
+  expect(await cursorAfter('pen')).toBe('none');
+  expect(await cursorAfter('mouse')).not.toBe('none');
+  expect(await cursorAfter('touch')).toBe('none');
+  await ctx.close();
+  expect(errors).toEqual([]);
+});
+
 test('one-shot shape returns to the pen; the eraser stays by default', async ({ browser }) => {
   const { ctx, page: p } = await device(browser, 'ipad');
   const m = await settings(p);
