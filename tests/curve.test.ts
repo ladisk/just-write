@@ -25,6 +25,16 @@ describe('Smoother', () => {
     expect(out.slice(0, 2)).toEqual([0, 0]);
     expect(out.slice(-2)).toEqual([3, 0]);
   });
+  it('draws the unsettled tail up to the pen, and it becomes the settled end when the pen lifts', () => {
+    const sm = new Smoother(1);
+    for (let i = 0; i <= 20; i++) sm.push(i, Math.sin(i / 3) * 2);
+    const settled = sm.out.length, t = sm.tail();
+    expect(settled).toBeLessThan(42);
+    expect(t.slice(0, 2)).toEqual(sm.out.slice(settled - 2, settled));   // starts at the last settled point
+    expect(t.slice(-2)).toEqual([20, Math.sin(20 / 3) * 2]);             // ends at the tip
+    const out = sm.finish();
+    expect(out.slice(settled)).toEqual(t.slice(2));
+  });
   it('takes the staircase out of a diagonal on whole pixels', () => {
     const p: number[] = [];
     for (let i = 0; i < 40; i++) p.push(i, i, i + 1, i);   // steps along y = x

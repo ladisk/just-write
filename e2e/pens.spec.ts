@@ -262,6 +262,29 @@ test('a shaky straight line on whole pixels is saved smooth, with a few points',
   expect(errors).toEqual([]);
 });
 
+test('the ink reaches the pen tip while drawing, on this screen and on the one that watches', async () => {
+  const p = A.page;
+  // darkest pixel around a screen point (CSS px) of the page canvas
+  const darkest = (pg: typeof p, x: number, y: number) => pg.evaluate(([x, y]) => {
+    const c = document.querySelector('canvas.ink') as HTMLCanvasElement, k = devicePixelRatio;
+    const d = c.getContext('2d')!.getImageData(Math.round(x * k) - 2, Math.round(y * k) - 2, 5, 5).data;
+    let m = 255;
+    for (let i = 0; i < d.length; i += 4) m = Math.min(m, (d[i] + d[i + 1] + d[i + 2]) / 3);
+    return m;
+  }, [x, y]);
+  await p.mouse.move(300, 900); await p.mouse.down();
+  for (let i = 1; i <= 100; i++) await p.mouse.move(300 + 2 * i, 900);
+  expect(await darkest(p, 500, 900)).toBeLessThan(128);
+  // the same point on the other screen, which draws the strokes that come live
+  const [o0, , o1] = [...await jw(p, 'window.__jw.ink().toScreen(0, 0)'), (await jw(p, 'window.__jw.ink().toScreen(1, 0)'))[0]];
+  const sc = o1 - o0, oy = (await jw(p, 'window.__jw.ink().toScreen(0, 0)'))[1];
+  const [bx, by] = await jw(B.page, `window.__jw.ink().toScreen(${(500 - o0) / sc}, ${(900 - oy) / sc})`);
+  await expect.poll(() => darkest(B.page, bx, by)).toBeLessThan(128);
+  await p.mouse.up();
+  await expect.poll(() => visible(B.page)).toBe(7);
+  expect(errors).toEqual([]);
+});
+
 test('toolbar on iPad portrait: nothing cut off, the pens scroll', async ({ browser }) => {
   const S = await device(browser, 'small', { width: 820, height: 1180 });
   const p = S.page;

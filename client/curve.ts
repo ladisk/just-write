@@ -4,8 +4,9 @@
 // Safari gives a pen's coalesced points on whole CSS pixels and repeats some of them (A, B, A, B),
 // so a raw stroke is a staircase with spikes, and the hand's tremor shows as wobble. The points are
 // smoothed along the stroke with a Gaussian a few screen pixels wide; the window is cut to the same length on both sides, so the ends
-// stay where the pen touched and lifted. A point settles once the pen is a window further on: the
-// live stroke lags about 5 px (a millimetre) behind the pen. When the pen lifts, Ramer–Douglas–Peucker keeps
+// stay where the pen touched and lifted. A point settles once the pen is a window further on; until
+// then the tail is drawn from the points smoothed as if the stroke ended there, so the ink stays
+// at the tip, and is replaced as the points settle. When the pen lifts, Ramer–Douglas–Peucker keeps
 // only the points needed to stay within a fraction of a pixel, and the curve fills in between.
 
 /** Gaussian width and its window, and the thinning tolerance, in screen px (divided by the scale). */
@@ -39,24 +40,42 @@ export class Smoother {
   /** The stroke ended: settles the rest. */
   finish() { this.settle(true); return this.out; }
 
+  /**
+   * The points not settled yet, smoothed as if the stroke ended now (the window cut short like at
+   * an end), after the last settled point: drawn at once so the ink stays at the tip, and replaced
+   * as the points settle. Its last point is the latest raw point.
+   */
+  tail(): number[] {
+    const a = this.arc, last = a[a.length - 1], n = this.out.length;
+    const t = n ? [this.out[n - 2], this.out[n - 1]] : [];
+    for (let i = n / 2; i < a.length; i++) t.push(...this.at(i, last));
+    return t;
+  }
+
   private settle(end: boolean) {
-    const r = this.raw, a = this.arc, last = a[a.length - 1];
+    const a = this.arc, last = a[a.length - 1];
     for (let i = this.out.length / 2; i < a.length; i++) {
       if (!end && last - a[i] < Math.min(this.reach, a[i])) break;   // its window is not all there yet
-      const w = Math.min(this.reach, a[i], last - a[i]);
-      if (w <= 0) { this.out.push(r[2 * i], r[2 * i + 1]); continue; }
-      let sx = 0, sy = 0, sw = 0;
-      const k2 = -1 / (2 * this.sigma * this.sigma);
-      for (let j = i; j >= 0 && a[i] - a[j] <= w; j--) {
-        const g = Math.exp((a[i] - a[j]) ** 2 * k2) * (j === i ? 0.5 : 1);
-        sx += g * r[2 * j]; sy += g * r[2 * j + 1]; sw += g;
-      }
-      for (let j = i; j < a.length && a[j] - a[i] <= w; j++) {
-        const g = Math.exp((a[j] - a[i]) ** 2 * k2) * (j === i ? 0.5 : 1);
-        sx += g * r[2 * j]; sy += g * r[2 * j + 1]; sw += g;
-      }
-      this.out.push(sx / sw, sy / sw);
+      this.out.push(...this.at(i, last));
     }
+  }
+
+  /** Raw point i smoothed with the window that fits on both sides when the stroke so far ends at `last`. */
+  private at(i: number, last: number): [number, number] {
+    const r = this.raw, a = this.arc;
+    const w = Math.min(this.reach, a[i], last - a[i]);
+    if (w <= 0) return [r[2 * i], r[2 * i + 1]];
+    let sx = 0, sy = 0, sw = 0;
+    const k2 = -1 / (2 * this.sigma * this.sigma);
+    for (let j = i; j >= 0 && a[i] - a[j] <= w; j--) {
+      const g = Math.exp((a[i] - a[j]) ** 2 * k2) * (j === i ? 0.5 : 1);
+      sx += g * r[2 * j]; sy += g * r[2 * j + 1]; sw += g;
+    }
+    for (let j = i; j < a.length && a[j] - a[i] <= w; j++) {
+      const g = Math.exp((a[j] - a[i]) ** 2 * k2) * (j === i ? 0.5 : 1);
+      sx += g * r[2 * j]; sy += g * r[2 * j + 1]; sw += g;
+    }
+    return [sx / sw, sy / sw];
   }
 }
 

@@ -66,8 +66,11 @@ is plain JSON lines and is documented in the repo.
   repeats some, so raw strokes are a staircase, and the hand's tremor shows. The points are
   cleaned as they come (repeats and A, B, A back-steps dropped) and smoothed along the stroke with a
   Gaussian 2.5 screen px wide; the window is cut to the same length on both sides, so the ends stay
-  where the pen touched and lifted. The live stroke is drawn from the settled points, about 5 px
-  behind the pen. When the pen lifts, Ramer–Douglas–Peucker keeps the points needed to stay within
+  where the pen touched and lifted. A point settles once the pen is a window (about 5 px)
+  further on; the tail not settled yet is smoothed as if the stroke ended there and drawn at once,
+  so the ink stays at the tip. Each pen event paints the old tail's box back from the tiles and
+  draws the new one; other screens get the tail as a live `t` message, which replaces the last
+  one. When the pen lifts, Ramer–Douglas–Peucker keeps the points needed to stay within
   0.5 px (a fifth to a tenth of the raw ones), and that is what is saved. Every stroke (old ones
   and Saber's too) is drawn, on screen and in the PDF, as a smooth curve through its points; a turn
   sharper than 80° stays a corner, so shapes and cusps stay sharp.
