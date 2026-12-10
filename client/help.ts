@@ -4,7 +4,7 @@
 import { h, icon } from './ui.ts';
 
 const TOOLS: [string, string, string][] = [
-  ['back', 'Back to notes', 'Closes the note and shows the list of notes. The note is saved all the time.'],
+  ['back', 'Back to notes', 'Closes the note and shows the list of notes. The note is saved all the time. A note opens where you left it on this device (Follow on: where the other screen is).'],
   ['expand', 'Full screen', 'Next to Back. Turns full screen on and off. Shown only where the browser offers full screen (not on an iPhone). On a narrow phone it is in the row at the top of the More menu.'],
   ['tools-hide', 'Hide the tools', 'Next to Back. Hides the tools, for working with the palette or the side bar alone: only Back, Full screen and Show the tools stay, as a small panel, and the page goes up to the top. Tap Show the tools to bring them back. Kept per device.'],
   ['pencil', 'Pens', 'The row of pens and highlighters. Tap one to write with it; tap it again to change its colour, width and line.'],
@@ -38,7 +38,7 @@ const GESTURES: [string, string][] = [
   ['Double tap the page', 'By default brings the floating palette there (when it is on in the Floating style; the side bar ignores it); with the mouse, a double click. Not with a pen, and not while "Draw with finger" is on (then it is two dots; drag the button instead).'],
   ['Swipe left or right', 'One finger sideways. Nothing by default. It works only while "Scroll up and down only" is on, so the page does not move.'],
   ['Settings > Gestures', 'Picks what each tap, swipe and the pen side button does: undo, redo, pen or eraser, last tool, eraser, lasso, laser, arrow, shape, palette, fit width or Follow. A short label at the top names what happened.'],
-  ['Settings > Defaults', 'Open at fit width, Lock zoom and Scroll up and down only for every note. A switch in a note\'s More > View gives that note its own value.'],
+  ['Settings > Defaults', 'Open at fit width, Lock zoom and Scroll up and down only for every note. A switch in a note\'s More > View gives that note its own value. Open at fit width is for a note this device has not opened yet; later it opens where you left it.'],
   ['Settings > Look', 'Colours: Warm paper (cream paper, soft desk, dark blue active tool), Calm (white paper, light blue active tool), Dark (dark pages, black ink shows light, other ink a little lighter; the stored colours stay) or Auto (Warm paper by day, Dark by night, as the device is set). Bar: Full width, or Floating, where Back and the tools are two separate panels over the page. On a phone the bar is always full width. Kept per device; PDF export stays white.'],
   ['Settings > Tools', 'After one shape, or one eraser stroke, go back to the pen you used before, or stay on the tool.'],
   ['Fit width', 'In the More menu, under View. Fits the page to the screen width; tap it again to go back.'],

@@ -71,11 +71,17 @@ export interface InkHost {
   gesture(g: Gesture, at?: { x: number; y: number }): boolean;
   /** Whether a note that opens fits the page width. */
   openFit?(): boolean;
+  /** Where this device last left the note: top-left doc point and zoom as a share of fit width; null opens at the top. */
+  openView?(): SavedView | null;
+  /** The view moved (here or by following); called at most once a frame. */
+  keepView?(v: SavedView): void;
   /** One shape was drawn, or one eraser stroke erased something (one-shot tools). */
   oneDone?(kind: 'shape' | 'eraser'): void;
 }
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
+/** A view kept per note and device: the doc point at the top left under the toolbar, zoom = scale / fit-width scale. */
+export type SavedView = { x0: number; y0: number; z: number };
 export interface Look { pages: PageKind; bg: BgKind; bgGap?: number; bgW?: number }
 
 interface RStroke extends Box {
@@ -254,7 +260,7 @@ export function createInk(host: InkHost, state: NoteState) {
     const vy = Math.min(Math.max((host.topInset - oy) / s, y0 - 0.8 * vh), y1 - 0.2 * vh);
     ox = -vx * s; oy = host.topInset - vy * s;
   }
-  let initial = true;
+  let initial = true, kept = { s: 0, ox: 0, oy: 0 };
   function resize() {
     dpr = window.devicePixelRatio || 1;
     W = document.documentElement.clientWidth; H = window.visualViewport ? Math.round(window.visualViewport.height) : innerHeight;
@@ -264,8 +270,13 @@ export function createInk(host: InkHost, state: NoteState) {
     }
     // a rotation changes what this screen shows, so followers get it; opening a note does not
     if (initial) {
-      if (host.openFit?.()) { s = W / PAGE_W; ox = 0; } else { s = Math.min((W - 32) / PAGE_W, 3); ox = (W - PAGE_W * s) / 2; }
-      oy = host.topInset; initial = false;
+      const v = host.openView?.();
+      if (v) { s = Math.min(Math.max(v.z * W / PAGE_W, 0.3), 8); ox = -v.x0 * s; oy = host.topInset - v.y0 * s; }
+      else {
+        if (host.openFit?.()) { s = W / PAGE_W; ox = 0; } else { s = Math.min((W - 32) / PAGE_W, 3); ox = (W - PAGE_W * s) / 2; }
+        oy = host.topInset;
+      }
+      initial = false; kept = { s, ox, oy };
     }
     else viewDirty = true;
     snap(); setBase(s); request(true);
@@ -441,6 +452,10 @@ export function createInk(host: InkHost, state: NoteState) {
     if (cur) drawLive(0);
     else if (clearOverlay) { clearOverlay = false; octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height); ov.style.display = 'none'; }
     if (viewDirty) { viewDirty = false; sendView(); }
+    if (s !== kept.s || ox !== kept.ox || oy !== kept.oy) {
+      kept = { s, ox, oy };
+      host.keepView?.({ x0: round2(-ox / s), y0: round2((host.topInset - oy) / s), z: Math.round(s / (W / PAGE_W) * 1000) / 1000 });
+    }
     frameMax = Math.max(frameMax, performance.now() - t0);
     if (missing || moving || laserOn) request();
     else idleRing();

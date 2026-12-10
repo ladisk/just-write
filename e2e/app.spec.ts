@@ -167,6 +167,32 @@ test('the app shell opens offline (service worker)', async ({ browser }) => {
   await d.ctx.close();
 });
 
+test('a note opens where this device left it: back to the list and in, and after a reload', async ({ browser }) => {
+  const d = await device(browser, 'bot', undefined, false), p = d.page;
+  await p.locator('ul.notes li .title').first().click();
+  await expect.poll(() => visible(p)).toBe(3003);
+  const top = await jw(p, 'window.__jw.ink().oy');
+  await p.mouse.move(600, 600);
+  for (let i = 0; i < 8; i++) await p.mouse.wheel(0, 400);
+  await p.keyboard.down('Control'); await p.mouse.wheel(0, -200); await p.keyboard.up('Control');
+  await p.waitForTimeout(800);   // written half a second after the view stops
+  const left = await jw(p, '(({ s, ox, oy }) => ({ s, ox, oy }))(window.__jw.ink())');
+  expect(left.oy).toBeLessThan(top - 1000);
+  const near = async () => {
+    await expect.poll(() => visible(p)).toBe(3003);
+    const v = await jw(p, '(({ s, ox, oy }) => ({ s, ox, oy }))(window.__jw.ink())');
+    expect(v.s).toBeCloseTo(left.s, 2);
+    expect(Math.abs(v.ox - left.ox)).toBeLessThan(2);
+    expect(Math.abs(v.oy - left.oy)).toBeLessThan(2);
+  };
+  await p.getByRole('button', { name: 'Back to notes' }).click();
+  await p.locator('ul.notes li .title').first().click();
+  await near();
+  await p.reload();
+  await near();
+  await d.ctx.close();
+});
+
 test('screenshots of the note view and the list', async ({ browser }) => {
   await A.page.screenshot({ path: `${SHOTS}/note-1366x1024.png` });
   const wide = await device(browser, 'laptop', { width: 1600, height: 900 }, false);

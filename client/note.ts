@@ -7,7 +7,7 @@ import * as clip from './clipboard.ts';
 import * as db from './db.ts';
 import * as dev from './device.ts';
 import { gestures, run as runAction, type ActionCallbacks } from './gestures.ts';
-import { createInk, SHAPES, type Ink, type ShapeKind, type ToolKind } from './ink.ts';
+import { createInk, SHAPES, type Ink, type SavedView, type ShapeKind, type ToolKind } from './ink.ts';
 import { shown } from './look.ts';
 import { dateButton, saveLook, saveTitle, type Look } from './note-meta.ts';
 import * as pens from './pens.ts';
@@ -21,6 +21,19 @@ import type { PaletteHost, PaletteItem, PaletteSettings } from './palette.ts';
 /** Whether a note has pinned areas on this device (pins.ts is loaded only then). */
 function hasPins(note: string) {
   try { return (JSON.parse(localStorage.getItem('jw-pins') ?? '{}')[note]?.length ?? 0) > 0; } catch { return false; }
+}
+
+/** Where each note was left on this device (jw-views: note → view), the most recent last, for the latest MAX_VIEWS notes. */
+const VIEWS = 'jw-views', MAX_VIEWS = 300;
+function readViews(): Record<string, SavedView> {
+  try { return JSON.parse(localStorage.getItem(VIEWS) ?? '{}'); } catch { return {}; }
+}
+function writeView(note: string, v: SavedView) {
+  const all = readViews();
+  delete all[note]; all[note] = v;
+  const keys = Object.keys(all);
+  for (const k of keys.slice(0, Math.max(0, keys.length - MAX_VIEWS))) delete all[k];
+  try { localStorage.setItem(VIEWS, JSON.stringify(all)); } catch { /* full: the note opens at the top next time */ }
 }
 
 const TOOLBAR_H = 56;
@@ -850,6 +863,10 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   setDot(dot, sync.currentStatus);
 
   // ---------- ink ----------
+  // the view is written half a second after it stops moving, and at once when the note closes or the page goes
+  let viewNow: SavedView | null = null, viewTimer = 0;
+  const flushView = () => { clearTimeout(viewTimer); if (viewNow) { writeView(noteId, viewNow); viewNow = null; } };
+  addEventListener('pagehide', flushView);
   const ink: Ink = createInk({
     tool: () => { const p = preset(); return { kind: toolKind, ink: p.tool, color: p.color, w: p.w, ...(p.dash && { dash: p.dash, ...(p.gap !== undefined && { gap: p.gap }) }) }; },
     newId: nextId,
@@ -907,6 +924,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     // a finger that draws never makes a double tap; the side button counts as used when it has an action
     gesture: (g, at) => { const a = gestures()[g], ran = runAction(a, actions, at, flash); return g === 'pen2' ? a !== 'none' : ran; },
     openFit: () => dev.viewDefaults().fit,
+    openView: () => readViews()[noteId] ?? null,
+    keepView: v => { viewNow = v; clearTimeout(viewTimer); viewTimer = window.setTimeout(flushView, 500); },
     oneDone,
     fingerDraws, penSeen: sawPen,
   }, state);
@@ -963,7 +982,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
-    destroy() { destroyed = true; press.destroy(); tip?.remove(); flashEl?.remove(); clearTimeout(flashTimer); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); remoteApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); document.body.classList.remove('bar-tools-off'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); removeEventListener('jw-look', fitBar); removeEventListener('jw-look', onLook); document.removeEventListener('fullscreenchange', onFull); document.removeEventListener('webkitfullscreenchange', onFull); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
+    destroy() { destroyed = true; flushView(); removeEventListener('pagehide', flushView); press.destroy(); tip?.remove(); flashEl?.remove(); clearTimeout(flashTimer); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); remoteApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); document.body.classList.remove('bar-tools-off'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); removeEventListener('jw-look', fitBar); removeEventListener('jw-look', onLook); document.removeEventListener('fullscreenchange', onFull); document.removeEventListener('webkitfullscreenchange', onFull); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },
   };
 }
 
