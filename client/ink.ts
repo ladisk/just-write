@@ -1046,6 +1046,13 @@ export function createInk(host: InkHost, state: NoteState) {
     c.addEventListener(t, fn as EventListener, o);
   // no browser menu on the page: a two-finger tap (undo) or a long press opens it on touch screens
   on('contextmenu', e => e.preventDefault());
+  // no arrow under a pen or a finger (an interactive board, a touch laptop): the tip is the cursor;
+  // the mouse keeps its arrow
+  const cursorFor = (e: PointerEvent) => {
+    const want = e.pointerType === 'mouse' ? '' : 'none';
+    if (c.style.cursor !== want) c.style.cursor = want;
+  };
+  for (const type of ['pointerover', 'pointerdown', 'pointermove'] as const) on(type, cursorFor);
   on('pointerdown', e => {
     if (isPen(e)) {
       if (fingerPen) cancelFinger();
