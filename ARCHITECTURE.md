@@ -66,8 +66,9 @@ is plain JSON lines and is documented in the repo.
   repeats some, so raw strokes are a staircase, and the hand's tremor shows. The points are
   cleaned as they come (repeats and A, B, A back-steps dropped) and smoothed along the stroke with a
   Gaussian 2.5 screen px wide; the window is cut to the same length on both sides, so the ends stay
-  where the pen touched and lifted. A point settles once the pen is a window (about 5 px)
-  further on; the tail not settled yet is smoothed as if the stroke ended there and drawn at once,
+  where the pen touched and lifted. A sharp turn (over 60° between lines fitted to the 5 px
+  before and after it) is a corner and kept like an end: its point stays raw and no window
+  crosses it. A point settles once the pen is a window and an arm (about 12 px) further on; the tail not settled yet is smoothed as if the stroke ended there and drawn at once,
   so the ink stays at the tip. Each pen event paints the old tail's box back from the tiles and
   draws the new one; other screens get the tail as a live `t` message, which replaces the last
   one. When the pen lifts, Ramer–Douglas–Peucker keeps the points needed to stay within
