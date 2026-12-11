@@ -917,6 +917,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     locks,
     dim: dev.dimOn,
     smooth: dev.smoothOn,
+    tip: dev.tipOn,
     // images are fetched once (kept on the device) and decoded; PDF page backgrounds are not loaded yet
     image: asset => assets.fetchAsset(noteId, asset, () => !destroyed).then(row => row ? assets.decode(row) : null),
     pdfPage: () => Promise.resolve(null),

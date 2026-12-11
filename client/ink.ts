@@ -54,6 +54,8 @@ export interface InkHost {
   dim(): boolean;
   /** Whether new pen strokes are smoothed and thinned (off: raw points). */
   smooth(): boolean;
+  /** Whether a smoothed stroke's unsettled end is drawn at the tip and sent (off: the ink trails about 5 px). */
+  tip(): boolean;
   /** Decoded image of an asset, or null if it cannot be had. */
   image(asset: string): Promise<CanvasImageSource | null>;
   /** A PDF page rendered at `scale` px per pt, or null. */
@@ -516,6 +518,7 @@ export function createInk(host: InkHost, state: NoteState) {
   let penId: number | null = null, penUpAt = 0;
   let cur: number[] | null = null, curId: string | null = null, curInk: Omit<Line, 'p'> = { tool: 'pen', color: '#111111', w: PEN_WIDTH };
   let smoother: Smoother | null = null;   // cleans and smooths the pen's points into `cur` (its `out`)
+  let tip = true;   // the unsettled end is drawn at the tip ("Ink at the pen tip" when it started)
   let smooth = true;   // the live stroke is smoothed and thinned ("Smooth handwriting" when it started)
   let curShow = '';   // the colour the live stroke shows (the stored one, mapped for a dark page once at its start)
   let curLen = 0;   // length of the live stroke so far: the dash phase of its next segments
@@ -582,7 +585,7 @@ export function createInk(host: InkHost, state: NoteState) {
   let tailBox: Box | null = null;
   function drawTail() {
     tailBox = null;
-    const t = smoother?.tail() ?? [];
+    const t = tip ? smoother?.tail() ?? [] : [];
     if (t.length < 4) return t;
     const g = curInk.tool === 'pen' ? ctx : octx;
     drawPts(g, { p: t, ...curInk }, 0, curLen, curShow); g.globalAlpha = 1;
@@ -645,7 +648,7 @@ export function createInk(host: InkHost, state: NoteState) {
     const ink = { tool: tool.ink, color: tool.color, w: tool.w, ...(tool.dash && { dash: tool.dash, ...(tool.gap !== undefined && { gap: tool.gap }) }) };
     if (tool.kind === 'pen' || tool.kind === 'hl') {
       curInk = ink; curShow = shown(ink.color);
-      smooth = host.smooth();
+      smooth = host.smooth(); tip = host.tip();
       smoother = new Smoother(SMOOTH_PX / s, !smooth);
       smoother.push(q[0], q[1]);
       cur = smoother.out;

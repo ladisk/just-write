@@ -233,7 +233,8 @@ export function openSettings(_anchor: Element, hooks?: SettingsHooks) {
       const go1 = (label: string, ic: string, value: string, s: Screen, attrs?: Record<string, string>) => row(label, { ic, value, go: true, attrs, fn: () => go(s) });
       return [
         group(toggle('Draw with finger', finger(), () => setFinger(!finger()))),
-        group(toggle('Smooth handwriting', dev.smoothOn(), () => dev.setSmooth(!dev.smoothOn()))),
+        group(toggle('Smooth handwriting', dev.smoothOn(), () => dev.setSmooth(!dev.smoothOn())),
+          toggle('Ink at the pen tip', dev.tipOn(), () => dev.setTip(!dev.tipOn()))),
         group(
           go1('Pens', 'pencil', `${pens.load().length} pens`, pensScreen, { 'data-testid': 'pens-menu' }),
           go1('Palette', 'palette', !ps.on ? 'Off' : ps.style === 'side' ? 'Side bar' : 'Floating', paletteScreen, { 'data-testid': 'palette-menu' }),

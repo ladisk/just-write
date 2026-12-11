@@ -29,6 +29,9 @@ export const setDim = (on: boolean) => localStorage.setItem('jw-dim', on ? 'on' 
 /** Read when a stroke starts. Off: the pen's raw points are drawn, sent and saved as they come. */
 export const smoothOn = () => localStorage.getItem('jw-smooth') !== 'off';
 export const setSmooth = (on: boolean) => localStorage.setItem('jw-smooth', on ? 'on' : 'off');
+/** Read when a stroke starts. Off: a smoothed stroke trails the pen by about 5 px, with no redraw and no tail message. */
+export const tipOn = () => localStorage.getItem('jw-tip') !== 'off';
+export const setTip = (on: boolean) => localStorage.setItem('jw-tip', on ? 'on' : 'off');
 
 // ---------- floating palette ----------
 
