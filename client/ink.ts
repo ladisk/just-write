@@ -339,14 +339,48 @@ export function createInk(host: InkHost, state: NoteState) {
   // ---------- tiles ----------
   function styleInk(g: CanvasRenderingContext2D, tool: Tool, color: string, w: number, dash?: Dash, phase = 0, gap?: number) {
     g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = color;
-    g.globalAlpha = tool === 'hl' ? pal.hl : 1;
+    // the highlighter layer and the live overlay get their transparency when they are put on the screen
+    g.globalAlpha = tool === 'hl' && g !== hlCtx && g !== octx ? pal.hl : 1;
     g.setLineDash(dashPattern(dash, w, gap)); g.lineDashOffset = phase;
+  }
+  // Highlighter strokes are drawn opaque into one scratch canvas and put on the target once with
+  // the highlighter alpha, so overlapping highlights look like one even layer (a later colour
+  // covers an earlier one). One canvas of tile size, reused: a larger target is done a tile at a time.
+  let hlCtx: CanvasRenderingContext2D | null = null;
+  /** Calls draw(h) with h set to the transform of g, for each tile-sized piece of device box b, and puts h on g. */
+  function hlLayer(g: CanvasRenderingContext2D, b: Box, draw: (h: CanvasRenderingContext2D) => void) {
+    if (!hlCtx) { const cv = document.createElement('canvas'); cv.width = cv.height = TILE; hlCtx = cv.getContext('2d')!; }
+    const h = hlCtx, m = g.getTransform();
+    const x0 = Math.max(0, Math.floor(b.x0)), y0 = Math.max(0, Math.floor(b.y0));
+    const x1 = Math.min(g.canvas.width, Math.ceil(b.x1)), y1 = Math.min(g.canvas.height, Math.ceil(b.y1));
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = pal.hl; g.globalCompositeOperation = 'source-over';
+    for (let y = y0; y < y1; y += TILE)
+      for (let x = x0; x < x1; x += TILE) {
+        const w = Math.min(TILE, x1 - x), ht = Math.min(TILE, y1 - y);
+        h.setTransform(1, 0, 0, 1, 0, 0); h.clearRect(0, 0, w, ht);
+        h.setTransform(m.a, m.b, m.c, m.d, m.e - x, m.f - y);
+        draw(h);
+        g.drawImage(h.canvas, 0, 0, w, ht, x, y, w, ht);
+      }
+    g.restore();
+  }
+  /** Device box of doc box b under transform m (no rotation). */
+  function devBox(m: DOMMatrix, b: Box): Box {
+    const xa = m.a * b.x0 + m.e, xb = m.a * b.x1 + m.e, ya = m.d * b.y0 + m.f, yb = m.d * b.y1 + m.f;
+    return { x0: Math.min(xa, xb) - 2, y0: Math.min(ya, yb) - 2, x1: Math.max(xa, xb) + 2, y1: Math.max(ya, yb) + 2 };
   }
   function drawItems(g: CanvasRenderingContext2D, list: RStroke[]) {
     for (const st of list) if (st.img) drawImg(g, st);
     // highlighter beneath pen strokes
-    for (const pass of ['hl', 'pen'] as const)
-      for (const st of list) if (!st.img && st.tool === pass) { styleInk(g, st.tool, shown(st.color), st.w, st.dash, 0, st.gap); g.stroke(st.path); }
+    const hl = list.filter(st => !st.img && st.tool === 'hl');
+    if (hl.length) {
+      let b: Box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+      for (const st of hl) b = { x0: Math.min(b.x0, st.x0), y0: Math.min(b.y0, st.y0), x1: Math.max(b.x1, st.x1), y1: Math.max(b.y1, st.y1) };
+      hlLayer(g, devBox(g.getTransform(), b), h => {
+        for (const st of hl) { styleInk(h, 'hl', shown(st.color), st.w, st.dash, 0, st.gap); h.stroke(st.path); }
+      });
+    }
+    for (const st of list) if (!st.img && st.tool === 'pen') { styleInk(g, st.tool, shown(st.color), st.w, st.dash, 0, st.gap); g.stroke(st.path); }
     g.setLineDash([]);
   }
   function renderTile(ix: number, iy: number, into?: HTMLCanvasElement) {
@@ -529,8 +563,12 @@ export function createInk(host: InkHost, state: NoteState) {
   function viewTransform(g: CanvasRenderingContext2D) { g.setTransform(s * dpr, 0, 0, s * dpr, ox * dpr, oy * dpr); }
   /** Draws the points of r from point index `from`; `phase` is the dash phase there (the length before it); `color` is the one shown. */
   function drawPts(g: CanvasRenderingContext2D, r: Line, from: number, phase = 0, color = r.color) {
+    viewTransform(g); strokePts(g, r, from, phase, color);
+  }
+  /** drawPts in the transform g has. */
+  function strokePts(g: CanvasRenderingContext2D, r: Line, from: number, phase = 0, color = r.color) {
     const p = r.p;
-    viewTransform(g); styleInk(g, r.tool, color, r.w, r.dash, phase, r.gap);
+    styleInk(g, r.tool, color, r.w, r.dash, phase, r.gap);
     if (r.dash && p.length - from > 2) { g.setLineDash([]); strokeDashed(g, p, from, phase, dashPattern(r.dash, r.w, r.gap)); return; }
     g.beginPath();
     g.moveTo(p[from], p[from + 1]);
@@ -563,8 +601,8 @@ export function createInk(host: InkHost, state: NoteState) {
     }
     g.stroke();
   }
-  // The live highlighter goes on the overlay, opaque: the overlay's CSS opacity and multiply blend
-  // make it look like it lies beneath the ink, and segment joints do not darken.
+  // The live highlighter goes on the overlay, opaque (see styleInk): the overlay's CSS opacity and
+  // multiply blend make it look like it lies beneath the ink, and segment joints do not darken.
   // Only the new segments are drawn; a dashed stroke keeps its dash phase from the length so far.
   function drawLive(from: number) {
     const r = { p: cur!, ...curInk }, phase = from === 0 ? 0 : curLen;
@@ -576,9 +614,21 @@ export function createInk(host: InkHost, state: NoteState) {
     curLen = phase + polyLen(cur!, from);
   }
   function drawRemotes() {
-    for (const pass of ['hl', 'pen'] as const)
-      for (const r of remote.values())
-        if (r.tool === pass) { drawPts(ctx, r, 0); if (r.tail && r.tail.length > 2) drawPts(ctx, { ...r, p: r.tail }, 0, r.len); }
+    const hl = [...remote.values()].filter(r => r.tool === 'hl');
+    if (hl.length) {
+      let b: Box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+      for (const r of hl)
+        for (const p of [r.p, r.tail ?? []])
+          for (let i = 0; i + 1 < p.length; i += 2) {
+            b = { x0: Math.min(b.x0, p[i] - r.w), y0: Math.min(b.y0, p[i + 1] - r.w), x1: Math.max(b.x1, p[i] + r.w), y1: Math.max(b.y1, p[i + 1] + r.w) };
+          }
+      viewTransform(ctx);
+      hlLayer(ctx, devBox(ctx.getTransform(), b), h => {
+        for (const r of hl) { strokePts(h, r, 0); if (r.tail && r.tail.length > 2) strokePts(h, { ...r, p: r.tail }, 0, r.len); }
+      });
+    }
+    for (const r of remote.values())
+      if (r.tool === 'pen') { drawPts(ctx, r, 0); if (r.tail && r.tail.length > 2) drawPts(ctx, { ...r, p: r.tail }, 0, r.len); }
   }
   // The points not settled yet (Smoother.tail) are drawn at the tip at once; `tailBox` is where
   // that tail is on the screen (device px), painted back from the tiles before the next tail.

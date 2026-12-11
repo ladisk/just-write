@@ -48,6 +48,23 @@ describe('buildPdf', () => {
     expect(c.indexOf(' gs\n')).toBeLessThan(c.lastIndexOf('1.6 w'));
   });
 
+  it('draws all highlights of a page opaque in one transparency group, so overlaps do not darken', async () => {
+    const s = note([hl('a:1', 100), hl('a:2', 106), pen('a:3', 100)]);
+    const doc = await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4' }));
+    const page = doc.getPage(0), c = content(page);
+    const dos = [...c.matchAll(/\/(\S+) Do\n/g)].map(m => m[1]);
+    expect(dos).toHaveLength(1);
+    const xo = page.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
+    const form = page.doc.context.lookup(xo.get(PDFName.of(dos[0]))) as PDFRawStream;
+    expect(form.dict.get(PDFName.of('Subtype'))).toBe(PDFName.of('Form'));
+    const group = form.dict.lookup(PDFName.of('Group'), PDFDict);
+    expect(group.get(PDFName.of('S'))).toBe(PDFName.of('Transparency'));
+    const inner = new TextDecoder().decode(decodePDFRawStream(form).decode());
+    expect(inner.split('\n').filter(l => l === 'S')).toHaveLength(2);   // both highlights, no alpha of their own
+    expect(inner).not.toMatch(/ gs\n/);
+    expect(c.indexOf(' Do\n')).toBeLessThan(c.lastIndexOf('1.6 w'));   // beneath the pen
+  });
+
   it('draws the background pattern only when asked', async () => {
     const s = note([pen('a:1', 100)]);
     const withBg = await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4', bg: 'lined' }));

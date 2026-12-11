@@ -2,7 +2,7 @@
 // pdf-lib is not in the startup bundle. Same geometry and colours as the screen (ink.ts).
 
 import {
-  LineCapStyle, LineJoinStyle, PDFDocument, PDFName, PDFPage, appendBezierCurve, concatTransformationMatrix, drawObject, fill, lineTo,
+  LineCapStyle, LineJoinStyle, PDFDocument, PDFPage, appendBezierCurve, concatTransformationMatrix, drawObject, fill, lineTo,
   moveTo, popGraphicsState, pushGraphicsState, rectangle, setFillingRgbColor, setGraphicsState,
   setDashPattern, setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, stroke, type PDFOperator, type PDFRef,
 } from 'pdf-lib';
@@ -54,9 +54,8 @@ function pattern(bg: BgKind, r: Box, ax: number, ay: number, { st, lw, dot }: Bg
   return out;
 }
 
-function strokeOps(s: Stroke, hlState: PDFName): PDFOperator[] {
+function strokeOps(s: Stroke): PDFOperator[] {
   const p = s.p, out: PDFOperator[] = [pushGraphicsState()];
-  if (s.tool === 'hl') out.push(setGraphicsState(hlState));
   out.push(setStrokingRgbColor(...rgb(s.color)), setLineWidth(s.w),
     setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round));
   if (s.dash) out.push(setDashPattern(dashPattern(s.dash, s.w, s.gap), 0));
@@ -151,9 +150,16 @@ export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 
       // the unit square of the image, flipped back upright in our y-down coordinates
       ops.push(pushGraphicsState(), concatTransformationMatrix(g.w, 0, 0, -g.h, g.x, g.y + g.h), drawObject(name), popGraphicsState());
     }
-    // highlighter beneath pen strokes, as on screen
-    for (const tool of ['hl', 'pen'] as const)
-      for (const it of here) if (it.s?.tool === tool) ops.push(...strokeOps(it.s, hl));
+    // Highlighter beneath pen strokes, as on screen: all of a page's highlights drawn opaque in one
+    // transparency group, painted with the highlighter alpha, so overlaps do not darken.
+    const hlOps = here.flatMap(it => it.s?.tool === 'hl' ? strokeOps(it.s) : []);
+    if (hlOps.length) {
+      const form = doc.context.register(doc.context.formXObject(hlOps, {
+        BBox: [r.x0, r.y0, r.x1, r.y1], Group: { S: 'Transparency' },
+      }));
+      ops.push(pushGraphicsState(), setGraphicsState(hl), drawObject(page.node.newXObject('HL', form)), popGraphicsState());
+    }
+    for (const it of here) if (it.s?.tool === 'pen') ops.push(...strokeOps(it.s));
     ops.push(popGraphicsState());
     page.pushOperators(...ops);
   };

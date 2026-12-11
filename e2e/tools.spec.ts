@@ -276,3 +276,32 @@ test('page kinds: lined, grid, dots, infinite canvas; stored in the meta', async
   await expect.poll(() => jw(B.page, 'window.__jw.ink().pages')).toBe(2);
   expect(errors).toEqual([]);
 });
+
+test('overlapping highlights look like one even layer', async () => {
+  const p = A.page;
+  await p.getByRole('button', { name: 'Back to notes' }).click();
+  await newNote(p);
+  await p.getByRole('button', { name: 'Highlighter' }).click();
+  const k = await jw(p, 'window.__jw.ink().s');   // screen px per pt
+  for (const y of [400, 400 + 6 * k]) {   // two strokes 12 pt wide, 6 pt apart
+    await p.mouse.move(300, y); await p.mouse.down();
+    await p.mouse.move(600, y, { steps: 12 }); await p.mouse.up();
+  }
+  await expect.poll(() => visible(p)).toBe(2);
+  expect(await jw(p, 'window.__jw.state.visible().map(e => e.stroke.w)')).toEqual([12, 12]);
+  await p.getByRole('button', { name: 'Blue pen' }).click();
+  const rgb = (x: number, y: number) => p.evaluate(([x, y]) => {
+    const c = document.querySelector('canvas.ink:not(.ink-ov)') as HTMLCanvasElement, k = c.width / c.clientWidth;
+    const r = c.getBoundingClientRect();
+    return [...c.getContext('2d')!.getImageData(Math.round((x - r.left) * k), Math.round((y - r.top) * k), 1, 1).data].slice(0, 3);
+  }, [x, y]);
+  const paper = await rgb(450, 470);
+  await expect.poll(async () => (await rgb(450, 400 + 3 * k)).join()).not.toBe(paper.join());
+  const one = await rgb(450, 400 - 4 * k), both = await rgb(450, 400 + 3 * k), other = await rgb(450, 400 + 10 * k);
+  expect(one).not.toEqual(paper);
+  for (let i = 0; i < 3; i++) {
+    expect(Math.abs(both[i] - one[i])).toBeLessThanOrEqual(2);
+    expect(Math.abs(other[i] - one[i])).toBeLessThanOrEqual(2);
+  }
+  expect(errors).toEqual([]);
+});
