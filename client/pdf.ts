@@ -2,12 +2,13 @@
 // pdf-lib is not in the startup bundle. Same geometry and colours as the screen (ink.ts).
 
 import {
-  LineCapStyle, LineJoinStyle, PDFDocument, PDFName, PDFPage, concatTransformationMatrix, drawObject, fill, lineTo,
+  LineCapStyle, LineJoinStyle, PDFDocument, PDFName, PDFPage, appendBezierCurve, concatTransformationMatrix, drawObject, fill, lineTo,
   moveTo, popGraphicsState, pushGraphicsState, rectangle, setFillingRgbColor, setGraphicsState,
   setDashPattern, setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, stroke, type PDFOperator, type PDFRef,
 } from 'pdf-lib';
 import { HL_ALPHA, PAGE_H, PAGE_W, bgStep, dashPattern, type BgKind, type Img, type NoteMeta, type Stroke } from '../shared/ops.ts';
 import type { NoteState } from '../shared/state.ts';
+import { tracePath } from './curve.ts';
 import { DOT_COLOR, LINE_COLOR } from './ink.ts';
 
 /** Margin around the ink of an infinite canvas, in pt. */
@@ -59,9 +60,11 @@ function strokeOps(s: Stroke, hlState: PDFName): PDFOperator[] {
   out.push(setStrokingRgbColor(...rgb(s.color)), setLineWidth(s.w),
     setLineCap(LineCapStyle.Round), setLineJoin(LineJoinStyle.Round));
   if (s.dash) out.push(setDashPattern(dashPattern(s.dash, s.w, s.gap), 0));
-  out.push(moveTo(p[0], p[1]));
-  if (p.length === 2) out.push(lineTo(p[0] + 0.01, p[1]));
-  for (let i = 2; i < p.length; i += 2) out.push(lineTo(p[i], p[i + 1]));
+  tracePath({
+    moveTo: (x, y) => out.push(moveTo(x, y)),
+    lineTo: (x, y) => out.push(lineTo(x, y)),
+    bezierCurveTo: (a, b, c, d, x, y) => out.push(appendBezierCurve(a, b, c, d, x, y)),
+  }, p);
   out.push(stroke(), popGraphicsState());
   return out;
 }

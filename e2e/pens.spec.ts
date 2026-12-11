@@ -246,6 +246,45 @@ test('the eraser end of a pen erases, then the tip draws again', async () => {
   expect(errors).toEqual([]);
 });
 
+test('a shaky straight line on whole pixels is saved smooth, with a few points', async () => {
+  const p = A.page;
+  // 400 moves along a line, jittering a pixel up and down, as Safari gives a pen's points
+  await p.mouse.move(300, 800); await p.mouse.down();
+  for (let i = 1; i <= 400; i++) await p.mouse.move(300 + i, 800 + (i % 3 === 0 ? 1 : 0) - (i % 5 === 0 ? 1 : 0));
+  await p.mouse.up();
+  await expect.poll(() => visible(B.page)).toBe(6);
+  const st = (await strokes(B.page))[5];
+  expect(st.p.length / 2).toBeLessThanOrEqual(6);
+  const [x0, y0] = await jw(p, `window.__jw.ink().toScreen(${st.p[0]}, ${st.p[1]})`);
+  const [x1, y1] = await jw(p, `window.__jw.ink().toScreen(${st.p.at(-2)}, ${st.p.at(-1)})`);
+  expect(Math.hypot(x0 - 300, y0 - 800)).toBeLessThan(1);   // the ends stay where the pen touched and lifted
+  expect(Math.hypot(x1 - 700, y1 - 800)).toBeLessThan(1.5);
+  expect(errors).toEqual([]);
+});
+
+test('the ink reaches the pen tip while drawing, on this screen and on the one that watches', async () => {
+  const p = A.page;
+  // darkest pixel around a screen point (CSS px) of the page canvas
+  const darkest = (pg: typeof p, x: number, y: number) => pg.evaluate(([x, y]) => {
+    const c = document.querySelector('canvas.ink') as HTMLCanvasElement, k = devicePixelRatio;
+    const d = c.getContext('2d')!.getImageData(Math.round(x * k) - 2, Math.round(y * k) - 2, 5, 5).data;
+    let m = 255;
+    for (let i = 0; i < d.length; i += 4) m = Math.min(m, (d[i] + d[i + 1] + d[i + 2]) / 3);
+    return m;
+  }, [x, y]);
+  await p.mouse.move(300, 900); await p.mouse.down();
+  for (let i = 1; i <= 100; i++) await p.mouse.move(300 + 2 * i, 900);
+  expect(await darkest(p, 500, 900)).toBeLessThan(128);
+  // the same point on the other screen, which draws the strokes that come live
+  const [o0, , o1] = [...await jw(p, 'window.__jw.ink().toScreen(0, 0)'), (await jw(p, 'window.__jw.ink().toScreen(1, 0)'))[0]];
+  const sc = o1 - o0, oy = (await jw(p, 'window.__jw.ink().toScreen(0, 0)'))[1];
+  const [bx, by] = await jw(B.page, `window.__jw.ink().toScreen(${(500 - o0) / sc}, ${(900 - oy) / sc})`);
+  await expect.poll(() => darkest(B.page, bx, by)).toBeLessThan(128);
+  await p.mouse.up();
+  await expect.poll(() => visible(B.page)).toBe(7);
+  expect(errors).toEqual([]);
+});
+
 test('toolbar on iPad portrait: nothing cut off, the pens scroll', async ({ browser }) => {
   const S = await device(browser, 'small', { width: 820, height: 1180 });
   const p = S.page;
