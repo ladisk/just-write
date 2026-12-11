@@ -22,10 +22,13 @@ export class Smoother {
   readonly out: number[] = [];
   private readonly sigma: number;
   private readonly reach: number;
-  constructor(sigma: number) { this.sigma = sigma; this.reach = WINDOW * sigma; }
+  /** `raw`: pass-through, every point goes to `out` as it is and there is no tail ("Smooth handwriting" off). */
+  private readonly passThrough: boolean;
+  constructor(sigma: number, passThrough = false) { this.sigma = sigma; this.reach = WINDOW * sigma; this.passThrough = passThrough; }
 
   /** Adds a point (doc units); points that settle are appended to `out`. */
   push(x: number, y: number) {
+    if (this.passThrough) { this.out.push(x, y); return; }
     const r = this.raw, n = r.length, eps = this.sigma * 0.01;
     if (n >= 2 && Math.abs(r[n - 2] - x) < eps && Math.abs(r[n - 1] - y) < eps) return;   // a repeat
     if (n >= 4 && Math.abs(r[n - 4] - x) < eps && Math.abs(r[n - 3] - y) < eps && this.out.length <= n - 2) {
@@ -38,7 +41,7 @@ export class Smoother {
   }
 
   /** The stroke ended: settles the rest. */
-  finish() { this.settle(true); return this.out; }
+  finish() { if (!this.passThrough) this.settle(true); return this.out; }
 
   /**
    * The points not settled yet, smoothed as if the stroke ended now (the window cut short like at
@@ -46,6 +49,7 @@ export class Smoother {
    * as the points settle. Its last point is the latest raw point.
    */
   tail(): number[] {
+    if (this.passThrough) return [];
     const a = this.arc, last = a[a.length - 1], n = this.out.length;
     const t = n ? [this.out[n - 2], this.out[n - 1]] : [];
     for (let i = n / 2; i < a.length; i++) t.push(...this.at(i, last));

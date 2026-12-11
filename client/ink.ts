@@ -52,6 +52,8 @@ export interface InkHost {
   locks(): { zoom: boolean; pan: boolean };
   /** Whether a follower dims what lies outside the followed screen's view. */
   dim(): boolean;
+  /** Whether new pen strokes are smoothed and thinned (off: raw points). */
+  smooth(): boolean;
   /** Decoded image of an asset, or null if it cannot be had. */
   image(asset: string): Promise<CanvasImageSource | null>;
   /** A PDF page rendered at `scale` px per pt, or null. */
@@ -514,6 +516,7 @@ export function createInk(host: InkHost, state: NoteState) {
   let penId: number | null = null, penUpAt = 0;
   let cur: number[] | null = null, curId: string | null = null, curInk: Omit<Line, 'p'> = { tool: 'pen', color: '#111111', w: PEN_WIDTH };
   let smoother: Smoother | null = null;   // cleans and smooths the pen's points into `cur` (its `out`)
+  let smooth = true;   // the live stroke is smoothed and thinned ("Smooth handwriting" when it started)
   let curShow = '';   // the colour the live stroke shows (the stored one, mapped for a dark page once at its start)
   let curLen = 0;   // length of the live stroke so far: the dash phase of its next segments
   let endX = 0, endY = 0;   // screen point of the pen now (where a stroke ends)
@@ -642,7 +645,8 @@ export function createInk(host: InkHost, state: NoteState) {
     const ink = { tool: tool.ink, color: tool.color, w: tool.w, ...(tool.dash && { dash: tool.dash, ...(tool.gap !== undefined && { gap: tool.gap }) }) };
     if (tool.kind === 'pen' || tool.kind === 'hl') {
       curInk = ink; curShow = shown(ink.color);
-      smoother = new Smoother(SMOOTH_PX / s);
+      smooth = host.smooth();
+      smoother = new Smoother(SMOOTH_PX / s, !smooth);
       smoother.push(q[0], q[1]);
       cur = smoother.out;
       host.live({ t: 'b', id: curId, p: roundPts(cur), ...curInk });
@@ -678,7 +682,8 @@ export function createInk(host: InkHost, state: NoteState) {
       drawLive(from);
       host.live({ t: 'p', id: curId!, p: roundPts(cur.slice(from + 2)) });
     }
-    host.live({ t: 't', id: curId!, p: roundPts(drawTail()) });
+    const t = drawTail();
+    if (t.length >= 4) host.live({ t: 't', id: curId!, p: roundPts(t) });
   }
   function penUp() {
     penId = null;
@@ -713,7 +718,7 @@ export function createInk(host: InkHost, state: NoteState) {
     smoother!.finish();
     tailBox = null;   // the last tail is the settled end, drawn over it here
     if (cur.length - 2 > from) { drawLive(from); host.live({ t: 'p', id: curId!, p: roundPts(cur.slice(from + 2)) }); }
-    const id = curId!, stroke: Stroke = { ...curInk, p: roundPts(simplify(cur, SIMPLIFY_PX / s)) };
+    const id = curId!, stroke: Stroke = { ...curInk, p: roundPts(smooth ? simplify(cur, SIMPLIFY_PX / s) : cur) };
     host.live({ t: 'e', id });
     if (curInk.tool === 'hl') { clearOverlay = true; request(); }
     cur = null; curId = null; smoother = null;

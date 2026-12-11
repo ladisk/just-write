@@ -54,6 +54,16 @@ describe('Smoother', () => {
   });
 });
 
+describe('Smoother pass-through', () => {
+  it('keeps every raw point, repeats too, and has no tail', () => {
+    const sm = new Smoother(1, true);
+    const pts = [0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 3];
+    for (let i = 0; i < pts.length; i += 2) { sm.push(pts[i], pts[i + 1]); expect(sm.tail()).toEqual([]); }
+    expect(sm.out).toEqual(pts);
+    expect(sm.finish()).toEqual(pts);
+  });
+});
+
 describe('simplify', () => {
   it('keeps the two ends of a straight line and the points that bend it', () => {
     const line: number[] = [];

@@ -24,6 +24,12 @@ export const setFinger = (on: boolean) => localStorage.setItem('jw-finger', on ?
 export const dimOn = () => localStorage.getItem('jw-dim') !== 'off';
 export const setDim = (on: boolean) => localStorage.setItem('jw-dim', on ? 'on' : 'off');
 
+// ---------- smooth handwriting ----------
+
+/** Read when a stroke starts. Off: the pen's raw points are drawn, sent and saved as they come. */
+export const smoothOn = () => localStorage.getItem('jw-smooth') !== 'off';
+export const setSmooth = (on: boolean) => localStorage.setItem('jw-smooth', on ? 'on' : 'off');
+
 // ---------- floating palette ----------
 
 const PALETTE = 'jw-palette';

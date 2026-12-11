@@ -16,6 +16,7 @@ const TOOLS: [string, string, string][] = [
   ['undo', 'Undo', 'Takes back the last change.'],
   ['redo', 'Redo', 'Puts back what Undo took back.'],
   ['hand', 'Draw with finger', 'On phones: when pressed, one finger draws and two fingers move the page. On every screen it is also in More > Settings.'],
+  ['pencil', 'Smooth handwriting', 'More > Settings. Smooths the pen\'s strokes. Off draws and sends the raw points at once, with less live traffic to other screens; it applies from the next stroke.'],
   ['more', 'More', 'Add (paste, image, pin area, pages), View (fit width, reset, the locks of this note, follow), page style, PDF export, and Settings (the panel: finger, pens, palette, gestures, defaults, look, tools, follow, help, version).'],
   ['palette', 'Floating palette', 'Your tools in a circle. A round button you can drag; tap it to open the circle. Double tap the page to bring it there. More > Settings > Palette chooses what is in it: pens, shapes, laser, undo, redo, image, pin, paste, follow, finger, add page and colour. Hold an item to see its name.'],
   ['palette', 'Side bar', 'Tools in a slim column on the screen edge away from your writing hand, for the thumb of the free hand: one tap picks. Side bar: More > Settings > Palette > Style. Left is for right-handed writers (Side: Left or Right). Drag the grip at the top to move it; the tab at the bottom hides it to a thin handle.'],

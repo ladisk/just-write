@@ -285,6 +285,26 @@ test('the ink reaches the pen tip while drawing, on this screen and on the one t
   expect(errors).toEqual([]);
 });
 
+test('with Smooth handwriting off, a stroke is raw: no tail message, every point saved', async () => {
+  const p = A.page;
+  await p.evaluate(() => localStorage.setItem('jw-smooth', 'off'));
+  const before = await visible(B.page);
+  await p.evaluate(() => {
+    const w = window as any; w.__tails = 0;
+    const ws = w.WebSocket.prototype, send = ws.send;
+    ws.send = function (d: any) { if (typeof d === 'string' && d.includes('"t":"t"')) w.__tails++; return send.call(this, d); };
+  });
+  await p.mouse.move(300, 950); await p.mouse.down();
+  for (let i = 1; i <= 60; i++) await p.mouse.move(300 + 3 * i, 950 + (i % 2));
+  await p.mouse.up();
+  await expect.poll(() => visible(B.page)).toBe(before + 1);
+  expect(await p.evaluate(() => (window as any).__tails)).toBe(0);
+  const st = (await strokes(B.page)).at(-1)!;
+  expect(st.p.length / 2).toBe(61);
+  await p.evaluate(() => localStorage.removeItem('jw-smooth'));
+  expect(errors).toEqual([]);
+});
+
 test('toolbar on iPad portrait: nothing cut off, the pens scroll', async ({ browser }) => {
   const S = await device(browser, 'small', { width: 820, height: 1180 });
   const p = S.page;

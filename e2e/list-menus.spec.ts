@@ -88,6 +88,11 @@ test('Settings: finger switch, dim, palette and pens are the same settings as in
   await finger.click();
   await expect(finger).toHaveAttribute('aria-checked', 'true');
   expect(await p.evaluate(() => localStorage.getItem('jw-finger'))).toBe('on');
+  const smooth = panel(p).getByRole('switch', { name: 'Smooth handwriting' });
+  await expect(smooth).toHaveAttribute('aria-checked', 'true');
+  await smooth.click();
+  await expect(smooth).toHaveAttribute('aria-checked', 'false');
+  expect(await p.evaluate(() => localStorage.getItem('jw-smooth'))).toBe('off');
   await panel(p).getByTestId('follow-menu').click();
   const dim = panel(p).getByRole('switch', { name: 'Dim outside the followed view' });
   await expect(dim).toHaveAttribute('aria-checked', 'true');

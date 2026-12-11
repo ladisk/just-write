@@ -73,7 +73,9 @@ is plain JSON lines and is documented in the repo.
   one. When the pen lifts, Ramer–Douglas–Peucker keeps the points needed to stay within
   0.5 px (a fifth to a tenth of the raw ones), and that is what is saved. Every stroke (old ones
   and Saber's too) is drawn, on screen and in the PDF, as a smooth curve through its points; a turn
-  sharper than 80° stays a corner, so shapes and cusps stay sharp.
+  sharper than 80° stays a corner, so shapes and cusps stay sharp. The switch "Smooth handwriting"
+  (per device, `jw-smooth`, read when a stroke starts) turns smoothing off: the Smoother passes the
+  raw points through, no tail or `t` message is made, and the stroke is saved unsimplified.
 - **Menus and the notes list**: a small UI library (Preact or Svelte). It is used only for
   menus, never for the ink.
 - **Offline**: the app's files are cached by the browser (service worker), and notes are
