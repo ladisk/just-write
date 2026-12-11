@@ -95,7 +95,7 @@ interface RStroke extends Box {
 }
 
 /** A stroke another screen is drawing; `color` is the one shown here (mapped for a dark page when it starts). */
-interface Remote { p: number[]; tool: Tool; color: string; w: number; dash?: Dash; gap?: number; ended: number; len: number; tail?: number[] }
+interface Remote { p: number[]; tool: Tool; color: string; w: number; dash?: Dash; gap?: number; ended: number; len: number }
 type Line = { p: number[]; tool: Tool; color: string; w: number; dash?: Dash; gap?: number };
 
 /** Length of the polyline p from point index `from` (an x index) to the end. */
@@ -478,12 +478,13 @@ export function createInk(host: InkHost, state: NoteState) {
     if (!missing && k === 1 && penId === null) ringTiles(t0 + BUDGET_MS);
     while (tiles.size > MAX_TILES) { const [key, t] = tiles.entries().next().value!; tiles.delete(key); pool.push(t); }
     if (follow && host.dim()) letterbox(follow);
-    drawRemotes();
+    for (const r of remote.values()) if (r.tool === 'hl') drawPts(ctx, r, 0);
+    for (const r of remote.values()) if (r.tool === 'pen') drawPts(ctx, r, 0);
     drawSelection();
     drawPick();
     if (shape) drawPts(ctx, shape, 0, 0, shown(shape.color));
     const laserOn = drawLaser(now);
-    if (cur) { drawLive(0); drawTail(); }
+    if (cur) drawLive(0);
     else if (clearOverlay) { clearOverlay = false; octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height); ov.style.display = 'none'; }
     if (viewDirty) { viewDirty = false; sendView(); }
     if (s !== kept.s || ox !== kept.ox || oy !== kept.oy) {
@@ -615,61 +616,16 @@ export function createInk(host: InkHost, state: NoteState) {
     if (hl.length) {
       let b: Box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
       for (const r of hl)
-        for (const p of [r.p, r.tail ?? []])
-          for (let i = 0; i + 1 < p.length; i += 2) {
-            b = { x0: Math.min(b.x0, p[i] - r.w), y0: Math.min(b.y0, p[i + 1] - r.w), x1: Math.max(b.x1, p[i] + r.w), y1: Math.max(b.y1, p[i + 1] + r.w) };
-          }
+        for (let i = 0, p = r.p; i + 1 < p.length; i += 2) {
+          b = { x0: Math.min(b.x0, p[i] - r.w), y0: Math.min(b.y0, p[i + 1] - r.w), x1: Math.max(b.x1, p[i] + r.w), y1: Math.max(b.y1, p[i + 1] + r.w) };
+        }
       viewTransform(ctx);
       hlLayer(ctx, devBox(ctx.getTransform(), b), h => {
-        for (const r of hl) { strokePts(h, r, 0); if (r.tail && r.tail.length > 2) strokePts(h, { ...r, p: r.tail }, 0, r.len); }
+        for (const r of hl) strokePts(h, r, 0);
       });
     }
     for (const r of remote.values())
-      if (r.tool === 'pen') { drawPts(ctx, r, 0); if (r.tail && r.tail.length > 2) drawPts(ctx, { ...r, p: r.tail }, 0, r.len); }
-  }
-  // The points not settled yet (Smoother.tail) are drawn at the tip at once; `tailBox` is where
-  // that tail is on the screen (device px), painted back from the tiles before the next tail.
-  let tailBox: Box | null = null;
-  function drawTail() {
-    tailBox = null;
-    const t = smoother?.tail() ?? [];
-    if (t.length < 4) return t;
-    const g = curInk.tool === 'pen' ? ctx : octx;
-    drawPts(g, { p: t, ...curInk }, 0, curLen, curShow); g.globalAlpha = 1;
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (let i = 0; i < t.length; i += 2) {
-      x0 = Math.min(x0, t[i]); x1 = Math.max(x1, t[i]); y0 = Math.min(y0, t[i + 1]); y1 = Math.max(y1, t[i + 1]);
-    }
-    const k = s * dpr, m = curInk.w / 2 * k + 2 * dpr;
-    tailBox = { x0: Math.floor(x0 * k + ox * dpr - m), y0: Math.floor(y0 * k + oy * dpr - m),
-      x1: Math.ceil(x1 * k + ox * dpr + m), y1: Math.ceil(y1 * k + oy * dpr + m) };
-    return t;
-  }
-  /** Paints the box (device px) as it is without the tail: the tiles, the other screens' strokes and the settled points. */
-  function paintBack(b: Box) {
-    const live = { p: cur!, ...curInk }, w = b.x1 - b.x0, h = b.y1 - b.y0;
-    if (curInk.tool !== 'pen') {
-      octx.save(); octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(b.x0, b.y0, w, h);
-      octx.beginPath(); octx.rect(b.x0, b.y0, w, h); octx.clip();
-      drawPts(octx, live, 0, 0, curShow); octx.restore();
-      return;
-    }
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
-    ctx.beginPath(); ctx.rect(b.x0, b.y0, w, h); ctx.clip();
-    const k = s / base, size = TILE * k;
-    if (k !== 1) { ctx.fillStyle = pal.desk; ctx.fillRect(b.x0, b.y0, w, h); }
-    for (let iy = Math.floor((b.y0 - oy * dpr) / size); iy <= Math.floor((b.y1 - oy * dpr) / size); iy++)
-      for (let ix = Math.floor((b.x0 - ox * dpr) / size); ix <= Math.floor((b.x1 - ox * dpr) / size); ix++) {
-        const key = ix + ',' + iy;
-        let t = tiles.get(key);
-        if (!t) { t = renderTile(ix, iy); tiles.set(key, t); }
-        const dx = ox * dpr + ix * size, dy = oy * dpr + iy * size;
-        if (k === 1) ctx.drawImage(t, Math.round(dx), Math.round(dy));
-        else ctx.drawImage(t, dx, dy, size, size);
-      }
-    drawRemotes();
-    drawPts(ctx, live, 0, 0, curShow);
-    ctx.restore();
+      if (r.tool === 'pen') drawPts(ctx, r, 0);
   }
   function capture(id: number) { try { c.setPointerCapture(id); } catch { /* a pointer that is already gone */ } }
   function isPen(e: PointerEvent) { return e.pointerType === 'pen' || (e.pointerType === 'mouse' && (e.buttons & 1) !== 0); }
@@ -726,14 +682,10 @@ export function createInk(host: InkHost, state: NoteState) {
     if (!cur) return;
     endX = e.clientX; endY = e.clientY;
     const from = cur.length - 2;
-    if (tailBox) paintBack(tailBox);   // the old tail goes before anything settles
     for (const ce of coalesced(e)) { const [x, y] = toDoc(ce.clientX, ce.clientY); smoother!.push(x, y); }
-    if (cur.length - 2 > from) {
-      drawLive(from);
-      host.live({ t: 'p', id: curId!, p: roundPts(cur.slice(from + 2)) });
-    }
-    const t = drawTail();
-    if (t.length >= 4) host.live({ t: 't', id: curId!, p: roundPts(t) });
+    if (cur.length - 2 === from) return;
+    drawLive(from);
+    host.live({ t: 'p', id: curId!, p: roundPts(cur.slice(from + 2)) });
   }
   function penUp() {
     penId = null;
@@ -766,7 +718,6 @@ export function createInk(host: InkHost, state: NoteState) {
     if (!cur) return;
     const from = cur.length - 2;
     smoother!.finish();
-    tailBox = null;   // the last tail is the settled end, drawn over it here
     if (cur.length - 2 > from) { drawLive(from); host.live({ t: 'p', id: curId!, p: roundPts(cur.slice(from + 2)) }); }
     const id = curId!, stroke: Stroke = { ...curInk, p: roundPts(smooth ? simplify(cur, SIMPLIFY_PX / s) : cur) };
     host.live({ t: 'e', id });
@@ -788,7 +739,7 @@ export function createInk(host: InkHost, state: NoteState) {
       const id = cur ? curId! : shape!.id;
       host.live({ t: 'x', id }); host.live({ t: 'e', id });   // 'x' drops it at once; older screens drop it after 'e'
       if (cur && curInk.tool === 'hl') clearOverlay = true;
-      cur = null; curId = null; shape = null; smoother = null; tailBox = null; request();
+      cur = null; curId = null; shape = null; smoother = null;
     } else if (erasing) {
       erasing = null;
       for (const id of erased) { hidden.delete(id); const st = strokes.get(id); if (st) refresh(st); }
@@ -1347,11 +1298,9 @@ export function createInk(host: InkHost, state: NoteState) {
         if (r.tool === 'pen') drawPts(ctx, r, from, phase); else request();
         break;
       }
-      // the sender's points not settled yet, replaced by the next tail
-      case 't': { const r = remote.get(m.id); if (r) { r.tail = m.p; request(); } break; }
       // kept on screen until the finished stroke arrives as an op
       case 'x': if (remote.delete(m.id)) request(); break;
-      case 'e': { const r = remote.get(m.id); if (r) { r.ended = now; r.tail = undefined; if (state.has(m.id)) { remote.delete(m.id); request(); } } break; }
+      case 'e': { const r = remote.get(m.id); if (r) { r.ended = now; if (state.has(m.id)) { remote.delete(m.id); request(); } } break; }
       case 'v': showView(m); break;
       case 'l':
         for (let i = 0; i + 1 < m.p.length; i += 2) laser.push({ id: 'r' + m.id, x: m.p[i], y: m.p[i + 1], t: now });

@@ -204,8 +204,6 @@ export type LiveMsg =
   | { t: 'b'; id: string; p: number[]; tool?: Tool; color?: string; w?: number; dash?: Dash; gap?: number }
   | { t: 'p'; id: string; p: number[] }
   | { t: 'e'; id: string }
-  /** The stroke's points not settled yet (smoothed as if it ended there), after its last 'p' point; replaces the previous tail. */
-  | { t: 't'; id: string; p: number[] }
   /** The stroke was dropped (a finger stroke that became a pinch): remove it now. */
   | { t: 'x'; id: string }
   | { t: 'v'; x0: number; y0: number; w: number; h: number; d?: string }
