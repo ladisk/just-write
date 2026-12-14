@@ -346,6 +346,8 @@ hand: "left"|"right", tools: ["pen:<preset id>", "shape", "lasso", "eraser", ...
 Other per-device settings in localStorage: `jw-shape` (the last used shape: `line`, `arrow`, `rect`,
 `ellipse`), `jw-follow` and `jw-dim` (`on`/`off`; Follow, and whether a follower dims what lies
 outside the followed view; both on by default), `jw-zoom-lock` and `jw-pan-lock`.
+`jw-logo` (`on`/`off`) and `jw-logo-img` (the picked logo as a PNG data URL, at most 1280 x 160 px): the logo in
+the corner of an open note, a plain `<img>` over the canvas (`logo.ts`).
 `jw-finger` (`on`/`off`, "Draw with finger"; absent = on until a pen is seen) and `jw-pen-seen`
 (`1` once a pen touched this device), `jw-tip-seen` (`1` once the tip about long press and
 Help was shown).

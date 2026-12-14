@@ -59,6 +59,9 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
   default "Scroll up and down only" on.
 - One-shot tools (Settings > Tools): after one shape, and after one eraser stroke that erased
   something, back to the pen in use before, or stay (default).
+- Logo (Settings > Logo, per device, off by default): a picked PNG or SVG, 40 px high, in the bottom right
+  corner of the window while a note is open, on A4 and infinite pages. It stays there while the page moves, takes no
+  pointer input, and is not in the note or the PDF export.
 - Look (Settings > Look, per device): Colours Warm paper (default), Calm, Dark or Auto; Bar Full width (default) or
   Floating (Back and the tools as two rounded panels over the page; always full width on a phone).
   Applied at once, set as body classes before the first paint. All colours are CSS variables on

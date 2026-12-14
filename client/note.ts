@@ -6,6 +6,7 @@ import * as assets from './assets.ts';
 import * as clip from './clipboard.ts';
 import * as db from './db.ts';
 import * as dev from './device.ts';
+import { showLogo } from './logo.ts';
 import { gestures, run as runAction, type ActionCallbacks } from './gestures.ts';
 import { createInk, SHAPES, type Ink, type SavedView, type ShapeKind, type ToolKind } from './ink.ts';
 import { shown } from './look.ts';
@@ -852,7 +853,8 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       },
     });
   }
-  root.append(bar, selbar, titleEl);
+  root.append(bar, selbar, titleEl, h('img', { class: 'logo', alt: '', hidden: true, 'data-testid': 'logo' }));
+  showLogo();
   fitBar(); markFinger();
   showTrashed();
   renderPens();

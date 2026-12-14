@@ -1,5 +1,5 @@
 // The Settings panel of this device: a panel on the right (full screen on a phone) with screens you go
-// into and back from: finger drawing, pens, palette, gestures, defaults for every note, look, one-shot
+// into and back from: finger drawing, pens, palette, gestures, defaults for every note, look, logo, one-shot
 // tools, follow, maths solver, help, version. It uses the same localStorage keys as before (device.ts,
 // gestures.ts, pens.ts, look.ts). A note reads them live, so a change shows at once. The maths solver
 // key is per user and kept on the server (math-settings.ts). Opened by the gear on the notes list and by
@@ -10,12 +10,13 @@
 import './settings-panel.css';
 import * as dev from './device.ts';
 import * as gst from './gestures.ts';
+import { logoImage, logoOn, pickLogo, removeLogo, setLogoOn } from './logo.ts';
 import * as look from './look.ts';
 import { choiceRow, toggle, type PaletteCtx } from './menus.ts';
 import type { PaletteSettings } from './palette.ts';
 import * as pens from './pens.ts';
 import { me } from './sync.ts';
-import { h, icon } from './ui.ts';
+import { alertBox, h, icon } from './ui.ts';
 import { versionRow } from './update.ts';
 
 const LOOKS: look.ColourChoice[] = ['warm', 'calm', 'dark', 'auto'];
@@ -206,6 +207,33 @@ export function openSettings(_anchor: Element, hooks?: SettingsHooks) {
     },
   };
 
+  const logoScreen: Screen = {
+    title: 'Logo', back: 'Settings',
+    draw() {
+      const img = logoImage();
+      const pick = () => {
+        const input = h('input', { type: 'file', accept: 'image/png,image/svg+xml', style: 'display:none' });
+        input.addEventListener('change', async () => {
+          const f = input.files?.[0];
+          input.remove();
+          if (!f) return;
+          try { await pickLogo(f); } catch (e) { console.warn('logo:', e); alertBox('The logo could not be read or kept.'); }
+          if (stack[stack.length - 1].s === logoScreen) draw();
+        });
+        panel.append(input);
+        input.click();
+      };
+      return [
+        img ? h('img', { class: 'logo-now', src: img, alt: 'The logo' }) : null,
+        group(
+          img ? toggle('Show the logo', logoOn(), () => setLogoOn(!logoOn())) : null,
+          row(img ? 'Change image' : 'Pick image', { ic: 'image', fn: pick }),
+          img ? row('Remove logo', { ic: 'trash', fn: () => { removeLogo(); draw(); } }) : null),
+        note('PNG or SVG. Shown in the bottom right corner while a note is open, on this device only. It is not part of the note or the PDF.'),
+      ];
+    },
+  };
+
   const toolsScreen: Screen = {
     title: 'Tools', back: 'Settings',
     draw() {
@@ -240,6 +268,7 @@ export function openSettings(_anchor: Element, hooks?: SettingsHooks) {
           go1('Gestures', 'hand', 'Double tap: ' + gst.actionName('dtap', g.dtap).toLowerCase(), gesturesScreen, { 'data-testid': 'gestures-menu' }),
           go1('Defaults for notes', 'page', defaultsSum(), defaultsScreen, { 'data-testid': 'defaults-menu' }),
           go1('Look', 'style', LOOK_NAMES[LOOKS.indexOf(look.colourChoice())] + ', ' + (look.barShape() === 'full' ? 'full width' : 'floating'), lookScreen, { 'data-testid': 'look-menu' }),
+          go1('Logo', 'image', logoOn() ? 'On' : 'Off', logoScreen, { 'data-testid': 'logo-menu' }),
           go1('Tools', 'lasso', 'After a shape: ' + (d.shape ? 'back to the pen' : 'stay'), toolsScreen, { 'data-testid': 'tools-menu' }),
           go1('Follow', 'follow', dev.dimOn() ? 'Dim outside the view' : 'No dimming', followScreen, { 'data-testid': 'follow-menu' })),
         group(

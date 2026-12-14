@@ -34,3 +34,4 @@
 .spanel .paltools button.on { border-color: var(--accent); background: var(--tint); }
 .spanel .version-row { padding: 2px 26px; }
 .spanel .sample { flex: none; }
+.spanel .logo-now { display: block; height: 40px; max-width: calc(100% - 52px); object-fit: contain; object-position: left; margin: 14px 26px; }
