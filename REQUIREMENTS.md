@@ -62,6 +62,8 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
 - Logo (Settings > Logo, per device, off by default): a picked PNG or SVG, 40 px high, in the bottom right
   corner of the window while a note is open, on A4 and infinite pages. It stays there while the page moves, takes no
   pointer input, and is not in the note or the PDF export.
+- Laser trail (Settings > Tools, per device): 1 s (default), 2 s, 3 s or 5 s before it fades; the
+  trail is sent with its length, so the screens that follow show it as long.
 - Look (Settings > Look, per device): Colours Warm paper (default), Calm, Dark or Auto; Bar Full width (default) or
   Floating (Back and the tools as two rounded panels over the page; always full width on a phone).
   Applied at once, set as body classes before the first paint. All colours are CSS variables on

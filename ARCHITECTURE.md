@@ -277,8 +277,9 @@ Note meta (`note.json`):
 - `bgW`: line width of the background, 0.25 to 3 pt in steps of 0.25 (absent = 0.5 pt thin
   lines; dots have a diameter of 2 `bgW`, absent = 1 pt).
 
-Live message `m` (not saved), in addition to the ones below: `{t: "l", id, p: [x, y, ...]}`,
-points of a laser pointer trail. A screen draws them and fades them out in about 1 s.
+Live message `m` (not saved), in addition to the ones below: `{t: "l", id, p: [x, y, ...], ms}`,
+points of a laser pointer trail. A screen draws them and fades them out in `ms` milliseconds (the
+sender's Settings > Tools > Laser trail; absent = 1000, at most 10000).
 `{t: "x", id}`: the stroke being drawn was dropped (a finger stroke that became a pinch or a
 two-finger tap); a screen removes it at once. It is followed by `{t: "e", id}`, so older screens,
 which ignore `x`, remove it after their usual 10 s wait for the op.

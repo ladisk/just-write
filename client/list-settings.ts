@@ -242,6 +242,9 @@ export function openSettings(_anchor: Element, hooks?: SettingsHooks) {
         choiceRow(['Back to the pen', 'Stay on the shape'], dev.oneShot().shape ? 0 : 1, i => { dev.setOneShot({ shape: i === 0 }); draw(); }, { 'data-testid': 'oneshot-shape' }),
         head('After one eraser stroke'),
         choiceRow(['Back to the pen', 'Stay on the eraser'], dev.oneShot().eraser ? 0 : 1, i => { dev.setOneShot({ eraser: i === 0 }); draw(); }, { 'data-testid': 'oneshot-eraser' }),
+        head('Laser trail'),
+        choiceRow(dev.LASER_TIMES.map(ms => ms / 1000 + ' s'), dev.LASER_TIMES.indexOf(dev.laserMs()), i => { dev.setLaserMs(dev.LASER_TIMES[i]); draw(); }, { 'data-testid': 'laser-time' }),
+        note('How long the laser pointer trail shows before it fades, here and on the screens that follow this one.'),
       ];
     },
   };

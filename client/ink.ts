@@ -24,7 +24,7 @@ const TILE = 512, MAX_TILES = 160, CELL = 128, BUDGET_MS = 6;
 export const LINE_COLOR = '#b9cbe6', DOT_COLOR = '#9aa3b2';
 const PAGE_R = 4, SHADOW = 24;   // page corner radius and reach of the page shadow, in pt
 let pal = PAPER.warm;   // the colours on screen; follows the look of the device
-const LASER_COLOR = '#ff2a2a', LASER_MS = 1000;
+const LASER_COLOR = '#ff2a2a';
 
 export type ShapeKind = 'line' | 'arrow' | 'rect' | 'ellipse';
 export const SHAPES: ShapeKind[] = ['line', 'arrow', 'rect', 'ellipse'];
@@ -52,6 +52,8 @@ export interface InkHost {
   locks(): { zoom: boolean; pan: boolean };
   /** Whether a follower dims what lies outside the followed screen's view. */
   dim(): boolean;
+  /** How long the laser trail of this device shows, in ms. */
+  laserMs(): number;
   /** Whether new pen strokes are smoothed and thinned (off: raw points). */
   smooth(): boolean;
   /** Decoded image of an asset, or null if it cannot be had. */
@@ -998,33 +1000,36 @@ export function createInk(host: InkHost, state: NoteState) {
 
   // ---------- laser pointer (never saved) ----------
   let laserId: string | null = null, laserBuf: number[] = [], laserTimer = 0;
-  const laser: { id: string; x: number; y: number; t: number }[] = [];
+  // ms: how long the point shows (each screen that sends a trail picks its own)
+  const laser: { id: string; x: number; y: number; t: number; ms: number }[] = [];
   function laserAdd(q: number[], first: boolean) {
-    laser.push({ id: laserId!, x: q[0], y: q[1], t: performance.now() });
+    const ms = host.laserMs();
+    laser.push({ id: laserId!, x: q[0], y: q[1], t: performance.now(), ms });
     laserBuf.push(round2(q[0]), round2(q[1]));
     // batched a little, so a fast pen does not flood the room
     if (first || !laserTimer) {
-      const send = () => { laserTimer = 0; if (laserBuf.length) { host.live({ t: 'l', id: laserId ?? 'x', p: laserBuf }); laserBuf = []; } };
+      const send = () => { laserTimer = 0; if (laserBuf.length) { host.live({ t: 'l', id: laserId ?? 'x', p: laserBuf, ms }); laserBuf = []; } };
       if (first) send(); else laserTimer = window.setTimeout(send, 16);
     }
     request();
   }
   function drawLaser(now: number) {
-    while (laser.length && now - laser[0].t > LASER_MS) laser.shift();
+    // trails may differ in length, so drop every point that has faded, not only the oldest
+    if (laser.some(q => now - q.t > q.ms)) { const keep = laser.filter(q => now - q.t <= q.ms); laser.length = 0; laser.push(...keep); }
     if (!laser.length) return false;
     viewTransform(ctx);
     ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = LASER_COLOR;
     for (let i = 1; i < laser.length; i++) {
       const a = laser[i - 1], b = laser[i];
       if (a.id !== b.id) continue;
-      const age = (now - b.t) / LASER_MS;
+      const age = (now - b.t) / b.ms;
       ctx.globalAlpha = Math.max(0, 1 - age);
       ctx.lineWidth = (5 - 2 * age) / s;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
     }
     const tip = laser[laser.length - 1];
-    if (now - tip.t < LASER_MS) {
-      ctx.globalAlpha = Math.max(0, 1 - (now - tip.t) / LASER_MS); ctx.fillStyle = LASER_COLOR;
+    if (now - tip.t < tip.ms) {
+      ctx.globalAlpha = Math.max(0, 1 - (now - tip.t) / tip.ms); ctx.fillStyle = LASER_COLOR;
       ctx.beginPath(); ctx.arc(tip.x, tip.y, 4 / s, 0, 2 * Math.PI); ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -1302,10 +1307,12 @@ export function createInk(host: InkHost, state: NoteState) {
       case 'x': if (remote.delete(m.id)) request(); break;
       case 'e': { const r = remote.get(m.id); if (r) { r.ended = now; if (state.has(m.id)) { remote.delete(m.id); request(); } } break; }
       case 'v': showView(m); break;
-      case 'l':
-        for (let i = 0; i + 1 < m.p.length; i += 2) laser.push({ id: 'r' + m.id, x: m.p[i], y: m.p[i + 1], t: now });
+      case 'l': {
+        const ms = typeof m.ms === 'number' && m.ms > 0 ? Math.min(m.ms, 10000) : 1000;
+        for (let i = 0; i + 1 < m.p.length; i += 2) laser.push({ id: 'r' + m.id, x: m.p[i], y: m.p[i + 1], t: now, ms });
         request();
         break;
+      }
     }
   }
 

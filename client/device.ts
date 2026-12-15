@@ -30,6 +30,16 @@ export const setDim = (on: boolean) => localStorage.setItem('jw-dim', on ? 'on' 
 export const smoothOn = () => localStorage.getItem('jw-smooth') !== 'off';
 export const setSmooth = (on: boolean) => localStorage.setItem('jw-smooth', on ? 'on' : 'off');
 
+// ---------- laser pointer ----------
+
+/** How long the laser trail shows, in ms; the choices of Settings > Tools. */
+export const LASER_TIMES = [1000, 2000, 3000, 5000];
+export function laserMs(): number {
+  const v = Number(localStorage.getItem('jw-laser'));
+  return LASER_TIMES.includes(v) ? v : 1000;
+}
+export const setLaserMs = (ms: number) => localStorage.setItem('jw-laser', String(ms));
+
 // ---------- floating palette ----------
 
 const PALETTE = 'jw-palette';

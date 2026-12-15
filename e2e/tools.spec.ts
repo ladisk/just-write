@@ -153,6 +153,19 @@ test('laser pointer reaches the follower and is never saved', async () => {
   expect(await visible(B.page)).toBe(4);
 });
 
+test('a longer laser trail stays longer, also on the follower', async () => {
+  await A.page.evaluate(() => localStorage.setItem('jw-laser', '3000'));
+  await A.page.mouse.move(500, 700); await A.page.mouse.down();
+  await A.page.mouse.move(700, 760, { steps: 10 });
+  await expect.poll(() => jw(B.page, 'window.__jw.ink().laser')).toBeGreaterThan(3);
+  await A.page.mouse.up();
+  await A.page.waitForTimeout(1800);   // past the default 1 s
+  expect(await jw(A.page, 'window.__jw.ink().laser')).toBeGreaterThan(3);
+  expect(await jw(B.page, 'window.__jw.ink().laser')).toBeGreaterThan(3);
+  await expect.poll(() => jw(B.page, 'window.__jw.ink().laser'), { timeout: 4000 }).toBe(0);
+  await A.page.evaluate(() => localStorage.removeItem('jw-laser'));
+});
+
 test('copy in one note, paste into another', async () => {
   await A.page.getByRole('button', { name: 'Lasso' }).click();
   await loop(A.page, 580, 280, 820, 600);   // the two shapes

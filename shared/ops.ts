@@ -207,8 +207,8 @@ export type LiveMsg =
   /** The stroke was dropped (a finger stroke that became a pinch): remove it now. */
   | { t: 'x'; id: string }
   | { t: 'v'; x0: number; y0: number; w: number; h: number; d?: string }
-  /** Laser pointer: points of one trail; `id` groups the points of one trail. */
-  | { t: 'l'; id: string; p: number[] }
+  /** Laser pointer: points of one trail; `id` groups the points of one trail; `ms`, how long it shows (default 1000). */
+  | { t: 'l'; id: string; p: number[]; ms?: number }
   /**
    * The sender's pinned areas (all of them; an empty list removes them), shown read-only by a screen
    * that follows the sender. The server adds `d`, the sender's device, to `v` and `n` messages.
