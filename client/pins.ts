@@ -24,7 +24,7 @@ export interface Pin {
   collapsed?: boolean;
 }
 
-const KEY = 'jw-pins', MIN_W = 120, HEAD = 30;
+const KEY = 'jw-pins', MIN_W = 120, HEAD = 30, TOP = 4;
 
 function loadAll(): Record<string, Pin[]> {
   try { const v = JSON.parse(localStorage.getItem(KEY) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
@@ -54,7 +54,7 @@ const CSS = `
 
 interface Win { pin: Pin; el: HTMLElement; cv: HTMLCanvasElement; tab: HTMLElement; dirty: boolean; redraws: number }
 
-export function initPins(o: { note: string; ink: Ink; topInset: number; send?: (pins: LivePin[]) => void; sharing?: () => boolean }) {
+export function initPins(o: { note: string; ink: Ink; topInset: () => number; send?: (pins: LivePin[]) => void; sharing?: () => boolean }) {
   if (!document.getElementById('pin-css')) document.head.append(h('style', { id: 'pin-css' }, CSS));
   const { note, ink } = o;
   const wins = new Map<string, Win>();
@@ -72,7 +72,7 @@ export function initPins(o: { note: string; ink: Ink; topInset: number; send?: (
     const vp = o.ink.viewport();
     const list: LivePin[] = [...wins.values()].map(({ pin: p }) => ({
       id: p.id, x0: r4(p.x0), y0: r4(p.y0), x1: r4(p.x1), y1: r4(p.y1),
-      x: r4(p.wx / vp.w), y: r4((p.wy + HEAD - o.topInset) / vp.h), w: r4(p.ww / vp.w), ...(p.collapsed && { c: 1 as const }) }));
+      x: r4(p.wx / vp.w), y: r4((p.wy + HEAD - o.topInset()) / vp.h), w: r4(p.ww / vp.w), ...(p.collapsed && { c: 1 as const }) }));
     const json = JSON.stringify(list);
     if (json === sentJson) return;
     sentJson = json; o.send?.(list);
@@ -82,12 +82,13 @@ export function initPins(o: { note: string; ink: Ink; topInset: number; send?: (
   const aspect = (p: Pin) => (p.y1 - p.y0) / (p.x1 - p.x0);
   /** Window size for width ww: the canvas keeps the area's aspect and fits the screen. */
   function fit(p: Pin) {
-    const maxW = innerWidth - 16, maxH = innerHeight - o.topInset - 16 - HEAD;
+    const maxW = innerWidth - 16, maxH = innerHeight - TOP - 8 - HEAD;
     let w = Math.max(MIN_W, Math.min(p.ww, maxW));
     if (w * aspect(p) > maxH) w = Math.max(MIN_W / 2, maxH / aspect(p));
     p.ww = Math.round(w);
     p.wx = Math.round(Math.min(Math.max(p.wx, 8 - p.ww / 2), innerWidth - p.ww / 2));
-    p.wy = Math.round(Math.min(Math.max(p.wy, o.topInset + 4), innerHeight - HEAD - 8));
+    // up to the top of the screen, over the bar too (the window is above it)
+    p.wy = Math.round(Math.min(Math.max(p.wy, TOP), innerHeight - HEAD - 8));
   }
   function place(w: Win) {
     const p = w.pin;
@@ -202,7 +203,7 @@ export function initPins(o: { note: string; ink: Ink; topInset: number; send?: (
       }
       if (aspect(p) > 1) p.ww = Math.max(MIN_W, Math.round(240 / aspect(p)));
       p.wx = innerWidth - p.ww - 16;
-      p.wy = o.topInset + 12 + wins.size * 40;
+      p.wy = o.topInset() + 12 + wins.size * 40;
       open(p); save();
     },
     destroy() {
@@ -245,7 +246,7 @@ export function initRemotePins(ink: Ink) {
         els.set(p.id, e = { el, cv, box: p, dirty: true });
       }
       const w = Math.max(1, p.w * r.w), ch = Math.max(1, w * (p.y1 - p.y0) / (p.x1 - p.x0)), dpr = devicePixelRatio || 1;
-      e.el.style.left = r.x + p.x * r.w + 'px'; e.el.style.top = r.y + p.y * r.h + 'px'; e.el.style.width = w + 'px';
+      e.el.style.left = r.x + p.x * r.w + 'px'; e.el.style.top = Math.max(0, r.y + p.y * r.h) + 'px'; e.el.style.width = w + 'px';
       e.cv.style.width = w + 'px'; e.cv.style.height = ch + 'px';
       const cw = Math.round(w * dpr), chp = Math.round(ch * dpr);
       if (e.cv.width !== cw || e.cv.height !== chp) { e.cv.width = cw; e.cv.height = chp; e.dirty = true; }

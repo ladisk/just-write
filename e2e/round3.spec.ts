@@ -109,6 +109,16 @@ test('pin an area: a floating window that moves, collapses and updates with new 
   const moved = (await win.boundingBox())!;
   expect(Math.round(moved.x)).toBe(Math.round(bb.x - 300));
   expect(Math.round(moved.y)).toBe(Math.round(bb.y + 200));
+  // up to the top of the screen, over the bar, and back
+  const cx = moved.x + moved.width / 2, cy = moved.y + moved.height / 2;
+  await p.mouse.move(cx, cy); await p.mouse.down();
+  await p.mouse.move(cx, cy - 2000, { steps: 6 }); await p.mouse.up();
+  const top = (await win.boundingBox())!;
+  expect(Math.round(top.y)).toBe(4);
+  expect(top.y).toBeLessThan((await p.locator('.toolbar').boundingBox())!.height);
+  await p.mouse.move(cx, top.y + moved.height / 2); await p.mouse.down();
+  await p.mouse.move(cx, top.y + moved.height / 2 + (moved.y - 4), { steps: 6 }); await p.mouse.up();
+  expect(Math.round((await win.boundingBox())!.y)).toBe(Math.round(moved.y));
 
   // the window stays while the view scrolls; a stroke in the area, here and from the other device, redraws it
   await p.mouse.wheel(0, 120);

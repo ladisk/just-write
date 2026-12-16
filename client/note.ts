@@ -526,7 +526,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   // ---------- pinned areas (pins.ts, loaded on first use) ----------
   let pinsP: Promise<Pins> | null = null, pinsApi: Pins | null = null, destroyed = false;
   const pins = () => pinsP ??= import('./pins.ts').then(m => {
-    pinsApi = m.initPins({ note: noteId, ink, topInset: bar.getBoundingClientRect().bottom,
+    pinsApi = m.initPins({ note: noteId, ink, topInset: () => topY,
       send: list => sync.live(noteId, { t: 'n', pins: list }) });
     if (destroyed) pinsApi.destroy();
     return pinsApi;
