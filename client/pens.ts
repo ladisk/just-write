@@ -16,9 +16,11 @@ const DASH_NAMES: Record<Dash, string> = { dash: 'dashed', dot: 'dotted', dashdo
 
 const newId = () => Math.random().toString(36).slice(2, 10);
 
+/** The pens of a device that has not changed them. Fixed ids, so the palette and the active pen still find
+ * them after a reload (they are stored only once a pen is changed). */
 export function defaults(): Preset[] {
-  return [...PEN_COLORS.map(color => ({ id: newId(), tool: 'pen' as Tool, color, w: PEN_WIDTH })),
-    { id: newId(), tool: 'hl', color: HL_COLOR, w: HL_WIDTH }];
+  return [...PEN_COLORS.map((color, i) => ({ id: 'd' + (i + 1), tool: 'pen' as Tool, color, w: PEN_WIDTH })),
+    { id: 'dh', tool: 'hl', color: HL_COLOR, w: HL_WIDTH }];
 }
 
 const valid = (p: any): p is Preset => p && typeof p.id === 'string' && (p.tool === 'pen' || p.tool === 'hl')

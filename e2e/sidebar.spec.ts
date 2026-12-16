@@ -126,6 +126,15 @@ test('side bar: Right puts it on the right edge', async ({ browser }) => {
   await ctx.close();
 });
 
+test('the chosen tools, default pens too, are kept after a reload (an update reloads the page)', async ({ browser }) => {
+  const { ctx, p } = await open(browser);
+  const pen = (await p.locator('.sidebar [data-pal^="pen:"]').first().getAttribute('data-pal'))!;
+  await p.evaluate(t => localStorage.setItem('jw-palette', JSON.stringify({ ...JSON.parse(localStorage.getItem('jw-palette')!), tools: t })), [pen, 'lasso']);
+  await p.reload();
+  await expect.poll(() => p.locator('.sidebar [data-pal]').evaluateAll(els => els.map(e => e.getAttribute('data-pal')))).toEqual([pen, 'lasso']);
+  await ctx.close();
+});
+
 test('side bar: drag moves it vertically, the place is kept after a reload; collapse and expand', async ({ browser }) => {
   const { ctx, p } = await open(browser);
   const g = (await p.locator('.sidebar .sb-grip').boundingBox())!;
