@@ -135,6 +135,34 @@ test('the chosen tools, default pens too, are kept after a reload (an update rel
   await ctx.close();
 });
 
+test('Pin area in the floating palette is marked like a tool while it waits for the drag', async ({ browser }) => {
+  const { ctx, p } = await open(browser, undefined, { on: true, keep: true, style: 'float', side: 'left', tools: ['pen:d1', 'lasso', 'pin'] });
+  await p.locator('.palette .hub').click();
+  const item = (id: string) => p.locator(`.palette [data-pal="${id}"]`);
+  await expect(item('pen:d1')).toHaveClass(/on/);
+  await item('pin').click();
+  await expect(item('pin')).toHaveClass(/on/);
+  await expect(item('pen:d1')).not.toHaveClass(/on/);
+  await expect(p.getByTestId('pick-hint')).toBeVisible();
+  // tapping it again cancels; another tool cancels too
+  await item('pin').click();
+  await expect(p.getByTestId('pick-hint')).toHaveCount(0);
+  await expect(item('pen:d1')).toHaveClass(/on/);
+  await item('pin').click();
+  await item('lasso').click();
+  await expect(p.getByTestId('pick-hint')).toHaveCount(0);
+  await expect(item('lasso')).toHaveClass(/on/);
+  await expect(item('pin')).not.toHaveClass(/on/);
+  // a drag pins the area; then the pen is marked again
+  await item('pen:d1').click();
+  await item('pin').click();
+  await p.mouse.move(600, 400); await p.mouse.down(); await p.mouse.move(800, 550, { steps: 5 }); await p.mouse.up();
+  await expect(p.getByTestId('pin')).toHaveCount(1);
+  await expect(item('pin')).not.toHaveClass(/on/);
+  await expect(item('pen:d1')).toHaveClass(/on/);
+  await ctx.close();
+});
+
 test('side bar: drag moves it vertically, the place is kept after a reload; collapse and expand', async ({ browser }) => {
   const { ctx, p } = await open(browser);
   const g = (await p.locator('.sidebar .sb-grip').boundingBox())!;

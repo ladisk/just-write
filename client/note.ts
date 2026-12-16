@@ -440,7 +440,10 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   }
   strip.addEventListener('scroll', fade, { passive: true });
   addEventListener('resize', fade);
+  /** The hint bar of "Pin area" while it waits for its drag (declared early: setTool reads it). */
+  let pickHint: HTMLElement | null = null;
   function usePreset(p: pens.Preset) {
+    if (pickHint) ink.cancelPick();   // another tool ends "Pin area"
     ink?.select([]);   // tapping a pen while something is selected switches pen
     activeId = p.id; pens.saveActive(p.id);
     toolKind = p.tool; markTool();
@@ -474,6 +477,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
     return b;
   };
   function setTool(kind: ToolKind) {
+    if (pickHint) ink.cancelPick();
     if (kind !== 'lasso') ink?.select([]);
     toolKind = kind; markTool();
   }
@@ -544,7 +548,6 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       return remoteApi;
     })).then(r => { if (!destroyed) r.set(remoteList); });
   }
-  let pickHint: HTMLElement | null = null;
   /** "Pin area": the next pen or mouse drag marks the area. */
   function pinArea() {
     ink.select([]);
@@ -553,8 +556,10 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       h('span', { class: 'count' }, 'Drag over the area to pin'),
       h('button', { onclick: () => ink.cancelPick() }, 'Cancel'));
     root.append(hint);
+    palette?.refresh();   // the palette shows Pin area as the tool in use
     ink.pickRect(box => {
       hint.remove(); if (pickHint === hint) pickHint = null;
+      palette?.refresh();
       if (box) pins().then(p => p.add(box));
     });
   }
@@ -574,20 +579,22 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   /** Tools and actions the palette can hold; each calls the function of its toolbar or More-menu twin. */
   function paletteChoices(): PaletteItem[] {
     const isShape = (SHAPES as string[]).includes(toolKind);
-    const tool = (k: ToolKind): [boolean, () => void] => [toolKind === k, () => setTool(k)];
-    const shape = (k: ShapeKind): [boolean, () => void] => [toolKind === k, () => useShape(k)];
+    // while "Pin area" waits for its drag, it is the tool in use: no other item is marked
+    const picking = !!pickHint;
+    const tool = (k: ToolKind): [boolean, () => void] => [!picking && toolKind === k, () => setTool(k)];
+    const shape = (k: ShapeKind): [boolean, () => void] => [!picking && toolKind === k, () => useShape(k)];
     const none = () => {};
     // [active, pick]; actions are never active and leave the tool alone
     const pick: Record<string, [boolean, () => void]> = {
-      shape: [isShape, () => setTool(shapeKind)], lasso: tool('lasso'), eraser: tool('eraser'), laser: tool('laser'),
+      shape: [!picking && isShape, () => setTool(shapeKind)], lasso: tool('lasso'), eraser: tool('eraser'), laser: tool('laser'),
       line: shape('line'), arrow: shape('arrow'), rect: shape('rect'), ellipse: shape('ellipse'),
-      undo: [false, undo], redo: [false, redo], image: [false, pickImage], pin: [false, pinArea], paste: [false, paste],
+      undo: [false, undo], redo: [false, redo], image: [false, pickImage], pin: [picking, () => picking ? ink.cancelPick() : pinArea()], paste: [false, paste],
       follow: [follow, () => setFollow(!follow)], finger: [fingerDraws(), () => setFinger(!fingerDraws())],
       addpage: [false, addPage], color: [false, none],
     };
     return dev.paletteBase(presets, shapeKind, preset().color).map(c => {
       const p = presets.find(x => 'pen:' + x.id === c.id);
-      return p ? { ...c, active: activeId === p.id && toolKind === p.tool, pick: () => usePreset(p) }
+      return p ? { ...c, active: !picking && activeId === p.id && toolKind === p.tool, pick: () => usePreset(p) }
         : { ...c, active: pick[c.id][0], pick: pick[c.id][1], toggle: c.id === 'follow' || c.id === 'finger' };
     });
   }
@@ -611,6 +618,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
   /** The ids in the palette: the chosen ones that still exist, or by default all of them. */
   const paletteIds = () => dev.paletteIds(palSet, paletteChoices().map(c => c.id));
   function currentIcon(): Node {
+    if (pickHint) return icon('pin');
     if (toolKind === 'pen' || toolKind === 'hl') return pens.penIcon(preset());
     if ((SHAPES as string[]).includes(toolKind)) return icon(shapeKind);
     return icon(toolKind);
