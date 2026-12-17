@@ -185,7 +185,7 @@ export class Storage {
   meta(note: string): NoteMeta | undefined { return this.notes.get(note)?.meta; }
 
   /** Creates the note if needed (owned by `owner`) and applies the given fields. */
-  setMeta(note: string, fields: { title?: unknown; deleted?: unknown; folder?: unknown; pages?: unknown; bg?: unknown; bgGap?: unknown; bgW?: unknown },
+  setMeta(note: string, fields: { title?: unknown; deleted?: unknown; folder?: unknown; pages?: unknown; bg?: unknown; bgGap?: unknown; bgW?: unknown; pageNums?: unknown },
     now = Date.now(), owner = OWNER): NoteMeta {
     if (!NAME_RE.test(note)) throw new Error('bad note id');
     let idx = this.notes.get(note);
@@ -201,6 +201,8 @@ export class Storage {
     if (folder !== null) idx.meta.folder = folder;
     if (fields.pages === 'a4' || fields.pages === 'infinite') idx.meta.pages = fields.pages;
     if (BG_KINDS.includes(fields.bg as any)) idx.meta.bg = fields.bg as NoteMeta['bg'];
+    if (fields.pageNums === true) idx.meta.pageNums = true;
+    else if (fields.pageNums === false) delete idx.meta.pageNums;
     for (const [k, lo, hi] of [['bgGap', BG_GAP_MIN, BG_GAP_MAX], ['bgW', BG_W_MIN, BG_W_MAX]] as const) {
       const v = cleanBgNum(fields[k], lo, hi);
       if (v === null) delete idx.meta[k];

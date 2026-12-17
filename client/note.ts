@@ -923,7 +923,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       count.textContent = ids.length === 1 ? '1 item' : `${ids.length} items`;
     },
     live: (m: LiveMsg) => sync.live(noteId, m),
-    look: () => ({ pages: meta?.pages ?? 'a4', bg: meta?.bg ?? 'blank', bgGap: meta?.bgGap, bgW: meta?.bgW }),
+    look: () => ({ pages: meta?.pages ?? 'a4', bg: meta?.bg ?? 'blank', bgGap: meta?.bgGap, bgW: meta?.bgW, nums: !!meta?.pageNums }),
     locks,
     dim: dev.dimOn,
     smooth: dev.smoothOn,
@@ -991,7 +991,7 @@ export async function renderNote(root: HTMLElement, sync: Sync, noteId: string, 
       title = m.title; showTitle();
       const old = meta; meta = m;
       showTrashed();
-      if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW) ink.setLook();
+      if (old?.pages !== m.pages || old?.bg !== m.bg || old?.bgGap !== m.bgGap || old?.bgW !== m.bgW || !!old?.pageNums !== !!m.pageNums) ink.setLook();
     },
     gone(ids: string[]) { if (ids.includes(noteId)) back(); },
     destroy() { destroyed = true; flushView(); removeEventListener('pagehide', flushView); press.destroy(); tip?.remove(); flashEl?.remove(); clearTimeout(flashTimer); palette?.destroy(); document.removeEventListener('paste', onPaste); document.removeEventListener('keydown', onKey); pinsApi?.destroy(); remoteApi?.destroy(); pickHint?.remove(); document.body.classList.remove('note-trashed'); document.body.classList.remove('bar-tools-off'); sync.close(); ink.destroy(); removeEventListener('resize', fade); removeEventListener('resize', fitBar); removeEventListener('jw-look', fitBar); removeEventListener('jw-look', onLook); document.removeEventListener('fullscreenchange', onFull); document.removeEventListener('webkitfullscreenchange', onFull); document.querySelector('.menu')?.remove(); delete (window as any).__jw; },

@@ -84,6 +84,14 @@ describe('folders', () => {
     expect(st.meta('n1')).toMatchObject({ folder: '', bg: 'dots' });
   });
 
+  it('keeps the page numbers switch, and drops it when off', () => {
+    const st = new Storage(dir);
+    expect(st.setMeta('n1', { pageNums: true }).pageNums).toBe(true);
+    expect(st.setMeta('n1', { title: 'T', pageNums: 'x' }).pageNums).toBe(true);
+    expect(new Storage(dir).meta('n1')!.pageNums).toBe(true);
+    expect('pageNums' in st.setMeta('n1', { pageNums: false })).toBe(false);
+  });
+
   it('lists explicit folders, folders of notes and their parents', () => {
     const st = new Storage(dir);
     st.setMeta('n1', { folder: 'VD/vaja 1' });

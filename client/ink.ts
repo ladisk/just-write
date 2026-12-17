@@ -11,7 +11,7 @@
 // drawn onto the screen canvas in the frame, without blending and without an extra layer.
 
 import {
-  PAGE_H, PAGE_W, PEN_WIDTH, applyM, bgStep, cleanGap, dashPattern, round2, roundPts,
+  NUM_SIZE, NUM_UP, PAGE_H, PAGE_W, PEN_WIDTH, applyM, bgStep, cleanGap, dashPattern, round2, roundPts,
   type BgKind, type Dash, type Img, type LiveMsg, type Matrix, type PageBg, type PageKind, type Stroke, type Tool,
 } from '../shared/ops.ts';
 import type { Change, NoteState, PageLayout } from '../shared/state.ts';
@@ -87,7 +87,7 @@ export interface InkHost {
 type Box = { x0: number; y0: number; x1: number; y1: number };
 /** A view kept per note and device: the doc point at the top left under the toolbar, zoom = scale / fit-width scale. */
 export type SavedView = { x0: number; y0: number; z: number };
-export interface Look { pages: PageKind; bg: BgKind; bgGap?: number; bgW?: number }
+export interface Look { pages: PageKind; bg: BgKind; bgGap?: number; bgW?: number; nums?: boolean }
 
 interface RStroke extends Box {
   id: string; seq: number; tool: Tool; color: string; w: number; dash?: Dash; gap?: number;
@@ -431,6 +431,10 @@ export function createInk(host: InkHost, state: NoteState) {
             pattern(g, look.bg, { x0: Math.max(0, tx), y0: Math.max(top, ty), x1: Math.min(PAGE_W, tx + tw), y1: Math.min(top + ph, ty + th) },
               0, top + (look.bg === 'lined' ? 2 * step : 0), lw, step);
             g.restore();
+          }
+          if (look.nums && top + ph - NUM_UP - NUM_SIZE < ty + th) {
+            g.fillStyle = pal.num; g.font = `${NUM_SIZE}px Helvetica, Arial, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+            g.fillText(String(i + 1), PAGE_W / 2, top + ph - NUM_UP);
           }
         }
     }

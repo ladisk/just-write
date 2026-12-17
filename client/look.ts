@@ -18,10 +18,10 @@ const night = () => typeof matchMedia === 'function' && matchMedia('(prefers-col
 export const colours = (): Colours => { const c = colourChoice(); return c === 'auto' ? (night() ? 'dark' : 'warm') : c; };
 export const barShape = (): BarShape => localStorage.getItem('jw-bar') === 'float' ? 'float' : 'full';
 /** What the ink canvas draws, per colour set: the desk around the pages, the paper, its lines and dots, the selection, the dimming and the highlighter's opacity (the live overlay's is in style.css). The CSS variables of the same sets are in style.css. */
-export const PAPER: Record<Colours, { desk: string; paper: string; line: string; dot: string; shadow: string; sel: string; dim: string; hl: number }> = {
-  warm: { desk: '#e9e4db', paper: '#fffdf8', line: '#e6dfd2', dot: '#b9ae9a', shadow: '#5a4a3030', sel: '#1a56db', dim: '#282c348c', hl: HL_ALPHA },
-  calm: { desk: '#e8eaee', paper: '#ffffff', line: '#dfe6f3', dot: '#a9b1bf', shadow: '#00000028', sel: '#1a56db', dim: '#282c348c', hl: HL_ALPHA },
-  dark: { desk: '#141518', paper: '#1f2124', line: '#2e3136', dot: '#4a4e55', shadow: '#00000080', sel: '#7aa7ff', dim: '#000000a6', hl: 0.45 },
+export const PAPER: Record<Colours, { desk: string; paper: string; line: string; dot: string; num: string; shadow: string; sel: string; dim: string; hl: number }> = {
+  warm: { desk: '#e9e4db', paper: '#fffdf8', line: '#e6dfd2', dot: '#b9ae9a', num: '#857a6b', shadow: '#5a4a3030', sel: '#1a56db', dim: '#282c348c', hl: HL_ALPHA },
+  calm: { desk: '#e8eaee', paper: '#ffffff', line: '#dfe6f3', dot: '#a9b1bf', num: '#737b88', shadow: '#00000028', sel: '#1a56db', dim: '#282c348c', hl: HL_ALPHA },
+  dark: { desk: '#141518', paper: '#1f2124', line: '#2e3136', dot: '#4a4e55', num: '#8a9099', shadow: '#00000080', sel: '#7aa7ff', dim: '#000000a6', hl: 0.45 },
 };
 
 // ---------- ink colours on a dark page ----------

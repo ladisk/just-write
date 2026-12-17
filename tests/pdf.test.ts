@@ -35,6 +35,21 @@ describe('buildPdf', () => {
     expect(doc.getPages().map(size)).toEqual([[PAGE_W, PAGE_H], [PAGE_W, 400]]);
   });
 
+  it('writes page numbers at the bottom of A4 pages when the note has them', async () => {
+    const s = note([pen('a:1', 100), pen('a:2', GAP + PAGE_H + GAP + 100)]);
+    const pages = async (meta: object) => (await PDFDocument.load(await buildPdf(s, { title: 'T', bg: 'lined', ...meta }))).getPages().map(content);
+    const on = await pages({ pages: 'a4', pageNums: true });
+    expect(on).toHaveLength(2);
+    on.forEach((c, i) => {
+      expect(c).toContain(`<3${i + 1}> Tj`);   // the digit in hex
+      expect(c).toMatch(/1 0 0 1 29\d\.\d+ 20 Tm/);   // the middle of the page, 20 pt up
+      expect(c.indexOf('Tj')).toBeGreaterThan(c.indexOf('\nS\n'));   // over the lines
+      expect(c.indexOf('Tj')).toBeLessThan(c.indexOf(' c\n'));   // beneath the ink
+    });
+    for (const c of await pages({ pages: 'a4' })) expect(c).not.toContain('Tj');
+    for (const c of await pages({ pages: 'infinite', pageNums: true })) expect(c).not.toContain('Tj');
+  });
+
   it('gives a highlighter an ExtGState with alpha, drawn before the pen', async () => {
     const s = note([pen('a:1', 100), hl('a:2', 110)]);
     const doc = await PDFDocument.load(await buildPdf(s, { title: 'T', pages: 'a4' }));

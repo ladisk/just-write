@@ -64,6 +64,8 @@ export function bgMenu(anchor: Element, c: LookCtx, top?: (redraw: () => void) =
       stepper('Line width', blank ? '' : w === undefined ? 'thin' : `${w} pt`,
         () => set({ bgW: wi <= 1 ? null : WIDTHS[wi - 1] }), () => set({ bgW: WIDTHS[Math.min(WIDTHS.length - 1, wi + 1)] ?? null }), blank),
       btn('Default spacing and width', () => set({ bgGap: null, bgW: null }), { class: 'small' }),
+      // an infinite canvas has no pages to number
+      ...(meta?.pages === 'infinite' ? [] : [h('hr'), toggle('Page numbers', !!meta?.pageNums, () => set({ pageNums: !c.meta()?.pageNums }))]),
     );
   };
   draw();

@@ -149,6 +149,9 @@ export function cleanBgNum(v: unknown, min: number, max: number): number | null 
   return Math.round(Math.min(max, Math.max(min, v)) * 4) / 4;
 }
 
+/** Page numbers: text size, and height of the baseline above the bottom of the page, in pt. */
+export const NUM_SIZE = 10, NUM_UP = 20;
+
 export interface NoteMeta {
   id: string;
   title: string;
@@ -164,6 +167,8 @@ export interface NoteMeta {
   bgGap?: number;
   /** Line width (dot size / 2) of the background in pt; absent = a thin line (1 device px on screen, 0.5 pt in a PDF). */
   bgW?: number;
+  /** Page numbers at the bottom of A4 pages, on screen and in the PDF; absent = off. */
+  pageNums?: boolean;
   /** The user who owns the note; absent = "owner", the first user. */
   owner?: string;
   /** Sent by the server to a user who does not own the note: the share's mode, and the owner's name. */

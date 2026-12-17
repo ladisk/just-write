@@ -244,7 +244,7 @@ export class Hub {
         if (old && this.access(user, old) !== 'own') return this.send(c, { t: 'metaDenied', note: m.note });
         const before = old ? this.audience([m.note]) : undefined;
         const folders = this.store.folders(user).join('\n');
-        const meta = this.store.setMeta(m.note, { title: m.title, deleted: m.deleted, folder: m.folder, pages: m.pages, bg: m.bg, bgGap: m.bgGap, bgW: m.bgW },
+        const meta = this.store.setMeta(m.note, { title: m.title, deleted: m.deleted, folder: m.folder, pages: m.pages, bg: m.bg, bgGap: m.bgGap, bgW: m.bgW, pageNums: m.pageNums },
           Date.now(), user);
         if (this.store.folders(user).join('\n') !== folders) this.sendFolders(user);
         this.publish([meta], before);

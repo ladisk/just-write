@@ -253,7 +253,7 @@ only with transparency), keeps the files in IndexedDB (`assets`, and the upload 
 Note meta (`note.json`):
 
 ```
-{ id, title, created, changed, deleted?, folder?, pages?, bg?, bgGap?, bgW?, owner? }
+{ id, title, created, changed, deleted?, folder?, pages?, bg?, bgGap?, bgW?, pageNums?, owner? }
 ```
 
 - `owner`: the user id of the note's owner; absent = `"owner"`, the first user. A note gets the
@@ -276,6 +276,8 @@ Note meta (`note.json`):
   dots). The first line is one spacing below the page top.
 - `bgW`: line width of the background, 0.25 to 3 pt in steps of 0.25 (absent = 0.5 pt thin
   lines; dots have a diameter of 2 `bgW`, absent = 1 pt).
+- `pageNums`: `true` = page numbers at the bottom centre of A4 pages, on screen and in the PDF (absent =
+  off). The number is the page's place in the note, so it follows inserted and deleted pages.
 
 Live message `m` (not saved), in addition to the ones below: `{t: "l", id, p: [x, y, ...], ms}`,
 points of a laser pointer trail. A screen draws them and fades them out in `ms` milliseconds (the
@@ -361,7 +363,7 @@ Client to server:
 - `{t: "list"}`: server answers `{t: "folders", folders: [path, ...]}` (the user's folders) and
   `{t: "notes", notes: [meta, ...], full: true}`: the user's notes and those shared with the user.
   With `full`, a device drops the shared notes (those with `access`) that are not in the list.
-- `{t: "meta", note, title?, deleted?, folder?, pages?, bg?, bgGap?, bgW?}` (`null` for `bgGap` or `bgW` removes it): create or change a note; the
+- `{t: "meta", note, title?, deleted?, folder?, pages?, bg?, bgGap?, bgW?, pageNums?}` (`null` for `bgGap` or `bgW` removes it): create or change a note; the
   server sends the new meta to all devices that may read the note (and the folder list if it
   changed). Only the owner may change a note's meta: to anyone else the server answers
   `{t: "metaDenied", note}`, and the device drops its change and asks for the list again.

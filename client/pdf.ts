@@ -2,14 +2,15 @@
 // pdf-lib is not in the startup bundle. Same geometry and colours as the screen (ink.ts).
 
 import {
-  LineCapStyle, LineJoinStyle, PDFDocument, PDFPage, appendBezierCurve, concatTransformationMatrix, drawObject, fill, lineTo,
+  LineCapStyle, LineJoinStyle, PDFDocument, PDFPage, StandardFonts, appendBezierCurve, concatTransformationMatrix, drawObject, fill, lineTo,
   moveTo, popGraphicsState, pushGraphicsState, rectangle, setFillingRgbColor, setGraphicsState,
-  setDashPattern, setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, stroke, type PDFOperator, type PDFRef,
+  setDashPattern, setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, rgb as pdfRgb, stroke, type PDFOperator, type PDFRef,
 } from 'pdf-lib';
-import { HL_ALPHA, PAGE_H, PAGE_W, bgStep, dashPattern, type BgKind, type Img, type NoteMeta, type Stroke } from '../shared/ops.ts';
+import { HL_ALPHA, NUM_SIZE, NUM_UP, PAGE_H, PAGE_W, bgStep, dashPattern, type BgKind, type Img, type NoteMeta, type Stroke } from '../shared/ops.ts';
 import type { NoteState } from '../shared/state.ts';
 import { tracePath } from './curve.ts';
 import { DOT_COLOR, LINE_COLOR } from './ink.ts';
+import { PAPER } from './look.ts';
 
 /** Margin around the ink of an infinite canvas, in pt. */
 const MARGIN = 24;
@@ -86,7 +87,7 @@ interface Item { s?: Stroke; img?: Img; box: Box }
  * Builds the PDF of a note. A4 notes: one PDF page per note page (not the empty page the app
  * keeps after the last one), 1 pt = 1 unit. Infinite canvas: one page around the ink.
  */
-export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 'pages' | 'bg' | 'bgGap' | 'bgW'> | undefined,
+export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 'pages' | 'bg' | 'bgGap' | 'bgW' | 'pageNums'> | undefined,
   opts: PdfOptions = { background: true }): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(meta?.title ?? 'Untitled');
@@ -134,15 +135,21 @@ export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 
 
   const hlRef: PDFRef = doc.context.register(doc.context.obj({ Type: 'ExtGState', CA: HL_ALPHA, ca: HL_ALPHA }));
 
-  /** One PDF page showing doc rectangle `r`, with background ops given in doc coordinates. */
-  const addPage = (r: Box, bgOps: PDFOperator[]) => {
+  const font = meta?.pageNums && meta.pages !== 'infinite' ? await doc.embedFont(StandardFonts.Helvetica) : null;
+
+  /** One PDF page showing doc rectangle `r`, with background ops given in doc coordinates; `num`: its page number, beneath the ink. */
+  const addPage = (r: Box, bgOps: PDFOperator[], num?: string) => {
     const w = r.x1 - r.x0, h = r.y1 - r.y0;
     const page: PDFPage = doc.addPage([w, h]);
     const hl = page.node.newExtGState('HL', hlRef);
-    const ops: PDFOperator[] = [pushGraphicsState(),
-      // doc coordinates: y down from the top left corner of r
-      concatTransformationMatrix(1, 0, 0, -1, 0, h), concatTransformationMatrix(1, 0, 0, 1, -r.x0, -r.y0),
-      ...bgOps];
+    // doc coordinates: y down from the top left corner of r
+    const toDoc = [pushGraphicsState(), concatTransformationMatrix(1, 0, 0, -1, 0, h), concatTransformationMatrix(1, 0, 0, 1, -r.x0, -r.y0)];
+    if (num && font) {   // over the lines, beneath the ink, in page coordinates (upright)
+      page.pushOperators(...toDoc, ...bgOps, popGraphicsState());
+      bgOps = [];
+      page.drawText(num, { font, size: NUM_SIZE, color: pdfRgb(...rgb(PAPER.calm.num)), x: (w - font.widthOfTextAtSize(num, NUM_SIZE)) / 2, y: NUM_UP });
+    }
+    const ops: PDFOperator[] = [...toDoc, ...bgOps];
     const here = items.filter(it => it.box.x0 < r.x1 && it.box.x1 > r.x0 && it.box.y0 < r.y1 && it.box.y1 > r.y0);
     for (const it of here) {
       if (!it.img) continue;
@@ -177,7 +184,7 @@ export async function buildPdf(state: NoteState, meta: Pick<NoteMeta, 'title' | 
       const r = { x0: 0, y0: top, x1: PAGE_W, y1: top + ph };
       // TODO: PDF page backgrounds (`page` op `bg`) are not rendered yet; such a page stays blank, as on screen.
       const pageBg = state.pageInfo(layout.ids[i]).bg ? 'blank' : bg;
-      addPage(r, pattern(pageBg, r, 0, top + (pageBg === 'lined' ? 2 * look.st : 0), look));
+      addPage(r, pattern(pageBg, r, 0, top + (pageBg === 'lined' ? 2 * look.st : 0), look), String(i + 1));
     }
   }
   return doc.save();

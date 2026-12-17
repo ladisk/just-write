@@ -211,6 +211,61 @@ test('line spacing and width of the background, on both devices', async () => {
   await p.getByTestId('status').click();   // closes the menu (a tap on the canvas would draw)
 });
 
+test('page numbers: switched on in Page style, drawn on every page, on both devices, kept after a reload', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 1024 } });
+  const init = () => { localStorage.setItem('jw-follow', 'off'); localStorage.setItem('jw-tip-seen', '1'); };   // the tip would cover the number
+  await ctx.addInitScript(init);
+  const p = await ctx.newPage();
+  await p.goto(links.ipad);
+  await expect(p.getByTestId('status')).toHaveClass(/synced/);
+  await p.getByRole('button', { name: '+ New note' }).click();
+  await expect(p).toHaveURL(/#n=/);
+  const ctxB = await browser.newContext({ viewport: { width: 1366, height: 1024 } });
+  await ctxB.addInitScript(init);
+  const q = await ctxB.newPage();
+  await q.goto(links.laptop);
+  await expect(q.getByTestId('status')).toHaveClass(/synced/);
+  await q.goto(BASE + new URL(p.url()).hash);
+  // dark pixels where the number of page 1 is: the page's bottom centre, scrolled into view
+  const show = (x: Page) => x.mouse.move(600, 500).then(() => x.mouse.wheel(0, 1300)).then(() => x.waitForTimeout(300));
+  const dark = (x: Page) => x.evaluate(() => {
+    const k = (window as any).__jw.ink(), dpr = devicePixelRatio, c = document.querySelector('canvas.ink') as HTMLCanvasElement;
+    const cx = k.ox + 297.5 * k.s, y = k.oy + (24 + 842 - 20) * k.s;   // the baseline of the number
+    if (y < 100 || y > innerHeight) return -1;   // not in view
+    const d = c.getContext('2d')!.getImageData((cx - 12) * dpr, (y - 12 * k.s) * dpr, 24 * dpr, 13 * k.s * dpr).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] < 190) n++;
+    return n;
+  });
+  await show(p); await show(q);
+  expect([await dark(p), await dark(q)]).toEqual([0, 0]);   // off by default
+  const menu = async () => { await p.getByRole('button', { name: 'More' }).click(); await p.getByRole('button', { name: 'Page style…' }).click(); };
+  await menu();
+  const sw = p.getByRole('switch', { name: 'Page numbers' });
+  await expect(sw).toHaveAttribute('aria-checked', 'false');
+  await sw.click();
+  await expect(sw).toHaveAttribute('aria-checked', 'true');
+  await p.screenshot({ path: `${SHOTS}/page-numbers-menu.png` });
+  await p.getByTestId('status').click();   // closes the menu
+  await expect.poll(() => dark(p)).toBeGreaterThan(5);
+  await expect.poll(() => dark(q)).toBeGreaterThan(5);
+  await p.screenshot({ path: `${SHOTS}/page-numbers.png` });
+  await q.reload();
+  await expect.poll(() => jw(q, '1')).toBe(1);
+  await show(q);
+  await expect.poll(() => dark(q)).toBeGreaterThan(5);
+  // no pages on an infinite canvas: no switch
+  await menu();
+  await p.getByRole('button', { name: 'Infinite canvas' }).click();
+  await expect(sw).toHaveCount(0);
+  await p.getByRole('button', { name: 'A4 pages' }).click();
+  await sw.click();
+  await p.getByTestId('status').click();
+  await show(p);
+  await expect.poll(() => dark(q)).toBe(0);
+  await ctxB.close(); await ctx.close();
+});
+
 test('infinite canvas hides the page actions; menus fit on an iPad in portrait', async ({ browser }) => {
   const p = A.page;
   await p.getByRole('button', { name: 'More' }).click();

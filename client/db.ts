@@ -9,11 +9,12 @@ export interface MetaChange {
   at?: number;
   /** null = back to the default */
   bgGap?: number | null; bgW?: number | null;
+  pageNums?: boolean;
 }
-export const META_FIELDS = ['title', 'deleted', 'folder', 'pages', 'bg', 'bgGap', 'bgW'] as const;
+export const META_FIELDS = ['title', 'deleted', 'folder', 'pages', 'bg', 'bgGap', 'bgW', 'pageNums'] as const;
 /** The value of a meta field as the server keeps it, for comparing with a pending change. */
 export const metaValue = (m: NoteMeta, k: typeof META_FIELDS[number]) =>
-  k === 'deleted' ? !!m.deleted : k === 'folder' ? m.folder ?? '' : k === 'bgGap' || k === 'bgW' ? m[k] ?? null : m[k];
+  k === 'deleted' || k === 'pageNums' ? !!m[k] : k === 'folder' ? m.folder ?? '' : k === 'bgGap' || k === 'bgW' ? m[k] ?? null : m[k];
 interface OpRow { note: string; id: string; op: Op }
 
 let dbp: Promise<IDBDatabase> | null = null;
