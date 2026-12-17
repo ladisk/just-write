@@ -98,6 +98,10 @@ export function setViewDefault(k: keyof ViewDefaults, on: boolean) {
   defs = { ...viewDefaults(), [k]: on };
 }
 
+/** Notes made on this device start with page numbers (list.ts reads the key itself: this file is not in the startup bundle). */
+export const newPageNums = () => localStorage.getItem('jw-page-nums') === 'on';
+export const setNewPageNums = (on: boolean) => localStorage.setItem('jw-page-nums', on ? 'on' : 'off');
+
 export type OwnLocks = Partial<Record<LockKind, boolean>>;
 const OWN = 'jw-note-locks';
 /** Each note's own lock values (set by its switches in More > View), by note id; bad entries are dropped. */

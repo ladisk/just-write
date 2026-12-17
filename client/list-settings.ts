@@ -96,7 +96,7 @@ export function openSettings(_anchor: Element, hooks?: SettingsHooks) {
   };
   const defaultsSum = () => {
     const d = dev.viewDefaults();
-    return [d.fit && 'Fit width', d.zoom && 'Zoom locked', d.pan && 'Up/down only'].filter(Boolean).join(', ') || 'None';
+    return [d.fit && 'Fit width', d.zoom && 'Zoom locked', d.pan && 'Up/down only', dev.newPageNums() && 'Page numbers'].filter(Boolean).join(', ') || 'None';
   };
 
   const pensScreen: Screen = {
@@ -189,7 +189,9 @@ export function openSettings(_anchor: Element, hooks?: SettingsHooks) {
     draw() {
       const def = (label: string, k: keyof dev.ViewDefaults) => toggle(label, dev.viewDefaults()[k], () => dev.setViewDefault(k, !dev.viewDefaults()[k]));
       return [group(def('Open at fit width', 'fit'), def('Lock zoom', 'zoom'), def('Scroll up and down only', 'pan')),
-        note('For every note. A switch in a note\'s More > View gives that note its own value.')];
+        note('For every note. A switch in a note\'s More > View gives that note its own value.'),
+        group(toggle('Page numbers in new notes', dev.newPageNums(), () => dev.setNewPageNums(!dev.newPageNums()))),
+        note('For notes made on this device from now on. Page style in a note\'s More menu switches them for that note.')];
     },
   };
 

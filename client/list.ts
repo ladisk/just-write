@@ -72,8 +72,10 @@ export function renderList(root: HTMLElement, sync: Sync, loc: ListLoc, openNote
   const create = async () => {
     const now = Date.now(), id = newNoteId();
     const title = fmt.format(now);
-    await db.putNotes([{ id, title, created: now, changed: now, ...(folder && view === 'folder' && { folder }) }]);
-    await sync.saveMeta({ note: id, title, ...(folder && view === 'folder' && { folder }) });
+    const start = { title, ...(folder && view === 'folder' && { folder }),
+      ...(localStorage.getItem('jw-page-nums') === 'on' && { pageNums: true }) };   // Settings > Defaults for notes
+    await db.putNotes([{ id, created: now, changed: now, ...start }]);
+    await sync.saveMeta({ note: id, ...start });
     openNote(id);
   };
   const openWhiteboard = async () => {

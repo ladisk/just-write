@@ -266,6 +266,51 @@ test('page numbers: switched on in Page style, drawn on every page, on both devi
   await ctxB.close(); await ctx.close();
 });
 
+test('Settings > Defaults: page numbers in new notes; a note made before stays as it is', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 1024 } });
+  const p = await ctx.newPage();
+  await p.goto(links.ipad);
+  await expect(p.getByTestId('status')).toHaveClass(/synced/);
+  const make = async () => {
+    const was = p.url();
+    await p.getByRole('button', { name: '+ New note' }).click();
+    await expect(p).toHaveURL(/#n=/);
+    expect(p.url()).not.toBe(was);
+    return new URL(p.url()).hash;
+  };
+  const numbers = async (on: boolean) => {
+    await expect.poll(() => jw(p, '1')).toBe(1);
+    await p.getByRole('button', { name: 'More' }).click();
+    await p.getByRole('button', { name: 'Page style…' }).click();
+    await expect(p.getByRole('switch', { name: 'Page numbers' })).toHaveAttribute('aria-checked', String(on));
+    await p.getByTestId('status').click();   // closes the menu
+  };
+  const before = await make();
+  await numbers(false);
+  await p.getByRole('button', { name: 'Back to notes' }).click();
+  await p.getByRole('button', { name: 'Settings' }).click();
+  await p.getByTestId('defaults-menu').click();
+  await p.getByRole('switch', { name: 'Page numbers in new notes' }).click();
+  await p.screenshot({ path: `${SHOTS}/defaults-page-numbers.png` });
+  await p.getByRole('button', { name: 'Back to Settings' }).click();
+  await expect(p.getByTestId('defaults-menu')).toContainText('Page numbers');
+  await p.getByRole('button', { name: 'Done' }).click();
+  const after = await make();
+  await numbers(true);
+  await p.goto(BASE + before);
+  await numbers(false);
+  // the new note has them on another device too
+  const ctxB = await browser.newContext({ viewport: { width: 1366, height: 1024 } }), q = await ctxB.newPage();
+  await q.goto(links.laptop);
+  await expect(q.getByTestId('status')).toHaveClass(/synced/);
+  await q.goto(BASE + after);
+  await expect.poll(() => jw(q, '1')).toBe(1);
+  await q.getByRole('button', { name: 'More' }).click();
+  await q.getByRole('button', { name: 'Page style…' }).click();
+  await expect(q.getByRole('switch', { name: 'Page numbers' })).toHaveAttribute('aria-checked', 'true');
+  await ctxB.close(); await ctx.close();
+});
+
 test('infinite canvas hides the page actions; menus fit on an iPad in portrait', async ({ browser }) => {
   const p = A.page;
   await p.getByRole('button', { name: 'More' }).click();

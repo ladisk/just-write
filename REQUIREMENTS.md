@@ -24,6 +24,7 @@ Handwritten notes for lectures and meetings. Agreed 2026-12-04.
 ## Pages and content
 
 - Page numbers (More > Page style, per note, off by default): at the bottom centre of A4 pages, on screen and in the PDF.
+  Settings > Defaults > "Page numbers in new notes" (per device) makes new notes start with them; other notes stay as they are.
 - Blank, lined and grid pages. Per note: fixed A4 pages scrolling down, or an
   infinite canvas.
 - PDFs (annotate slides, papers) and images must work well, for meeting notes.
